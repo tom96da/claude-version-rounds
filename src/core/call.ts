@@ -3,82 +3,126 @@
 
 import { appendedText } from "./ledger.ts";
 import type { Model } from "./limit.ts";
-import type { ReadEntry, ReadResult } from "./reads.ts";
-import { readsText } from "./reads.ts";
+import type { ObjectSchema, ReadEntry, WithReads } from "./reads.ts";
+import { readCheck, readsSchema, readsText, withReads } from "./reads.ts";
 import type { RunOptions, WithSchema } from "./run.ts";
+import { phaseOf, run } from "./run.ts";
 import type { FromSchema } from "./schema.ts";
-import { field } from "./schema.ts";
+import { count, field } from "./schema.ts";
 
 /** The options of a call whose reading is checked. */
 export interface CallOptions extends RunOptions {
-  /** The reading list of the prompt; without it the reply is not checked. */
-  reads?: ReadEntry[];
+  /** The reading list of the prompt. */
+  reads: ReadEntry[];
+  /** The design letter or the unit whose record a failed reading check goes to. */
+  scope: string;
+  /** The scopes whose record a failed reading check goes to, by default the scope. */
+  owners?: string[];
 }
 
-/** Calls one agent and returns its reply in the form of the schema, or null. */
-export type AgentCall<O> = <const S extends object>(
-  model: Model,
-  prompt: string,
-  opts: WithSchema<O, S>,
-) => Promise<FromSchema<S> | null>;
+/** A reply whose reading check failed twice; the reply was used as it was. */
+export interface ReadFailure {
+  /** The design letter or the unit. */
+  scope: string;
+  /** The label of the call. */
+  label: string;
+  /** Why each file failed. */
+  reasons: string[];
+}
 
-/** How a round runs, checks and records a call whose reading is checked. */
-export interface CallForm<O extends CallOptions> {
-  /** Makes the call and its reread. */
-  run: AgentCall<O>;
-  /** Checks the `reads` of a reply; `again` marks the reply of the reread. */
-  check: (opts: O, reads: unknown[] | undefined, again: boolean) => Promise<ReadResult>;
-  /** Records a call whose reply failed the check twice. */
-  failed: (opts: O, reasons: string[]) => void;
-  /** Records a call whose reading check gave no answer, so its reply is used unchecked. */
-  unchecked: (opts: O) => void;
-  /** Whether the first reply stopped early to ask, so it is returned unchecked. */
-  asking: (out: unknown, opts: O) => boolean;
-  /** Whether the reply of the reread stopped early to ask, so it is returned unchecked. */
-  rereadAsking: (out: unknown) => boolean;
-  /** The words after "Read those files whole now" in the reread request. */
-  rereadHint: string;
+/** The calls whose reply failed the reading check twice. */
+export const readFailures: ReadFailure[] = [];
+/** The calls whose reading check gave no answer; their replies were used unchecked. */
+export const readUnchecked: { scope: string; label: string }[] = [];
+
+/** The `reads` field of a reply. */
+export const READS = readsSchema('"start-end" for a file read in part');
+
+/** Where the reading check runs. */
+const place = { repo: "", checker: "" };
+
+/**
+ * Sets where the reading check runs. Call it before the first agent.
+ *
+ * @param repo - the repository the runner works in and the checker reads
+ * @param checker - the path of check-reads.mjs
+ */
+export function setReadCheck(repo: string, checker: string) {
+  place.repo = repo;
+  place.checker = checker;
 }
 
 /**
- * Calls one agent and checks the files its reply says it read. A failed check gets one
- * "<label> reread" call; a second failure is recorded and the reply is used as it is. A check that
- * gave no answer is recorded, and the reply it was to check is used.
+ * Whether a reply stopped early to ask: questions, adviser requests, asks or the outcome "advice".
  *
- * @param form - how the round runs, checks and records the call
+ * @param out - the reply
+ * @returns true when it asks
+ */
+export function asking(out: unknown) {
+  return (
+    count(out, "questions") > 0 ||
+    count(out, "adviceRequests") > 0 ||
+    count(out, "asks") > 0 ||
+    field(out, "outcome") === "advice"
+  );
+}
+
+/**
+ * Calls one agent and checks the files its reply says it read. A reply that asks is returned
+ * unchecked, and the reply that continues is checked. A failed check gets one "<label> reread" call;
+ * a second failure is recorded and the reply is used as it is. A check that gave no answer is
+ * recorded, and the reply it was to check is used.
+ *
  * @param model - the model of the call
  * @param prompt - the prompt of the agent
  * @param opts - the options of the call
  * @param tail - the text after the reading request at the end of the prompt
  * @returns the reply that is used, or null when the agent gave none
  */
-export async function call<O extends CallOptions, const S extends object>(
-  form: CallForm<O>,
+export async function call<const S extends ObjectSchema>(
   model: Model,
   prompt: string,
-  opts: WithSchema<O, S>,
+  opts: WithSchema<CallOptions, S>,
   tail = "",
-): Promise<FromSchema<S> | null> {
-  const full = prompt + (opts.reads ? readsText(opts.reads) : "") + tail;
-  const out = await form.run(model, full, opts);
+): Promise<FromSchema<WithReads<S, typeof READS>> | null> {
+  const { reads, scope: _scope, owners: _owners, ...rest } = opts;
+  const agentOpts = { ...rest, schema: withReads(opts.schema, READS) };
+  const owners = opts.owners || [opts.scope];
+  const full = prompt + readsText(reads) + tail;
+  const check = (out: unknown, again: boolean) =>
+    readCheck({
+      label: `readcheck ${opts.label}${again ? " reread" : ""}`,
+      phase: phaseOf(opts),
+      repo: place.repo,
+      checker: place.checker,
+      expected: reads,
+      reads: readsOf(out),
+    });
+  const failed = (reasons: string[]) => {
+    for (const s of owners) readFailures.push({ scope: s, label: opts.label, reasons });
+  };
+  const unchecked = () => {
+    for (const s of owners) readUnchecked.push({ scope: s, label: opts.label });
+  };
+  const out = await run(model, full, agentOpts);
   if (out === null) return null;
-  if (!opts.reads || form.asking(out, opts)) return out;
-  const first = await form.check(opts, readsOf(out), false);
-  if (!first.ran) form.unchecked(opts);
+  if (asking(out)) return out;
+  const first = await check(out, false);
+  if (!first.ran) unchecked();
   if (first.ok || !first.ran) return out;
-  const again = await form.run(
+  const again = await run(
     model,
-    `${full}\nYour last reply failed the reading check: ${first.reasons.join("; ")}. Read those files whole now${form.rereadHint}, then do the task again and reply with the full schema.${appendedText(out)}`,
-    { ...opts, label: `${opts.label} reread` },
+    `${full}\nYour last reply failed the reading check: ${first.reasons.join("; ")}. Read those files whole now (the part named, for a file read in part), then do the task again and reply with the full schema.${appendedText(out)}`,
+    { ...agentOpts, label: `${opts.label} reread` },
   );
   if (again === null) {
-    form.failed(opts, first.reasons);
+    failed(first.reasons);
     return out;
   }
-  if (form.rereadAsking(again)) return again;
-  const second = await form.check(opts, readsOf(again), true);
-  if (!second.ran) form.unchecked(opts);
-  else if (!second.ok) form.failed(opts, second.reasons);
+  if (asking(again)) return again;
+  const second = await check(again, true);
+  if (!second.ran) unchecked();
+  else if (!second.ok) failed(second.reasons);
   return again;
 }
 

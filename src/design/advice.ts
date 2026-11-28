@@ -3,13 +3,11 @@
 
 import type { Advice } from "../core/advice.ts";
 import { ADVICE_SCHEMA, advise as askAdviser } from "../core/advice.ts";
+import { call as checkedCall } from "../core/call.ts";
 import { oneFile } from "../core/limit.ts";
-import { withReads } from "../core/reads.ts";
 import { run } from "../core/run.ts";
-import { checkedCall } from "./call.ts";
 import { ADVISER_RULES, ASK_KINDS, DIR, FLOW, GOAL, REPO, chapterText } from "./config.ts";
 import { args } from "./input.ts";
-import { READS } from "./reading.ts";
 
 export const ASKS = {
   type: "array",
@@ -25,7 +23,7 @@ export const ASKS = {
 } as const;
 export const ASK_TEXT = `\nWhen you are stuck on a fact that can be read but you could not find it, put it in "asks" (the kind, one of ${ASK_KINDS.map((k) => `"${k}"`).join(", ")}, the question and the context) and stop: an adviser reads it and you are started again with its advice.`;
 /** The adviser's reply in the design round, with its reading list. */
-const DESIGN_ADVICE_SCHEMA = withReads(ADVICE_SCHEMA, READS);
+const DESIGN_ADVICE_SCHEMA = ADVICE_SCHEMA;
 /**
  * The adviser edits no file. Every call is recorded for the final report (advice) and appended to
  * ADVICE.md of the artifact directory, so that the questions can be analysed later.
@@ -86,7 +84,7 @@ Final reply: the schema.`,
           role: "adviser",
           schema: DESIGN_ADVICE_SCHEMA,
           agentType: "Explore",
-          letter,
+          scope: String(letter),
           reads: [
             `${FLOW}/roles/common.md`,
             `${FLOW}/roles/adviser.md`,

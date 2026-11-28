@@ -4,10 +4,11 @@
 import { NO_ANSWER, createDecider } from "../core/decide.ts";
 import { qKey, reportReasons } from "../core/decision.ts";
 import type { Model } from "../core/limit.ts";
+import type { ObjectSchema } from "../core/reads.ts";
 import type { WithSchema } from "../core/run.ts";
 import { advise } from "./advice.ts";
 import { call } from "./asks.ts";
-import type { DesignCallOptions } from "./call.ts";
+import type { DesignCallOptions } from "./asks.ts";
 import {
   DECIDER_RULES,
   DIR,
@@ -97,7 +98,7 @@ export const DECIDER_READS = [
   ...DECIDER_RULES,
 ];
 /** The goal of the design that asked is read too, when the question comes from a design */
-export const askDecider = <const S extends object>(
+export const askDecider = <const S extends ObjectSchema>(
   model: Model,
   prompt: string,
   opts: Omit<WithSchema<DesignCallOptions, S>, "role" | "reads">,

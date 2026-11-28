@@ -90,8 +90,8 @@ const SCENARIOS = {
   // the review and its retry fail (one retry, then a decision)
   failedReviewer: [{ on: "^review B r1 ", reply: null }],
   // the first reading check of A gives no answer once (its retry answers), or neither does its retry
-  readcheckRetry: [{ on: "^readcheck A 1$", reply: null }],
-  readcheckNoAnswer: [{ on: "^readcheck A 1( retry)?$", reply: null }],
+  readcheckRetry: [{ on: "^readcheck write A \\S+$", reply: null }],
+  readcheckNoAnswer: [{ on: "^readcheck write A \\S+( retry)?$", reply: null }],
   // ids follow workflows/design.js (<letter>r<N>-<n>)
   secondOpusRejected: [
     { on: "^review B r3 opus", reply: { production: [H(7, "f1"), H(6, "f2"), H(8, "f3")] } },
@@ -673,7 +673,7 @@ const PLAN = {
   ledgerByRunner: ["runnerAppends"],
   decideNoAnswer: ["runnerAppends"],
   rereadChangesDecision: ["supersedes"],
-  askRepeat: ["askRounds"],
+  askRepeat: ["askRounds", "allAnswers"],
   askRoundLimit: ["askRounds"],
 };
 
@@ -938,6 +938,13 @@ check(false, "no two fixers edit one design at once", !overlaps.length, overlaps
 
 const SCHEDULE = ["sonnet", "sonnet", "opus", "sonnet", "fable", "sonnet", "sonnet", "sonnet"];
 const planChecks = {
+  // the designer continues with every answer so far, so its second continuation carries both
+  allAnswers: () => {
+    const last = calls.filter((c) => c.label === "write A asked").at(-1);
+    const m = /The adviser answered your asks[^:]*: (\[.*\])\nContinue/.exec(last?.prompt || "");
+    const n = m ? JSON.parse(m[1]).length : 0;
+    return [n === 2, `${n} answers in the last continuation`];
+  },
   // the designs written first meet for the whole review, after every review of their rounds before
   // it, and again before the units writer, after every fix of their round 5
   meetingPoints: () => {

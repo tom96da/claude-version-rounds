@@ -5,7 +5,6 @@ import { DECIDE_FIELDS, decideLast } from "../core/decision.ts";
 import { PREVIOUS } from "../core/findings.ts";
 import { toolSchema } from "../core/runner.ts";
 import { ASKS } from "./advice.ts";
-import { READS } from "./reading.ts";
 
 export const DESIGN_FIELD = {
   type: "string",
@@ -62,9 +61,8 @@ export const WRITE_SCHEMA = {
       },
     },
     asks: ASKS,
-    reads: READS,
   },
-  required: ["file", "openQuestions", "reads"],
+  required: ["file", "openQuestions"],
 } as const;
 /** The fixer answers every finding id with fixed or rejected and its evidence. */
 export const FIX_SCHEMA = {
@@ -94,9 +92,8 @@ export const REVIEW_SCHEMA = {
     other: { type: "array", items: FINDING },
     previous: PREVIOUS,
     unmeasured: { type: "array", items: { type: "string" } },
-    reads: READS,
   },
-  required: ["report", "production", "other", "previous", "unmeasured", "reads"],
+  required: ["report", "production", "other", "previous", "unmeasured"],
 } as const;
 export const WHOLE_SCHEMA = {
   type: "object",
@@ -106,16 +103,14 @@ export const WHOLE_SCHEMA = {
     other: { type: "array", items: { ...FINDING, required: [...FINDING.required, "design"] } },
     previous: PREVIOUS,
     unmeasured: { type: "array", items: { type: "string" } },
-    reads: READS,
   },
-  required: ["report", "production", "other", "previous", "unmeasured", "reads"],
+  required: ["report", "production", "other", "previous", "unmeasured"],
 } as const;
 export const MEASURE_SCHEMA = {
   type: "object",
   properties: {
     answered: { type: "number" },
     resultFile: { type: "string" },
-    reads: READS,
     notMeasured: {
       type: "array",
       items: {
@@ -129,7 +124,7 @@ export const MEASURE_SCHEMA = {
       },
     },
   },
-  required: ["answered", "notMeasured", "reads"],
+  required: ["answered", "notMeasured"],
 } as const;
 
 /**
@@ -172,9 +167,8 @@ export const RECONCILE_SCHEMA = {
         required: ["name", "definedIn", "neededBy", "ownerProposal", "reason"],
       },
     },
-    reads: READS,
   },
-  required: ["items", "reads"],
+  required: ["items"],
 } as const;
 
 /**
@@ -205,7 +199,6 @@ export const DECIDE_SCHEMA = {
     options: DECIDE_FIELDS.options,
     proposedStandard: DECIDE_FIELDS.proposedStandard,
     ledger: DECIDE_FIELDS.ledger,
-    reads: READS,
     designs: {
       type: "array",
       items: { type: "string" },
@@ -227,7 +220,6 @@ export const DECIDE_SCHEMA = {
     "proposedStandard",
     "designs",
     "measureRequests",
-    "reads",
   ],
 } as const;
 /** The last round of a question can only decide */

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { readFailures, readUnchecked } from "../core/call.ts";
 import { run } from "../core/run.ts";
 import { runTool } from "../core/runner.ts";
 import { checkLoop, nextCheckSeq } from "./checks.ts";
@@ -10,7 +11,6 @@ import { args } from "./input.ts";
 import { STAGE_WT, cleaned, held, integrate, prOutcome, stageOf } from "./integrate.ts";
 import { laneRuns, refusedRewinds, schedule } from "./lanes.ts";
 import { ONE_LANE, lanes, plan, planWarnings } from "./plan.ts";
-import { readFailures, readUnchecked } from "./reading.ts";
 import { errText, guardAtStart } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import type { UnitToolOutput } from "./runner.ts";
@@ -339,7 +339,7 @@ export async function main() {
     unstableSteps: report.unstable,
     stepWarnings: report.stepWarnings,
     kept: report.kept,
-    readFailures,
-    readUnchecked,
+    readFailures: readFailures.map((x) => ({ label: x.label, reasons: x.reasons })),
+    readUnchecked: readUnchecked.map((x) => x.label),
   };
 }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { readFailures, readUnchecked } from "../core/call.ts";
 import { adviceLog } from "./advice.ts";
 import { call } from "./asks.ts";
 import { FLOW, GOAL, MAX_ROUNDS, SKIP_WRITE, WRITER_RULES } from "./config.ts";
@@ -10,7 +11,6 @@ import { args } from "./input.ts";
 import { runLanes } from "./lanes.ts";
 import { handoutPass, settle, wholeUnmeasured } from "./measure.ts";
 import { writerPrompt } from "./prompts.ts";
-import { readFailures, readUnchecked } from "./reading.ts";
 import { reconcile, reconcileReport } from "./reconcile.ts";
 import { wholeRuns } from "./review.ts";
 import { WRITE_SCHEMA } from "./schemas.ts";
@@ -119,9 +119,11 @@ export async function main() {
       // agents of the design that gave no answer after one retry (each one decided)
       failures: s.failed,
       // replies that failed the reading check twice; the reply was used as it was
-      readFailures: readFailures[s.letter] || [],
+      readFailures: readFailures
+        .filter((x) => x.scope === s.letter)
+        .map((x) => ({ label: x.label, reasons: x.reasons })),
       // calls whose reading check gave no answer after its retry; the reply was used unchecked
-      readUnchecked: readUnchecked[s.letter] || [],
+      readUnchecked: readUnchecked.filter((x) => x.scope === s.letter).map((x) => x.label),
     })),
   };
 }

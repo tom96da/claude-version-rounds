@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { setReadCheck } from "../core/call.ts";
 import { readLimits, setLimits } from "../core/limit.ts";
 import { args } from "./input.ts";
 if (!args || !args.version || !Array.isArray(args.prs) || !Array.isArray(args.units)) {
@@ -111,6 +112,7 @@ export const CHECK_ROUNDS = 3;
 /** The limits of Opus, Fable, the measurements and the asking, from the input or the project file. */
 export const LIMITS = readLimits(args, P);
 setLimits(LIMITS);
+setReadCheck(REPO, `${TOOLS}/check-reads.mjs`);
 /** The restarts of an implementer or a fixer after the adviser or the decision agent answered. */
 export const MAX_RESTARTS = LIMITS.maxAskRounds;
 if (!Array.isArray(P.askKinds?.impl) || !P.askKinds.impl.length)

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { ADVICE_SCHEMA, advise as askAdviser } from "../core/advice.ts";
+import { call } from "../core/call.ts";
 import { oneFile } from "../core/limit.ts";
 import { run } from "../core/run.ts";
-import { call } from "./call.ts";
 import { DIR, REPO } from "./config.ts";
 import { args } from "./input.ts";
 import { readList, readingText } from "./reading.ts";
@@ -41,6 +41,7 @@ Final reply: the schema.`,
           schema: ADVICE_SCHEMA,
           agentType: "Explore",
           reads: readList("adviser", fb),
+          scope: fb,
         },
       ),
     record: (model, answer) => {

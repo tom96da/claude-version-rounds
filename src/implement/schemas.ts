@@ -3,7 +3,6 @@
 
 import { DECIDE_FIELDS, decideLast } from "../core/decision.ts";
 import { PREVIOUS } from "../core/findings.ts";
-import { readsSchema } from "../core/reads.ts";
 import { toolSchema } from "../core/runner.ts";
 import { ASK_KINDS } from "./config.ts";
 
@@ -490,8 +489,6 @@ export const AUDIT_SCHEMA = {
  * out first); rewind goes back in the lane.
  */
 export const PLAN_CHOICES = ["defer", "move", "split", "rewind"];
-/** The `reads` field of a reply. */
-export const READS = readsSchema('"start-end" for a file read in part');
 /**
  * The confidence is not reported: the script derives it from whether verify-basis.mjs could verify
  * the basis. The answer forms follow roles/decider.md: questionKind, approval for an approval

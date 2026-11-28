@@ -1,12 +1,12 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { call } from "../core/call.ts";
 import { NO_ANSWER, createDecider } from "../core/decide.ts";
 import { reportReasons } from "../core/decision.ts";
 import { appendText } from "../core/ledger.ts";
 import type { FromSchema } from "../core/schema.ts";
 import { advise } from "./advice.ts";
-import { call } from "./call.ts";
 import { BENCH_CPUS, DIR, LEDGER, PINNED, REPO, REST_CPUS } from "./config.ts";
 import { heavy } from "./heavy.ts";
 import { args } from "./input.ts";
@@ -116,6 +116,7 @@ export const decide = createDecider<ImplementQuestion, DecideAnswer, ImplementDe
       role: "decider",
       schema: o.last ? DECIDE_LAST : DECIDE_SCHEMA,
       reads: readList("decider", q.fb),
+      scope: q.fb,
     }),
   // an answer that needs a Mac cannot find its basis here, so Fable is not asked
   fableWanted: (d) => !d.needsMac,
@@ -136,6 +137,7 @@ export const decide = createDecider<ImplementQuestion, DecideAnswer, ImplementDe
     const m = await heavy(() =>
       call("measure", measurePrompt(d.measureRequests, tag, q.fb), {
         reads: readList("measurer", q.fb),
+        scope: q.fb,
         label: `measure ${tag}`,
         role: "measurer",
         schema: MEASURE_SCHEMA,

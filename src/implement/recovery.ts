@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { call } from "../core/call.ts";
 import { field } from "../core/schema.ts";
-import { call } from "./call.ts";
 import { DIR, RECOVERY_MODEL, REPO, ROOT } from "./config.ts";
 import type { ConsultTicket, Consulted } from "./consult.ts";
 import { consult } from "./consult.ts";
@@ -147,6 +147,7 @@ Final reply: the schema.`,
       role: "recovery",
       schema: RECOVERY_SCHEMA,
       reads: readList("recovery", ev.unit),
+      scope: ev.unit,
     },
   );
   await logRecovery({
@@ -230,7 +231,13 @@ export const rescue = async (ctx: SaveContext, resetTo?: string) => {
     `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
 Event: ${event}. ${why}, so its edits are taken out of this worktree. Save them to ${at}: the patch ${at}.patch, the untracked files under ${at}/${resetTo ? `, and the commits after ${resetTo} under ${at}/commits` : ""}. Then take them out${resetTo ? ` and reset the worktree to ${resetTo}` : ""}.
 Final reply: ok true only when git status --porcelain prints nothing at the end, and the place of the saved patch as "note".`,
-    { label, role: "recovery", schema: GIT_SCHEMA, reads: readList("recovery", ctx.fb) },
+    {
+      label,
+      role: "recovery",
+      schema: GIT_SCHEMA,
+      reads: readList("recovery", ctx.fb),
+      scope: ctx.fb,
+    },
   );
   await logRecovery({
     event,
@@ -262,7 +269,13 @@ export const leaveOutPart = async (ctx: SaveContext, part: string) => {
     `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
 Event: partial. The decision agent chose to leave this part of the uncommitted edits out: ${part}. The patch: ${DIR}/left-out/${name}.patch, its untracked files under ${DIR}/left-out/${name}/.
 Final reply: ok, and the patch path as "note".`,
-    { label, role: "recovery", schema: GIT_SCHEMA, reads: readList("recovery", ctx.fb) },
+    {
+      label,
+      role: "recovery",
+      schema: GIT_SCHEMA,
+      reads: readList("recovery", ctx.fb),
+      scope: ctx.fb,
+    },
   );
   await logRecovery({
     event: "partial",

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import type { ReadEntry } from "../core/reads.ts";
 import { DIR, GOAL, LEDGER, SC, abs, chapterOf } from "./config.ts";
 import { args } from "./input.ts";
 import { plan } from "./plan.ts";
@@ -30,24 +31,26 @@ export const ROLE_BEFORE: Record<string, string[]> = {
 };
 /** The skip notice of a unit that continues after a unit it depends on was skipped, by unit */
 export const notices: Record<string, string> = {};
-export const readList = (role: string, fb: string | undefined) => [
-  ...new Set([
-    `${SC}/roles/common.md`,
-    ...(ROLE_BEFORE[role] || []).map((r) => `${SC}/roles/${r}.md`),
-    `${SC}/roles/${ROLE_FILE[role] || role}.md`,
-    ...[...args.rules.common, ...args.rules.roles[role]]
-      .filter((p) => p !== FEEDBACK_ENTRY)
-      .map((p) => abs(p.replaceAll("<outDir>", args.outDir))),
-    ...(["decider", "integrator", "recovery"].includes(role) ? [LEDGER] : []),
-    GOAL,
-    fbOf(fb),
-    ...(role === "implementer" && fb !== undefined && notices[fb] ? [notices[fb]] : []),
-  ]),
-];
-export const readingText = (list: string[], key: string | undefined) => {
+/**
+ * The reading list of a role: the role files, the project rules, the record, the goal and the
+ * feedback copy of the unit or stage.
+ */
+export const readList = (role: string, fb: string | undefined): ReadEntry[] =>
+  [
+    ...new Set([
+      `${SC}/roles/common.md`,
+      ...(ROLE_BEFORE[role] || []).map((r) => `${SC}/roles/${r}.md`),
+      `${SC}/roles/${ROLE_FILE[role] || role}.md`,
+      ...[...args.rules.common, ...args.rules.roles[role]]
+        .filter((p) => p !== FEEDBACK_ENTRY)
+        .map((p) => abs(p.replaceAll("<outDir>", args.outDir))),
+      ...(["decider", "integrator", "recovery"].includes(role) ? [LEDGER] : []),
+      GOAL,
+      fbOf(fb),
+      ...(role === "implementer" && fb !== undefined && notices[fb] ? [notices[fb]] : []),
+    ]),
+  ].map((file) => ({ file }));
+export const readingText = (list: ReadEntry[], key: string | undefined) => {
   const cs = chaptersOf(key).map((c) => JSON.stringify(c));
-  return `Read these files whole first, in this order: ${list.join(", ")}. The decision record is ${LEDGER}. The chapter${cs.length > 1 ? "s" : ""} of the goal file for this work: ${cs.join(", ")}.`;
+  return `Read these files whole first, in this order: ${list.map((f) => f.file).join(", ")}. The decision record is ${LEDGER}. The chapter${cs.length > 1 ? "s" : ""} of the goal file for this work: ${cs.join(", ")}.`;
 };
-export const readFailures: { label: string; reasons: string[] }[] = [];
-/** The labels of the calls whose reading check gave no answer; their replies were used unchecked. */
-export const readUnchecked: string[] = [];

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { call } from "./call.ts";
+import { call } from "../core/call.ts";
 import { BENCH_CPUS, DIR, P, PINNED, REST_CPUS, ROOT, TOOL } from "./config.ts";
 import { fixPass } from "./fix.ts";
 import type { FixSite, Resolution } from "./fix.ts";
@@ -56,6 +56,7 @@ export async function benchMeasure(
       role: "measurer",
       schema: BENCH_SCHEMA,
       reads: readList("measurer", u.id),
+      scope: u.id,
     }),
   );
   if (!b)

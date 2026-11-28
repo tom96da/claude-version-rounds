@@ -1,9 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { call } from "../core/call.ts";
 import { SCORE_MIN, SECOND_OPUS_AT, isHeavy } from "../core/findings.ts";
 import type { Model } from "../core/limit.ts";
-import { call } from "./call.ts";
 import { CONFIRM_ROUNDS, DIR, UNIT_ROUNDS } from "./config.ts";
 import { decide } from "./decide.ts";
 import { fixPass } from "./fix.ts";
@@ -130,6 +130,7 @@ export async function reviewStage(ctx: StageContext) {
   ): Promise<RoundResult> => {
     const rev = await call(model, reviewPrompt(ctx, n, model, previous), {
       reads: readList(reviewRole(ctx, model), ctx.fb),
+      scope: ctx.fb,
       label: `review ${ctx.label} ${model} ${n}`,
       role: reviewRole(ctx, model) === "wholeReviewer" ? "whole-reviewer" : "reviewer",
       schema: REVIEW_SCHEMA,

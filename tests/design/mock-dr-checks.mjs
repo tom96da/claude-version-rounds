@@ -831,11 +831,11 @@ export function extraChecks({
   const rcCount = calls.filter(
     (c) => c.label.startsWith("readcheck ") && !c.label.endsWith(" retry"),
   ).length;
-  // a reply that asks the adviser is not read-checked (the reply that continues with the advice is)
+  // a reply that asks the adviser, or a decision that asks for advice, is not read-checked (the reply
+  // that continues with the advice is)
   const asksAdviser = (c) =>
-    c.reply?.asks?.length &&
-    /^(write|fix|apply measure) /.test(c.label) &&
-    !c.label.endsWith(" asked");
+    (c.reply?.asks?.length && /^(write|fix|apply measure) /.test(c.label)) ||
+    c.reply?.outcome === "advice";
   const replies = calls.filter(
     (c) =>
       c.reply &&
@@ -868,9 +868,12 @@ export function extraChecks({
   // the reply it was to check is used without a reread
   const ucBad = [];
   const deadChecks = {};
-  for (const c of calls.filter((k) => /^readcheck [A-Z] \d+$/.test(k.label) && k.reply === null))
+  // the label of a reading check is "readcheck <label of the checked call>"
+  for (const c of calls.filter(
+    (k) => k.label.startsWith("readcheck ") && !k.label.endsWith(" retry") && k.reply === null,
+  ))
     if (calls.find((k) => k.label === `${c.label} retry`)?.reply === null) {
-      const x = c.label.split(" ")[1];
+      const x = letterOf(c.label.slice("readcheck ".length));
       deadChecks[x] = (deadChecks[x] || 0) + 1;
     }
   for (const d of out?.designs || []) {
@@ -910,8 +913,7 @@ export function extraChecks({
       upBad.push(`${c.label}: the shape has no unit field "branch"`);
     for (const rule of ["PR cut (owner rule)", "100 distinct paths", "Follow RULES.md"])
       if (c.prompt.includes(rule)) upBad.push(`${c.label}: carries "${rule}"`);
-    const rc =
-      c.reply && calls.find((k) => k.label.startsWith(`readcheck ${U} `) && k.start > c.end);
+    const rc = c.reply && calls.find((k) => k.label === `readcheck ${c.label}` && k.start > c.end);
     if (!c.reply) continue; // a failed call is not read-checked
     const exp = rc ? readsExpected(rc.prompt).map((e) => e.file) : [];
     for (const f of [

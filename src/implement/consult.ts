@@ -1,9 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { call } from "../core/call.ts";
 import { limit } from "../core/limit.ts";
 import type { FromSchema } from "../core/schema.ts";
-import { call } from "./call.ts";
 import { DIR, REPO } from "./config.ts";
 import { args } from "./input.ts";
 import { appendLedger } from "./ledger.ts";
@@ -170,6 +170,7 @@ export const consult = (t: ConsultTicket) =>
       role: "decider" as const,
       schema: consultSchema(t.choices, deps),
       reads: readList("decider", t.fb),
+      scope: t.fb,
     };
     let d = await call("opus", consultPrompt(t), { ...opts, label: `consult ${t.unit}` });
     let rv = await reviewAnswer(d, t, deps);

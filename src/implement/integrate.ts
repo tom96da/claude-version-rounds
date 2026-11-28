@@ -1,9 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { call } from "../core/call.ts";
 import { run } from "../core/run.ts";
 import type { FromSchema } from "../core/schema.ts";
-import { call } from "./call.ts";
 import { checkLoop, nextCheckSeq } from "./checks.ts";
 import type { CheckSite, Step } from "./checks.ts";
 import { cleanupLanes, cleanStep } from "./cleanup.ts";
@@ -130,6 +130,7 @@ export const integrator = async (
     role: "integrator" as const,
     schema: INTEGRATE_SCHEMA,
     reads: readList("integrator", fb),
+    scope: fb,
   };
   let g = await call("sonnet", integratePrompt(job, wt, data, fb), opts);
   await guard(label, lane, "Integrate");

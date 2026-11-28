@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { setReadCheck } from "../core/call.ts";
 import { readLimits, setLimits } from "../core/limit.ts";
 import { args } from "./input.ts";
 if (!args || !args.version || !Array.isArray(args.designs) || !args.units) {
@@ -35,6 +36,7 @@ for (const d of args.designs)
   if (typeof d.chapter !== "string" || !d.chapter)
     throw new Error(`design ${d.letter} needs a "chapter": its chapter in the goal file`);
 export const REPO = args.root;
+setReadCheck(REPO, `${REPO}/${args.toolsDir}/check-reads.mjs`);
 export const DIR = args.outDir;
 /**
  * The rules of the decision agent: this workflow's roles/decider.md (generic) and the project rules

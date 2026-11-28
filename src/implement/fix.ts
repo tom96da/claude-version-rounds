@@ -1,9 +1,10 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { askLoop } from "../core/asks.ts";
+import { call } from "../core/call.ts";
 import type { FromSchema } from "../core/schema.ts";
 import { advise } from "./advice.ts";
-import { call } from "./call.ts";
 import { ENV, MAX_RESTARTS, P } from "./config.ts";
 import { consult } from "./consult.ts";
 import { decide } from "./decide.ts";
@@ -117,6 +118,7 @@ export const settle = async (site: SettleSite, runFormat: boolean) => {
     role: "committer",
     schema: GIT_SCHEMA,
     reads: readList("committer", site.fb),
+    scope: site.fb,
   });
   if (!r)
     await twoFailures({
@@ -130,6 +132,48 @@ export const settle = async (site: SettleSite, runFormat: boolean) => {
 };
 
 /**
+ * Serves the asks of an implementer or a fixer, sending each question to the decision agent and
+ * each advice request to the adviser.
+ *
+ * @param unit - the unit or stage that asks
+ * @param wt - the worktree the adviser reads
+ * @param design - the design to read
+ * @param fb - the key of the feedback copy
+ * @param r - the reply that asks
+ * @returns the answers, in the order of the reply
+ */
+export async function serveAsks(
+  unit: string,
+  wt: string,
+  design: string | undefined,
+  fb: string,
+  r: {
+    questions: { question: string; context: string; options?: string[] }[];
+    adviceRequests?: { kind: string; question: string; context: string }[];
+  },
+) {
+  const answers: unknown[] = [];
+  for (const q of r.questions) {
+    const d = await decide({ unit, design, fb, ...q });
+    answers.push({
+      question: q.question,
+      decision: d.decision,
+      basis: d.basis,
+      provisional: d.provisional,
+    });
+  }
+  for (const a of r.adviceRequests || []) {
+    const ad = await advise(unit, wt, a.kind, a.question, a.context, fb);
+    answers.push({
+      adviceFor: a.question,
+      advice: ad ? ad.advice : "the adviser gave no answer",
+      basis: ad ? ad.basis : "",
+    });
+  }
+  return answers;
+}
+
+/**
  * Questions go to the decision agent and advice requests to the adviser; both restart the fixer
  * (MAX_RESTARTS). A fixer that reaches the limit, or dies, keeps its edits: the decision agent
  * chooses what happens to them.
@@ -139,41 +183,28 @@ export async function runFixer(
   findings: ReviewFinding[],
   decisions: unknown[] | null,
 ): Promise<FixerOutcome> {
-  const answers: unknown[] = [];
-  let last: FixReply | null = null;
-  for (let attempt = 0; attempt <= MAX_RESTARTS; attempt++) {
-    const fx = await heavy(() =>
-      call("sonnet", fixPrompt(ctx, findings, decisions, answers), {
-        reads: readList("fixer", ctx.fb),
-        label: `fix ${ctx.label} ${ctx.tag || ""}${decisions ? " escalated" : ""} ${attempt}`,
-        role: "fixer",
-        schema: FIX_SCHEMA,
-      }),
-    );
-    if (!fx) break;
-    last = fx;
-    for (const o of fx.outsideFiles) report.deviations.push({ stage: ctx.label, ...o });
-    for (const x of fx.suppressions || []) report.suppressions.push({ stage: ctx.label, ...x });
-    const asks = fx.adviceRequests || [];
-    if (!fx.questions.length && !asks.length) return fx;
-    for (const q of fx.questions) {
-      const d = await decide({ unit: ctx.label, design: ctx.design, fb: ctx.fb, ...q });
-      answers.push({
-        question: q.question,
-        decision: d.decision,
-        basis: d.basis,
-        provisional: d.provisional,
-      });
-    }
-    for (const a of asks) {
-      const ad = await advise(ctx.label, ctx.wt, a.kind, a.question, a.context, ctx.fb);
-      answers.push({
-        adviceFor: a.question,
-        advice: ad ? ad.advice : "the adviser gave no answer",
-        basis: ad ? ad.basis : "",
-      });
-    }
-  }
+  const res = await askLoop<FixReply>({
+    ask: async (answers, attempt) => {
+      const fx = await heavy(() =>
+        call("sonnet", fixPrompt(ctx, findings, decisions, answers), {
+          reads: readList("fixer", ctx.fb),
+          scope: ctx.fb,
+          label: `fix ${ctx.label} ${ctx.tag || ""}${decisions ? " escalated" : ""} ${attempt}`,
+          role: "fixer",
+          schema: FIX_SCHEMA,
+        }),
+      );
+      if (!fx) return null;
+      for (const o of fx.outsideFiles) report.deviations.push({ stage: ctx.label, ...o });
+      for (const x of fx.suppressions || []) report.suppressions.push({ stage: ctx.label, ...x });
+      return fx;
+    },
+    asks: (fx) => fx.questions.length > 0 || (fx.adviceRequests || []).length > 0,
+    serve: (fx) => serveAsks(ctx.label, ctx.wt, ctx.design, ctx.fb, fx),
+    max: MAX_RESTARTS,
+  });
+  if (res.out) return res.out;
+  const { last, answers } = res;
   const left = last
     ? [
         ...last.questions.map((q) => q.question),
@@ -367,6 +398,7 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
       ),
       {
         reads: readList("committer", ctx.fb),
+        scope: ctx.fb,
         label: `fixup ${ctx.label} ${ctx.tag || ""}`,
         role: "committer",
         schema: GIT_SCHEMA,

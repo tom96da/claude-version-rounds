@@ -5,7 +5,6 @@ import { call } from "./asks.ts";
 import { DIR, FIXER_RULES, FLOW, GOAL, MEASURE_LOOP_MAX, SKIP_MEASURE, U } from "./config.ts";
 import { decideFor } from "./decide.ts";
 import { applyMeasurePrompt, measurePrompt, measurerHead, measurerReads } from "./prompts.ts";
-import { READS } from "./reading.ts";
 import { APPLY_MEASURE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
 import type { DesignState } from "./state.ts";
 import { absorb, fail, handout, unmeasurable } from "./state.ts";
@@ -113,8 +112,8 @@ Final reply: the schema.`,
         role: "measurer",
         schema: {
           type: "object",
-          properties: { file: { type: "string" }, reads: READS },
-          required: ["file", "reads"],
+          properties: { file: { type: "string" } },
+          required: ["file"],
         },
         reads: measurerReads,
       },
