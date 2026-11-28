@@ -114,7 +114,7 @@ Final reply: ok, and the remaining paths in "detail".`;
 export const settle = async (site: SettleSite, runFormat: boolean) => {
   const r = await call("sonnet", settlePrompt(site, runFormat), {
     label: `settle ${site.label}`,
-    phase: site.phase || "Implement",
+    role: "committer",
     schema: GIT_SCHEMA,
     reads: readList("committer", site.fb),
   });
@@ -146,7 +146,7 @@ export async function runFixer(
       call("sonnet", fixPrompt(ctx, findings, decisions, answers), {
         reads: readList("fixer", ctx.fb),
         label: `fix ${ctx.label} ${ctx.tag || ""}${decisions ? " escalated" : ""} ${attempt}`,
-        phase: ctx.phase,
+        role: "fixer",
         schema: FIX_SCHEMA,
       }),
     );
@@ -368,7 +368,7 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
       {
         reads: readList("committer", ctx.fb),
         label: `fixup ${ctx.label} ${ctx.tag || ""}`,
-        phase: ctx.phase,
+        role: "committer",
         schema: GIT_SCHEMA,
       },
     );

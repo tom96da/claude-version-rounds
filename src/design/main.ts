@@ -54,7 +54,7 @@ export async function main() {
           }
           const w = await call(d.model, writerPrompt(d), {
             label: `write ${d.letter} ${d.model}`,
-            phase: "Write",
+            role: "writer",
             schema: WRITE_SCHEMA,
             letter: d.letter,
             reads: [
@@ -76,7 +76,6 @@ export async function main() {
       )
     ).filter((s) => s !== null),
   );
-  const writing = states.filter((s) => s.written);
 
   // Lockstep ticks: in tick t every written design is at its own round t - born + 1.
   await settle(0);

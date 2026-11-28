@@ -147,7 +147,7 @@ The recorded commits of the lane: ${JSON.stringify(recs)}. The run directory: ${
 Final reply: the schema.`,
     {
       label,
-      phase: ev.phase || "Implement",
+      role: "recovery",
       schema: RECOVERY_SCHEMA,
       reads: readList("recovery", ev.unit),
     },
@@ -233,7 +233,7 @@ export const rescue = async (ctx: SaveContext, resetTo?: string) => {
     `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
 Event: ${event}. ${why}, so its edits are taken out of this worktree. Save them to ${at}: the patch ${at}.patch, the untracked files under ${at}/${resetTo ? `, and the commits after ${resetTo} under ${at}/commits` : ""}. Then take them out${resetTo ? ` and reset the worktree to ${resetTo}` : ""}.
 Final reply: ok true only when git status --porcelain prints nothing at the end, and the place of the saved patch as "note".`,
-    { label, phase: ctx.phase, schema: GIT_SCHEMA, reads: readList("recovery", ctx.fb) },
+    { label, role: "recovery", schema: GIT_SCHEMA, reads: readList("recovery", ctx.fb) },
   );
   await logRecovery({
     event,
@@ -265,7 +265,7 @@ export const leaveOutPart = async (ctx: SaveContext, part: string) => {
     `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
 Event: partial. The decision agent chose to leave this part of the uncommitted edits out: ${part}. The patch: ${DIR}/left-out/${name}.patch, its untracked files under ${DIR}/left-out/${name}/.
 Final reply: ok, and the patch path as "note".`,
-    { label, phase: ctx.phase, schema: GIT_SCHEMA, reads: readList("recovery", ctx.fb) },
+    { label, role: "recovery", schema: GIT_SCHEMA, reads: readList("recovery", ctx.fb) },
   );
   await logRecovery({
     event: "partial",

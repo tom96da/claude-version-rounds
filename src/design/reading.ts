@@ -34,7 +34,7 @@ export const checkReads = (
   const n = (rcSeq[String(letter)] = (rcSeq[String(letter)] || 0) + 1);
   return readCheck({
     label: `readcheck ${letter} ${n}`,
-    phase: phaseTitle || "Review",
+    phase: phaseTitle,
     repo: REPO,
     checker: `${REPO}/${args.toolsDir}/check-reads.mjs`,
     expected,

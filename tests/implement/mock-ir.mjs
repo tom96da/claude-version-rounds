@@ -328,12 +328,12 @@ const args = {
   ...(scenario === "oneLaneMinFree" ? { minFreeGB: 1e6 } : {}),
   ...(scenario === "oneLaneNone" ? { cleanTarget: "none" } : {}),
   ...(scenario === "stepWarnings" ? { hostFeatures: "other" } : {}),
-  ...({
+  ...{
     queueUnits: { maxUnits: 2 },
     queueUnitsOne: { maxLanes: 6, maxUnits: 1 },
     queueHeavy: { maxHeavy: 2 },
     valve: { maxLanes: 1 },
-  }[scenario] || {}),
+  }[scenario],
 };
 const designPaths = [...new Set(table.units.map((u) => u.design))];
 const designFile = (p) => {
@@ -899,7 +899,7 @@ const agent0 = async (prompt, opts) => {
     // a runner and the decision agent give no answer once: neither is run again
     if (
       scenario === "noRetry" &&
-      (l === "tip A-1" || /^decide /.test(l)) &&
+      (l === "tip A-1" || l.startsWith("decide ")) &&
       !globalThis["__nr" + l] &&
       (globalThis["__nr" + l] = 1)
     )
@@ -1383,7 +1383,7 @@ const agent0 = async (prompt, opts) => {
         other: [],
         previous: [],
         unmeasured:
-          scenario === "claim" && /review D-1 sonnet 1$/.test(l) ? ["the reference does X"] : [],
+          scenario === "claim" && l.endsWith("review D-1 sonnet 1") ? ["the reference does X"] : [],
       };
     if (l.startsWith("fix ")) {
       const ids = [...prompt.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1]);
@@ -1436,7 +1436,7 @@ const agent0 = async (prompt, opts) => {
         note: "",
       };
     }
-    if (RED.includes(scenario) && /^checks D-1-c/.test(l))
+    if (RED.includes(scenario) && l.startsWith("checks D-1-c"))
       return {
         summary:
           steps.map((s) => `step ${s} exit=${s === "6" ? 1 : 0} warnings=0 : c`).join("\n") +
@@ -1648,7 +1648,7 @@ if (
   cmds.some(
     (c) =>
       /[*?]|<|\$/.test(c) ||
-      (/^rm /.test(c) && !new RegExp(`^rm -rf ${PFXRE}[^ ]+$`).test(c)) ||
+      (c.startsWith("rm ") && !new RegExp(`^rm -rf ${PFXRE}[^ ]+$`).test(c)) ||
       (/worktree remove/.test(c) && !c.includes(`--force ${PFX}`)),
   )
 ) {
@@ -1733,7 +1733,7 @@ if (
 ) {
   console.log(
     "INTEGRATION WORKTREE OR SYNC",
-    prompts.filter((p) => /^sync /.test(p.l)).map((p) => p.l),
+    prompts.filter((p) => p.l.startsWith("sync ")).map((p) => p.l),
   );
   process.exit(1);
 }
@@ -1909,7 +1909,8 @@ if (ONE) {
   if (
     prompts.some(
       (p) =>
-        /^integrate /.test(p.l) && !(scenario === "oneLaneFork" && p.l === "integrate L-4 join"),
+        p.l.startsWith("integrate ") &&
+        !(scenario === "oneLaneFork" && p.l === "integrate L-4 join"),
     )
   )
     bad("AN INTEGRATOR CALL WITHOUT A JOIN");
@@ -2471,7 +2472,7 @@ for (const [i, x] of replies.entries()) {
     .find(
       (y) =>
         y.l === `decide ${m[1]} ${m[2]} fable` &&
-        replies.slice(i + 1, replies.indexOf(y)).every((z) => !/^decide /.test(z.l)),
+        replies.slice(i + 1, replies.indexOf(y)).every((z) => !z.l.startsWith("decide ")),
     );
   const judged = fable && fable.r ? fable : x;
   const has = replies.some((y) => y.l === `${x.l} form`);
@@ -2507,7 +2508,7 @@ if (
     !out.reportAfterwards.some(
       (x) =>
         x.kind === "question" &&
-        /^Keep the feature/.test(x.decision) &&
+        x.decision.startsWith("Keep the feature") &&
         x.reportAfterwards.includes("provisional"),
     ))
 )
@@ -2600,7 +2601,7 @@ if (scenario === "skipCascade") {
     !labels.includes("impl B-2") ||
     !labels.includes("commit A-4")
   )
-    bad("CASCADE NOT FOLLOWED " + labels.filter((x) => /^impl /.test(x)));
+    bad("CASCADE NOT FOLLOWED " + labels.filter((x) => x.startsWith("impl ")));
   const notice = `${DIRM}/rescued/B-2-notice.md`,
     np = prompts.find((p) => p.l === "notice B-2"),
     ib = prompts.find((p) => p.l === "impl B-2");
@@ -2620,8 +2621,8 @@ if (scenario === "skipCascade") {
     bad("NOTICE NOT READ " + ib.prompt.slice(0, 300));
   if (
     !ledgerInputs.some((x) =>
-      /^skip: r; the dependents: C-4: skip, M-0: skip, B-1: defer, B-2: continue \(missing: the edits of C-3 in mods\/c3; instead: the helper of C-2\)/.test(
-        x.inp.entry.decision,
+      x.inp.entry.decision.startsWith(
+        "skip: r; the dependents: C-4: skip, M-0: skip, B-1: defer, B-2: continue (missing: the edits of C-3 in mods/c3; instead: the helper of C-2)",
       ),
     )
   )
@@ -2743,7 +2744,7 @@ if (ONE) {
     scenario === "oneLaneRefused" &&
     (out.refusedOperations.length !== 1 ||
       !/the branch main moved/.test(out.refusedOperations[0].errors.join()) ||
-      !out.stoppedLanes.some((x) => x.unit === "L-2" && /^refused:/.test(x.reason)) ||
+      !out.stoppedLanes.some((x) => x.unit === "L-2" && x.reason.startsWith("refused:")) ||
       at("impl L-2") >= 0 ||
       recovers.some((x) => /stopped-lane/.test(x)) ||
       !out.recovery.some((r) => r.event === "unexpected git history"))
@@ -2788,27 +2789,33 @@ const PHASE_WANT = {
   audit: "Review",
   fix: "Fix",
   checks: "Check",
+  wait: "Check",
   diagnose: "Check",
   commit: "Commit",
   settle: "Commit",
   fixup: "Commit",
+  specs: "Commit",
   consult: "Decide",
   decide: "Decide",
+  measure: "Measure",
   advise: "Advise",
+  advicelog: "Advise",
   recover: "Recover",
   discard: "Recover",
   leaveout: "Recover",
+  sync: "Integrate",
   integrate: "Integrate",
   bench: "Measure",
   worktree: "Setup",
 };
+// the Fable review of the whole version is a whole reviewer, the Opus review of it a reviewer
+const phaseWant = (l) =>
+  l.startsWith("review whole fable ") ? "Whole review" : PHASE_WANT[l.split(" ")[0]];
 const badPhase = prompts
   .filter(
     (p) =>
       !PHASES.includes(p.opts.phase) ||
-      (p.l !== "commit list" &&
-        PHASE_WANT[p.l.split(" ")[0]] &&
-        PHASE_WANT[p.l.split(" ")[0]] !== p.opts.phase),
+      (p.l !== "commit list" && phaseWant(p.l) && phaseWant(p.l) !== p.opts.phase),
   )
   .map((p) => `${p.l}:${p.opts.phase}`);
 if (badPhase.length) bad("PHASE " + badPhase.slice(0, 5));
@@ -2893,8 +2900,8 @@ if (
         w.warning === "R-1 (lane W3) needs P-4 of lane W1: the lane is rebased onto its commit",
     ) ||
     !ledgerInputs.some((x) =>
-      /^P-2 goes behind P-3; P-2 moves from PR1 to PR2; warnings of the check: R-1 \(lane W3\) needs P-4/.test(
-        x.inp.entry.decision,
+      x.inp.entry.decision.startsWith(
+        "P-2 goes behind P-3; P-2 moves from PR1 to PR2; warnings of the check: R-1 (lane W3) needs P-4",
       ),
     ))
 )
@@ -2975,7 +2982,7 @@ if (
   (!/units of other lanes depend on the range P-1, P-2, P-3, P-4: R-1, R-2/.test(
     (prompts.find((p) => p.l === "consult P-3 again") || {}).prompt,
   ) ||
-    labels.some((x) => / rewind$/.test(x)) ||
+    labels.some((x) => x.endsWith(" rewind")) ||
     nth("impl P-1", 1) >= 0)
 )
   bad("REWIND NOT REFUSED");
@@ -3010,7 +3017,7 @@ const inProgress = () => {
     max = 0;
   for (const e of events) {
     if (e.start && /^worktree L|^worktree W/.test(e.start)) max = Math.max(max, ++n);
-    if (e.start && / end$/.test(e.start) && e.start.startsWith("clean ")) n--;
+    if (e.start && e.start.endsWith(" end") && e.start.startsWith("clean ")) n--;
   }
   return max;
 };
@@ -3018,21 +3025,21 @@ const unitsAtOnce = () => {
   let n = 0,
     max = 0;
   for (const e of events) {
-    if (e.start && /^feedback [A-Z]/.test(e.start) && !/^feedback PR/.test(e.start))
+    if (e.start && /^feedback [A-Z]/.test(e.start) && !e.start.startsWith("feedback PR"))
       max = Math.max(max, ++n);
     if (e.reply && /^record \S+$/.test(e.reply)) n--;
   }
   return max;
 };
 const starts = labels
-  .filter((x) => /^worktree L/.test(x))
+  .filter((x) => x.startsWith("worktree L"))
   .map((x) => x.split(" ")[1])
   .join();
 if (
   scenario === "queueLanes" &&
   (starts !== "L3,L2,L1,L5,L6,L4" ||
     inProgress() !== 4 ||
-    labels.indexOf("worktree L6") < labels.findIndex((x) => / end$/.test(x)) ||
+    labels.indexOf("worktree L6") < labels.findIndex((x) => x.endsWith(" end")) ||
     maxHeavyRunning !== 4 ||
     unitsAtOnce() !== 4 ||
     !["L1", "L2", "L3", "L4", "L5", "L6"].every(
@@ -3061,7 +3068,8 @@ if (
       w.warning,
     ),
   ) ||
-    labels.filter((x) => /^worktree W/.test(x)).join() !== "worktree W2,worktree W1,worktree W3" ||
+    labels.filter((x) => x.startsWith("worktree W")).join() !==
+      "worktree W2,worktree W1,worktree W3" ||
     !out.prs[0].integrated)
 )
   bad("NO VALVE " + JSON.stringify(out.planWarnings));
@@ -3174,7 +3182,7 @@ if (scenario === "rebaseStarted") {
 }
 if (
   scenario === "wholeDetach" &&
-  (labels.some((x) => /^review whole /.test(x)) ||
+  (labels.some((x) => x.startsWith("review whole ")) ||
     out.final ||
     !out.unresolved.some(
       (u) =>
@@ -3185,7 +3193,8 @@ if (
   bad("WHOLE STAGE WITHOUT ITS WORKTREE " + JSON.stringify(out.unresolved));
 if (
   scenario === "fork" &&
-  (labels.includes("integrate F-5 join opus") || labels.some((x) => /^review F-5-join /.test(x)))
+  (labels.includes("integrate F-5 join opus") ||
+    labels.some((x) => x.startsWith("review F-5-join ")))
 )
   bad("OPUS OR REVIEW WITHOUT A CONFLICT");
 // an unsolved conflict brings Opus; its resolution beyond the markers goes to the decision record and is reviewed again

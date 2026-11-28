@@ -165,7 +165,7 @@ export const consult = (t: ConsultTicket) =>
   oneDecision(async () => {
     const deps = t.dependents || [];
     const opts = {
-      phase: "Decide",
+      role: "decider" as const,
       schema: consultSchema(t.choices, deps),
       retry: false,
       reads: readList("decider", t.fb),

@@ -53,7 +53,7 @@ export async function benchMeasure(
   const b = await benchExec(() =>
     call("sonnet", benchPrompt(u, lane, dir, tag, prev), {
       label: `bench ${u.id} ${tag}`,
-      phase: "Implement",
+      role: "measurer",
       schema: BENCH_SCHEMA,
       reads: readList("measurer", u.id),
     }),

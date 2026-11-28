@@ -56,6 +56,7 @@ Entry: ${JSON.stringify(entry)}
 Final reply: ok.`,
       {
         label: `advicelog ${entry.design} ${entry.n}`,
+        role: "runner",
         phase: "Advise",
         schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
       },
@@ -83,7 +84,7 @@ Context: ${context || ""}
 Final reply: the schema.`,
         {
           label: `ask ${letter} ${n}`,
-          phase: "Advise",
+          role: "adviser",
           schema: DESIGN_ADVICE_SCHEMA,
           agentType: "Explore",
           letter,

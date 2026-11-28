@@ -35,7 +35,7 @@ export const measureGate = async () => {
           const tag = `g${n}`;
           const m = await call("measure", measurePrompt(st.d, tag), {
             label: `measure ${st.letter} ${tag}`,
-            phase: "Measure",
+            role: "measurer",
             schema: MEASURE_SCHEMA,
             letter: st.letter,
             reads: measurerReads,
@@ -57,7 +57,7 @@ export const measureGate = async () => {
           progress = true;
           const fixed = await call(st.model, applyMeasurePrompt(st.d, m.resultFile), {
             label: `apply measure ${st.letter} ${tag}`,
-            phase: "Measure",
+            role: "fixer",
             schema: APPLY_MEASURE_SCHEMA,
             letter: st.letter,
             reads: [
@@ -109,7 +109,7 @@ Case: the handout. Write ${DIR}/measure-handout.md. The requests: ${JSON.stringi
 Final reply: the schema.`,
       {
         label: "handout",
-        phase: "Measure",
+        role: "measurer",
         schema: {
           type: "object",
           properties: { file: { type: "string" }, reads: READS },

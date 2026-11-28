@@ -98,8 +98,8 @@ export interface ReadCheckForm {
 export interface ReadCheckOptions {
   /** The label of the runner call. */
   label: string;
-  /** The phase of the runner call. */
-  phase: string;
+  /** The phase of the checked call, which the runner keeps. */
+  phase: string | undefined;
   /** The repository the runner works in and the checker reads. */
   repo: string;
   /** The path of check-reads.mjs. */
@@ -136,7 +136,12 @@ interface CheckItem {
  */
 export async function readCheck(check: ReadCheckOptions): Promise<ReadResult> {
   const { repo, form } = check;
-  const opts: RunOptions = { label: check.label, phase: check.phase, schema: form.schema };
+  const opts: RunOptions = {
+    label: check.label,
+    role: "runner",
+    phase: check.phase,
+    schema: form.schema,
+  };
   const r = await once(
     "haiku",
     `Work in ${repo}. Edit nothing. Run this command exactly as written and return its output (one JSON line), unchanged, ${form.ask}:

@@ -1,11 +1,11 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { run } from "../core/run.ts";
 import { OUT, REPO, ROOT, P, TOOL } from "./config.ts";
 import { args } from "./input.ts";
 import { lanes, targetOf, wtOf } from "./plan.ts";
 import { errText, recover, rewindOf } from "./recovery.ts";
-import { run } from "./run.ts";
 import { unitCommit } from "./runner.ts";
 import type { ToolOutput } from "./runner.ts";
 import { CLEAN_SCHEMA, GATHER_SCHEMA } from "./schemas.ts";
@@ -53,6 +53,7 @@ export async function cleanupLanes(names: string[], into: string, final: boolean
   if (names.length) {
     const g = await run("haiku", gatherPrompt(names, into), {
       label: "cleanup evidence",
+      role: "runner",
       phase: "Cleanup",
       schema: GATHER_SCHEMA,
     });
@@ -79,6 +80,7 @@ export async function cleanupLanes(names: string[], into: string, final: boolean
   if (!removable.length && !final) return;
   const c = await run("haiku", removePrompt(removable, final), {
     label: "cleanup remove",
+    role: "runner",
     phase: "Cleanup",
     schema: CLEAN_SCHEMA,
   });

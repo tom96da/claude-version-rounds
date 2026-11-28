@@ -77,7 +77,7 @@ export async function reviewOne(
 ): Promise<ReviewResult | null> {
   const rev = await call(model, reviewPrompt(st.d, r, model, st.previous), {
     label: `review ${st.letter} r${r} ${model}`,
-    phase: "Review",
+    role: "reviewer",
     schema: REVIEW_SCHEMA,
     letter: st.letter,
     reads: [
@@ -139,7 +139,7 @@ export async function reviewWhole(
     ),
     {
       label,
-      phase: "Whole review",
+      role: "whole-reviewer",
       schema: WHOLE_SCHEMA,
       letter: group.length === 1 ? letters[0] : "whole",
       owners: letters,

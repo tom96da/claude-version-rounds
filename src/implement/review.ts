@@ -131,7 +131,7 @@ export async function reviewStage(ctx: StageContext) {
     const rev = await call(model, reviewPrompt(ctx, n, model, previous), {
       reads: readList(reviewRole(ctx, model), ctx.fb),
       label: `review ${ctx.label} ${model} ${n}`,
-      phase: ctx.phase,
+      role: reviewRole(ctx, model) === "wholeReviewer" ? "whole-reviewer" : "reviewer",
       schema: REVIEW_SCHEMA,
       agentType: "Explore",
     });

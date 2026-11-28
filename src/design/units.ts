@@ -29,7 +29,7 @@ export async function writeUnits(tick: number) {
   const forU = unrouted.filter((f) => f.design === U);
   const w = await call(args.units.model, unitsPrompt(args.units, forU), {
     label: `write ${U}`,
-    phase: "Units",
+    role: "units-writer",
     schema: WRITE_SCHEMA,
     letter: U,
     reads: unitsReads(...designFiles()),
@@ -57,7 +57,12 @@ export async function checkUnits() {
     unitsCheck = await once(
       "haiku",
       `Work in ${REPO}. Run \`node ${REPO}/${args.toolsDir}/check-units.mjs ${UNITS_JSON}\`, edit nothing, and return the JSON that it prints as it is (ok, errors, warnings). When the command cannot run, return ok false and the error text in errors.`,
-      { label: `check units.json ${i}`, phase: "Units", schema: UNITS_CHECK_SCHEMA },
+      {
+        label: `check units.json ${i}`,
+        role: "runner",
+        phase: "Units",
+        schema: UNITS_CHECK_SCHEMA,
+      },
     );
     if (!unitsCheck || unitsCheck.ok || i === 3) break;
     await call(
@@ -69,7 +74,7 @@ ${UNITS_JSON_SPEC}
 Edit only those two files. Keep them equal. Final reply: the schema.`,
       {
         label: `fix units.json ${i}`,
-        phase: "Units",
+        role: "units-writer",
         schema: WRITE_SCHEMA,
         letter: U,
         reads: unitsReads(UNITS_JSON, `${DIR}/${args.units.file}`),

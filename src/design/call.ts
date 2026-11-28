@@ -1,11 +1,11 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { AgentCall, CallForm, CallOptions } from "../core/call.ts";
+import type { CallForm, CallOptions } from "../core/call.ts";
 import { call } from "../core/call.ts";
 import type { Model } from "../core/limit.ts";
 import type { WithSchema } from "../core/run.ts";
-import { once } from "../core/run.ts";
+import { once, phaseOf, run } from "../core/run.ts";
 import { count } from "../core/schema.ts";
 import { checkReads, readFailures } from "./reading.ts";
 
@@ -21,24 +21,11 @@ export interface DesignCallOptions extends CallOptions {
   serve?: boolean;
 }
 
-/**
- * A call that gives no answer is run once more (opts.retry false: not). A review keeps its label
- * after "retry " so that its round is counted once; any other label gets " retry" at the end.
- */
-const runRetried: AgentCall<DesignCallOptions> = async (model, prompt, opts) => {
-  const out = await once(model, prompt, opts);
-  if (out || opts.retry === false) return out;
-  const label = /^(review|whole review) /.test(opts.label)
-    ? `retry ${opts.label}`
-    : `${opts.label} retry`;
-  return once(model, prompt, { ...opts, label });
-};
-
 /** The reading check of a designer's call; a second failure goes to the record of each owner. */
 const DESIGN_CALL: CallForm<DesignCallOptions> = {
-  run: runRetried,
+  run,
   reread: once,
-  check: (opts, reads) => checkReads(opts.letter, opts.reads || [], reads, opts.phase),
+  check: (opts, reads) => checkReads(opts.letter, opts.reads || [], reads, phaseOf(opts)),
   failed: (opts, reasons) => {
     for (const x of opts.owners || [opts.letter])
       (readFailures[String(x)] ||= []).push({ label: opts.label, reasons });

@@ -5,10 +5,50 @@ import type { Model } from "./limit.ts";
 import { slots } from "./limit.ts";
 import type { FromSchema } from "./schema.ts";
 
+/** The role of an agent, as its role file names it; a runner only runs a command. */
+export type Role =
+  | "writer"
+  | "reconciler"
+  | "reviewer"
+  | "whole-reviewer"
+  | "fixer"
+  | "measurer"
+  | "decider"
+  | "adviser"
+  | "units-writer"
+  | "implementer"
+  | "committer"
+  | "integrator"
+  | "diagnoser"
+  | "recovery"
+  | "runner";
+
+/** The progress group of each role. */
+const ROLE_PHASES: Record<Exclude<Role, "runner">, string> = {
+  writer: "Write",
+  reconciler: "Reconcile",
+  reviewer: "Review",
+  "whole-reviewer": "Whole review",
+  fixer: "Fix",
+  measurer: "Measure",
+  decider: "Decide",
+  adviser: "Advise",
+  "units-writer": "Units",
+  implementer: "Implement",
+  committer: "Commit",
+  integrator: "Integrate",
+  diagnoser: "Check",
+  recovery: "Recover",
+};
+
 /** The options of one agent call. */
 export interface RunOptions extends AgentOptions {
   /** The display label of the call. */
   label: string;
+  /** The role of the agent, which picks its phase. */
+  role: Role;
+  /** The phase of the place that calls a runner; the phase of any other role comes from it. */
+  phase?: string;
   /** The JSON Schema the reply must satisfy. */
   schema: object;
   /** False keeps `run` from calling the agent again after no answer. */
@@ -18,26 +58,28 @@ export interface RunOptions extends AgentOptions {
 /** The options of a call whose reply takes the form of `S`. */
 export type WithSchema<O, S> = O & { schema: S };
 
-/** Picks the progress group of a call from its options. */
-export type PhaseOf = (opts: RunOptions) => string | undefined;
-
-/** The phase named in the options. */
-const givenPhase: PhaseOf = (opts) => opts.phase;
+/**
+ * The progress group of a call.
+ *
+ * @param opts - the options of the call
+ * @returns the phase of its role, or the caller's phase for a runner
+ */
+export function phaseOf(opts: Pick<RunOptions, "role" | "phase">) {
+  return opts.role === "runner" ? opts.phase : ROLE_PHASES[opts.role];
+}
 
 /**
- * Calls one agent under the limit of its model.
+ * Calls one agent under the limit of its model, in the phase of its role.
  *
  * @param model - the model, where `measure` runs Sonnet under the measurement limit
  * @param prompt - the prompt of the agent
  * @param opts - the options of the call
- * @param phaseOf - picks the phase of the call, by default the one in `opts`
  * @returns the reply of the agent, or null when it gave none
  */
 export function once<const S extends object>(
   model: Model,
   prompt: string,
   opts: WithSchema<RunOptions, S>,
-  phaseOf = givenPhase,
 ): Promise<FromSchema<S> | null> {
   return slots[model](() =>
     agent(prompt, { ...opts, phase: phaseOf(opts), model: model === "measure" ? "sonnet" : model }),
@@ -51,16 +93,14 @@ export function once<const S extends object>(
  * @param model - the model, where `measure` runs Sonnet under the measurement limit
  * @param prompt - the prompt of the agent
  * @param opts - the options of the call
- * @param phaseOf - picks the phase of each call, by default the one in `opts`
  * @returns the reply of the agent, or null when neither call gave one
  */
 export async function run<const S extends object>(
   model: Model,
   prompt: string,
   opts: WithSchema<RunOptions, S>,
-  phaseOf = givenPhase,
 ): Promise<FromSchema<S> | null> {
-  const out = await once(model, prompt, opts, phaseOf);
+  const out = await once(model, prompt, opts);
   if (out || model === "haiku" || opts.retry === false) return out;
-  return once(model, prompt, { ...opts, label: `${opts.label} retry` }, phaseOf);
+  return once(model, prompt, { ...opts, label: `${opts.label} retry` });
 }

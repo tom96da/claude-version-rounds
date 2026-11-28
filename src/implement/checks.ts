@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { run } from "../core/run.ts";
 import { advise } from "./advice.ts";
 import { call } from "./call.ts";
 import { CHECK_ROUNDS, EXPECTED_STEPS, OUT, PINNED, REPO, REST_CPUS, TOOL } from "./config.ts";
@@ -10,7 +11,6 @@ import { heavy } from "./heavy.ts";
 import { readList, readingText } from "./reading.ts";
 import { twoFailures } from "./recovery.ts";
 import { askClaim } from "./review.ts";
-import { run } from "./run.ts";
 import { REVIEW_SCHEMA, STEPS_SCHEMA } from "./schemas.ts";
 import { report } from "./state.ts";
 
@@ -64,7 +64,8 @@ export const checkSteps = async (label: string, only: string[] | null, site: Che
   const r = await heavy(() =>
     run("haiku", prompt, {
       label: `checks ${label}`,
-      phase: site.phase || "Integrate",
+      role: "runner",
+      phase: "Check",
       schema: STEPS_SCHEMA,
     }),
   );
@@ -75,7 +76,7 @@ export const checkSteps = async (label: string, only: string[] | null, site: Che
     const w = await run(
       "haiku",
       `Work in ${REPO}. A check run writes ${OUT}/${label}.out and ends it with the line DONE. Wait for that line with \`for i in $(seq 1 27); do grep -q '^DONE' ${OUT}/${label}.out && break; sleep 20; done\` and return the whole text of the file, unchanged, as "summary". Edit nothing.`,
-      { label: `wait ${label} ${i + 1}`, phase: site.phase || "Integrate", schema: STEPS_SCHEMA },
+      { label: `wait ${label} ${i + 1}`, role: "runner", phase: "Check", schema: STEPS_SCHEMA },
     );
     if (w && w.summary) text = String(w.summary);
   }
@@ -159,7 +160,7 @@ The commits of this branch: git log ${site.base}..HEAD.
 Final reply: the schema.`,
       {
         label: `diagnose ${label}`,
-        phase: site.phase || "Integrate",
+        role: "diagnoser",
         schema: REVIEW_SCHEMA,
         agentType: "Explore",
         reads: readList("diagnoser", site.fb),

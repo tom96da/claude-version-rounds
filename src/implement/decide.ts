@@ -128,7 +128,7 @@ export const decide = (q: ImplementQuestion) =>
       const ask = (model: Model, extra: string, label: string) =>
         call(model, decidePrompt(q, results, extra, earlier), {
           label,
-          phase: "Decide",
+          role: "decider",
           schema: last ? DECIDE_LAST : DECIDE_SCHEMA,
           retry: false,
           reads: readList("decider", q.fb),
@@ -171,7 +171,7 @@ export const decide = (q: ImplementQuestion) =>
         call("measure", measurePrompt(d?.measureRequests, tag, q.fb), {
           reads: readList("measurer", q.fb),
           label: `measure ${tag}`,
-          phase: "Decide",
+          role: "measurer",
           schema: MEASURE_SCHEMA,
           retry: false,
         }),

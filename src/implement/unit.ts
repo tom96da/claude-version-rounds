@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { oneDecision, oneFile } from "../core/limit.ts";
+import { run } from "../core/run.ts";
 import type { FromSchema } from "../core/schema.ts";
 import { advise } from "./advice.ts";
 import { baselineText, benchAfterFold, benchMeasure } from "./bench.ts";
@@ -43,7 +44,6 @@ import {
   consultAndCarry,
 } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
-import { run } from "./run.ts";
 import { copyFeedback, unitCommit } from "./runner.ts";
 import {
   AUDIT_SCHEMA,
@@ -133,7 +133,7 @@ export const applyCascade = async (u: Unit, c: Consulted, saved: string) => {
 mkdir -p ${DIR}/rescued && cat >> ${file} <<'NOTICE_MD'
 ${text}
 NOTICE_MD`,
-          { label: `notice ${x.unit}`, phase: "Implement", schema: GIT_SCHEMA },
+          { label: `notice ${x.unit}`, role: "runner", phase: "Implement", schema: GIT_SCHEMA },
         ),
       );
       if (w && w.ok) notice = notices[x.unit] = file;
@@ -186,7 +186,7 @@ export const auditNoChange = (u: Unit, lane: string, impl: ImplReply, n: number)
   return heavy(() =>
     call("opus", auditPrompt(u, lane, impl, n), {
       label: `audit ${u.id} ${n}`,
-      phase: "Implement",
+      role: "reviewer",
       schema: AUDIT_SCHEMA,
       reads: readList("reviewer", u.id),
     }),
@@ -400,7 +400,7 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
           ),
           {
             label: `measure for ${u.id}`,
-            phase: "Implement",
+            role: "measurer",
             schema: MEASURE_SCHEMA,
             retry: false,
             reads: readList("measurer", u.id),
@@ -417,7 +417,7 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
   const headBefore = await run(
     "haiku",
     `Work in the worktree ${wtOf(line)}. Run git rev-parse HEAD and return the sha as "note" with ok true.`,
-    { label: `head ${u.id}`, phase: "Implement", schema: GIT_SCHEMA },
+    { label: `head ${u.id}`, role: "runner", phase: "Implement", schema: GIT_SCHEMA },
   );
   if (!headBefore || !headBefore.ok || !headBefore.note) {
     const what = "the head of the lane could not be read before the implementer started";
@@ -443,7 +443,7 @@ ${u.kind === "commit" ? "" : "This unit commits nothing: " + (u.kind === "measur
 Final reply: the schema (the commands you ran with their exit codes).`,
         {
           label: `impl ${u.id}`,
-          phase: "Implement",
+          role: "implementer",
           schema: IMPL_SCHEMA,
           reads: readList("implementer", u.id),
         },
@@ -599,7 +599,7 @@ Final reply: the schema (the commands you ran with their exit codes).`,
     const bl = await run(
       "haiku",
       `Work in ${REPO}. Read only. Return ok true only when these files exist and are not empty: ${[...P.benchOutputs, "medians.json"].map((f) => `${ROOT}/bench/baseline/${f}`).join(", ")}. Otherwise return ok false and name the missing ones as "note".`,
-      { label: `baseline check ${u.id}`, phase: "Implement", schema: GIT_SCHEMA },
+      { label: `baseline check ${u.id}`, role: "runner", phase: "Implement", schema: GIT_SCHEMA },
     );
     if (!bl || !bl.ok)
       report.unresolved.push({
@@ -619,7 +619,7 @@ Final reply: the schema (the commands you ran with their exit codes).`,
 Final reply: ok, and the sha of HEAD after your commits as "note".`,
       {
         label: `specs ${u.id}`,
-        phase: "Implement",
+        role: "committer",
         schema: GIT_SCHEMA,
         reads: readList("committer", u.id),
       },
@@ -646,7 +646,7 @@ Final reply: ok, and the sha of HEAD after your commits as "note".`,
   }
   const c = await call("sonnet", commitPrompt(u, line, parent, impl), {
     label: `commit ${u.id}`,
-    phase: "Implement",
+    role: "committer",
     schema: COMMIT_SCHEMA,
     reads: readList("committer", u.id),
   });
@@ -699,7 +699,7 @@ Final reply: ok, and the sha of HEAD after your commits as "note".`,
     // a new test that fails is left out of the commit and saved as a patch; an existing one stays and is listed
     const lo = await call(RECOVERY_MODEL, leaveOutTestsPrompt(u, line, parent, uc.red), {
       label: `leaveout ${u.id} tests`,
-      phase: "Implement",
+      role: "recovery",
       schema: LEAVEOUT_SCHEMA,
       reads: readList("recovery", u.id),
     });
@@ -749,6 +749,7 @@ Final reply: ok, and the sha of HEAD after your commits as "note".`,
   const tipPrompt = `Work in the worktree ${wtOf(line)}. Run git log -1 --format=%H%n%s and return the sha as "note". Put one entry in "detail" for every path that git status --porcelain prints (no entry when it prints nothing). Return ok false when the subject starts with "fixup!" or "squash!", otherwise ok true.`;
   let tip = await run("haiku", tipPrompt, {
     label: `tip ${u.id}`,
+    role: "runner",
     phase: "Implement",
     schema: GIT_SCHEMA,
   });
@@ -760,6 +761,7 @@ Final reply: ok, and the sha of HEAD after your commits as "note".`,
     );
     tip = await run("haiku", tipPrompt, {
       label: `tip ${u.id} again`,
+      role: "runner",
       phase: "Implement",
       schema: GIT_SCHEMA,
     });

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { run } from "../core/run.ts";
 import { checkLoop, nextCheckSeq } from "./checks.ts";
 import { cleanupLanes } from "./cleanup.ts";
 import { BASE, DIR, P, REPO, ROOT, TOOLS } from "./config.ts";
@@ -11,7 +12,6 @@ import { ONE_LANE, lanes, plan, planWarnings } from "./plan.ts";
 import { readFailures } from "./reading.ts";
 import { errText, guardAtStart } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
-import { run } from "./run.ts";
 import { copyFeedback, unitCommit, ToolOutput } from "./runner.ts";
 import { GIT_SCHEMA, LOG_SCHEMA, STRS } from "./schemas.ts";
 import { bump, madeLines, prStarted, records, report, until } from "./state.ts";
@@ -25,6 +25,7 @@ export async function main() {
     `Work in ${REPO}. Run \`node ${TOOLS}/check-units.mjs ${DIR}/units.json ${REPO}\`, edit nothing, and return the JSON it prints as it is (ok, errors, warnings). When the command cannot run, return ok false and the error text in errors.`,
     {
       label: "check units.json",
+      role: "runner",
       phase: "Setup",
       schema: {
         type: "object",
@@ -129,7 +130,7 @@ export async function main() {
     const d = await run(
       "haiku",
       `Work in the worktree ${STAGE_WT}. Run git switch --detach ${lastPr.branch} and return ok true when it exits 0, otherwise ok false with its output as "note".`,
-      { label: "head whole", phase: "Whole review", schema: GIT_SCHEMA },
+      { label: "head whole", role: "runner", phase: "Whole review", schema: GIT_SCHEMA },
     );
     if (!d || !d.ok) {
       headCheck = {
@@ -266,7 +267,7 @@ export async function main() {
       const log = await run(
         "haiku",
         `Work in ${REPO}. Read only. For each branch of this chain, in order, run git log --reverse --format=%H%x09%B%x1e <below>..<branch> (<below> is main for the first branch, then the branch before it) and return the commits of every branch (sha, full message): ${JSON.stringify(integrated.map((p) => p.branch))}.`,
-        { label: "commit list", phase: "Whole review", schema: LOG_SCHEMA },
+        { label: "commit list", role: "runner", phase: "Whole review", schema: LOG_SCHEMA },
       );
       if (log) report.finalCommits = log.prs;
     } catch (e) {

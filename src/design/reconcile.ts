@@ -28,7 +28,7 @@ The design files: ${files.join(", ")}.
 Final reply: the schema.`,
     {
       label: "reconcile",
-      phase: "Reconcile",
+      role: "reconciler",
       schema: RECONCILE_SCHEMA,
       letter: "whole",
       owners: designs.map((s) => s.letter),

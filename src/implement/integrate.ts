@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { oneDecision } from "../core/limit.ts";
+import { run } from "../core/run.ts";
 import type { FromSchema } from "../core/schema.ts";
 import { call } from "./call.ts";
 import { checkLoop, nextCheckSeq } from "./checks.ts";
@@ -26,7 +27,6 @@ import {
 import { readList, readingText } from "./reading.ts";
 import { guard, recover } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
-import { run } from "./run.ts";
 import { copyFeedback, unitCommit } from "./runner.ts";
 import { GIT_SCHEMA, INTEGRATE_SCHEMA } from "./schemas.ts";
 import {
@@ -128,7 +128,7 @@ export const integrator = async (
 ) => {
   const opts = {
     label,
-    phase: "Integrate",
+    role: "integrator" as const,
     schema: INTEGRATE_SCHEMA,
     reads: readList("integrator", fb),
   };
@@ -643,7 +643,7 @@ export async function integrate(pr: Pr, index: number) {
     const b = await run(
       "haiku",
       `Work in the worktree ${stage.wt}. Run git switch lane/${args.version}/${stageLane} and return ok true when it exits 0, otherwise ok false with its output as "note".`,
-      { label: `head ${pr.id} back`, phase: "Integrate", schema: GIT_SCHEMA },
+      { label: `head ${pr.id} back`, role: "runner", phase: "Integrate", schema: GIT_SCHEMA },
     );
     if (!b || !b.ok)
       report.unresolved.push({

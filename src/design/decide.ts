@@ -97,11 +97,11 @@ export const DECIDER_READS = [
 export const askDecider = <const S extends object>(
   model: Model,
   prompt: string,
-  opts: Omit<WithSchema<DesignCallOptions, S>, "phase" | "reads">,
+  opts: Omit<WithSchema<DesignCallOptions, S>, "role" | "reads">,
 ) =>
   call(model, prompt, {
     ...opts,
-    phase: "Decide",
+    role: "decider",
     reads: [...DECIDER_READS, GOAL].map((file) => ({ file })),
     retry: false,
   });
@@ -185,7 +185,7 @@ Case: requests of the decision agent for design ${q.letter}. The requests: ${JSO
 Final reply: the schema.`,
         {
           label: `measure ${q.letter} decide${n}`,
-          phase: "Decide",
+          role: "measurer",
           schema: MEASURE_SCHEMA,
           letter: q.letter,
           reads: measurerReads,

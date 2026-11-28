@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { oneFile } from "../core/limit.ts";
+import { run } from "../core/run.ts";
 import { DIR, REPO, SC } from "./config.ts";
 import { fbOf } from "./reading.ts";
-import { run } from "./run.ts";
 import { GIT_SCHEMA } from "./schemas.ts";
 import type { Snapshot } from "./state.ts";
 import { report } from "./state.ts";
@@ -20,7 +20,7 @@ export const copyFeedback = async (key: string, phase: string) => {
       "haiku",
       `Work in ${REPO}. Run this command exactly as written, run no other command, and return ok true when it exits 0, otherwise ok false with its output as "note":
 mkdir -p ${DIR}/feedback && cp ${DIR}/FEEDBACK.md ${fbOf(key)}`,
-      { label: `feedback ${key}`, phase, schema: GIT_SCHEMA },
+      { label: `feedback ${key}`, role: "runner", phase, schema: GIT_SCHEMA },
     ),
   );
   if (!r || !r.ok)
@@ -87,7 +87,7 @@ export const unitCommit = async (
 node ${tool.startsWith("/") ? tool : `${SC}/${tool}`} ${cmd} <<'UNIT_JSON'
 ${JSON.stringify(input)}
 UNIT_JSON`,
-    { label, phase, schema: GIT_SCHEMA },
+    { label, role: "runner", phase, schema: GIT_SCHEMA },
   );
   try {
     if (!r) throw new Error("no answer");

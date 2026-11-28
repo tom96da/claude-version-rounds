@@ -87,7 +87,7 @@ const SCENARIOS = {
     },
   ],
   // the review and its retry fail (one retry, then a decision)
-  failedReviewer: [{ on: "^(retry )?review B r1 ", reply: null }],
+  failedReviewer: [{ on: "^review B r1 ", reply: null }],
   // ids follow workflows/design.js (<letter>r<N>-<n>)
   secondOpusRejected: [
     { on: "^review B r3 opus", reply: { production: [H(7, "f1"), H(6, "f2"), H(8, "f3")] } },
@@ -281,7 +281,7 @@ const SCENARIOS = {
         ],
       },
     },
-    { on: "^(retry )?review C r1 ", reply: null },
+    { on: "^review C r1 ", reply: null },
     {
       on: "^fix B r1$",
       reply: (prompt) => ({
@@ -707,7 +707,7 @@ const agent = async (prompt, opts) => {
     model = opts.model,
     letter = letterOf(l);
   // Only a Fable REVIEW needs an Opus review before it; a Fable decision (`decide X n fable`) reviews no design.
-  if (model === "fable" && /^(whole review fable|review |retry review )/.test(l)) {
+  if (model === "fable" && /^(whole review fable|review )/.test(l)) {
     const covered = l === "whole review fable" ? [...written] : [letter];
     for (const x of covered) if (!opusDone.has(x)) fableEarly.push(`${x} before "${l}"`);
   }
@@ -781,31 +781,44 @@ const writtenBy = (i) =>
       .filter((c) => c.i < i && c.reply && c.label.startsWith("write "))
       .map((c) => letterOf(c.label)),
   ]);
-for (const c of calls) {
-  const m = /^review (\S+) r(\d+) (\S+)/.exec(c.label);
-  if (m) {
-    const p = c.reply?.production || [];
-    push(m[1], {
-      kind: "review",
-      round: +m[2],
-      model: m[3],
-      c,
-      heavy: p.filter((f) => heavyOf(f, m[1])),
-      cross: p.filter((f) => f.design && f.design !== m[1]),
-    });
-  } else if (c.label === "whole review fable")
-    for (const x of writtenBy(c.i))
-      push(x, {
+// the reviews of a design are the history in the script's result; each is paired with the last call that answered it
+const baseLabel = (l) => l.replace(/( retry| reread)+$/, "");
+for (const d of out?.designs || [])
+  for (const h of d.history) {
+    const own = `review ${d.letter} r${h.round} ${h.model}`;
+    const whole = h.model === "fable" && h.round === 5;
+    const c = calls.findLast(
+      (k) =>
+        k.reply &&
+        (baseLabel(k.label) === own ||
+          (whole && baseLabel(k.label) === "whole review fable" && writtenBy(k.i).has(d.letter))),
+    );
+    if (!c) continue;
+    if (baseLabel(c.label) === "whole review fable")
+      push(d.letter, {
         kind: "review",
         round: "whole",
         model: "fable",
         c,
-        heavy: (c.reply?.production || []).filter((f) => f.design === x && f.score >= 6),
+        heavy: (c.reply.production || []).filter((f) => f.design === d.letter && f.score >= 6),
         cross: [],
       });
-  else if (c.label.startsWith("fix ") && letterOf(c.label))
+    else {
+      const p = c.reply.production || [];
+      push(d.letter, {
+        kind: "review",
+        round: h.round,
+        model: h.model,
+        c,
+        heavy: p.filter((f) => heavyOf(f, d.letter)),
+        cross: p.filter((f) => f.design && f.design !== d.letter),
+      });
+    }
+  }
+for (const c of calls)
+  if (c.label.startsWith("fix ") && letterOf(c.label))
     push(letterOf(c.label), { kind: "fix", c, rejected: c.reply?.rejected?.length || 0 });
-}
+for (const x of Object.keys(ev)) ev[x].sort((a, b) => a.c.i - b.c.i);
 const reviews = (x) => ev[x].filter((e) => e.kind === "review");
 const tag = (e) =>
   `${e.round === "whole" ? "whole" : "r" + e.round}:${e.model}${e.c.reply ? (e.heavy.length ? `(heavy ${e.heavy.length}${e.heavy.some((f) => f.kind === "suggestion") ? " suggestion" : ""})` : "") : "(null)"}`;

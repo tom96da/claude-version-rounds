@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { oneFile } from "../core/limit.ts";
+import { run } from "../core/run.ts";
 import { DIR, REPO, TOOLS } from "./config.ts";
 import type { Pr, Unit } from "./input.ts";
 import { args } from "./input.ts";
@@ -20,7 +21,6 @@ import {
   sortPrs,
   unitById,
 } from "./plan.ts";
-import { run } from "./run.ts";
 import { GIT_SCHEMA } from "./schemas.ts";
 import {
   bump,
@@ -124,7 +124,12 @@ cat > ${next} <<'PLAN_JSON'
 ${JSON.stringify(planFile(cand))}
 PLAN_JSON
 node ${TOOLS}/check-units.mjs ${next} ${REPO}; rc=$?; if [ $rc = 0 ]; then mv ${next} ${PLAN_RUN}; else rm -f ${next}; fi`,
-      { label: `plan ${++planSeq} ${slug(why)}`, phase: "Decide", schema: GIT_SCHEMA },
+      {
+        label: `plan ${++planSeq} ${slug(why)}`,
+        role: "runner",
+        phase: "Decide",
+        schema: GIT_SCHEMA,
+      },
     ),
   );
   try {

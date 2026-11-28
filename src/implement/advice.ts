@@ -3,11 +3,11 @@
 
 import { ADVICE_SCHEMA, advise as askAdviser } from "../core/advice.ts";
 import { oneFile } from "../core/limit.ts";
+import { run } from "../core/run.ts";
 import { call } from "./call.ts";
 import { DIR, REPO } from "./config.ts";
 import { args } from "./input.ts";
 import { readList, readingText } from "./reading.ts";
-import { run } from "./run.ts";
 import { GIT_SCHEMA } from "./schemas.ts";
 import { report } from "./state.ts";
 
@@ -37,7 +37,7 @@ Context: ${context || ""}
 Final reply: the schema.`,
         {
           label: `advise ${who} ${kind}`,
-          phase: "Decide",
+          role: "adviser",
           schema: ADVICE_SCHEMA,
           agentType: "Explore",
           retry: false,
@@ -54,7 +54,7 @@ Final reply: the schema.`,
           `Work in ${REPO}. Read only, except the one file you append to. Append one entry to ${DIR}/ADVICE.md (create it when it does not exist): the next id (A1, A2, ... after the last one in the file), then these fields, each on its own line: unit, asker, kind, model, question, advice, basis. Edit nothing else and run no git command.
 Entry: ${JSON.stringify({ unit: fb, asker: who, kind, model, question, advice: entry.advice, basis: entry.basis })}
 Final reply: ok true.`,
-          { label: `advicelog ${fb} ${n}`, phase: "Decide", schema: GIT_SCHEMA },
+          { label: `advicelog ${fb} ${n}`, role: "runner", phase: "Advise", schema: GIT_SCHEMA },
         ),
       );
     },

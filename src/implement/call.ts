@@ -7,10 +7,10 @@ import type { Model } from "../core/limit.ts";
 import type { ObjectSchema } from "../core/reads.ts";
 import { readCheck, withReads } from "../core/reads.ts";
 import type { RunOptions, WithSchema } from "../core/run.ts";
+import { phaseOf, run } from "../core/run.ts";
 import { count, field } from "../core/schema.ts";
 import { REPO, TOOLS } from "./config.ts";
 import { READ_CHECK, readFailures } from "./reading.ts";
-import { run } from "./run.ts";
 import { READS } from "./schemas.ts";
 
 /**
@@ -36,7 +36,7 @@ const IMPLEMENT_CALL: CallForm<CallOptions> = {
   check: (opts, reads, again) =>
     readCheck({
       label: `readcheck ${opts.label}${again ? " reread" : ""}`,
-      phase: String(opts.phase),
+      phase: phaseOf(opts),
       repo: REPO,
       checker: `${TOOLS}/check-reads.mjs`,
       expected: opts.reads || [],

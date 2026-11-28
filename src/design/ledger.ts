@@ -46,7 +46,7 @@ ${basis}
 BASIS_JSON
 2. Append one entry to the decision record ${LEDGER} (create it when it does not exist): the next id (D1, D2, ... after the last one in the file), the question from design ${q.letter} (${q.kind}), the decision, the basis with each citation as file:line and each measurement id${d.provisional ? ", and the word PROVISIONAL" : ', and the word PROVISIONAL when the output of step 1 does not start with {"ok":true'}${d.outcome === "impossible" ? ', and the words IMPOSSIBLE FEATURE when the output of step 1 starts with {"ok":true, otherwise the words "IMPOSSIBILITY NOT VERIFIED: the feature stays"' : ""}${d.importantKind ? `, and the words "REPORT AFTERWARDS (important kind: ${d.importantKind})"` : ""}${d.approval === "no" ? ', and the words "REPORT AFTERWARDS (approval no)"' : ""}${(d.options || []).length ? ", the options considered " + JSON.stringify(d.options) : ""}${d.proposedStandard ? ", and the line PROPOSED STANDARD: " + JSON.stringify(d.proposedStandard) : ""}. Question: ${JSON.stringify(q.question)}. Decision: ${JSON.stringify(d.decision)}. Basis: ${JSON.stringify(d.basis)}.
 Edit nothing else and run no git command. Final reply: ok, a note, the id of the entry you appended as "entry", and the output of step 1, unchanged, as "verify".`,
-    { label, phase: "Decide", schema: LEDGER_SCHEMA },
+    { label, role: "runner", phase: "Decide", schema: LEDGER_SCHEMA },
   );
   if (!lg) return null;
   let v: { ok?: boolean; items?: { ok: boolean; item: string; reason: string }[] } | null = null;
