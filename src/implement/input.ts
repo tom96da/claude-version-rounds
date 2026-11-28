@@ -107,17 +107,17 @@ export interface ImplementArgs {
   version: string;
   /** The project, absolute. */
   root: string;
-  /** The artifacts of the version. */
+  /** The artifacts of the version, relative to root or absolute. */
   outDir: string;
-  /** This workflow. */
+  /** This workflow, relative to root or absolute. */
   flowDir: string;
-  /** The tools both rounds share. */
+  /** The tools both rounds share, relative to root or absolute. */
   toolsDir: string;
-  /** The goal file of the version. */
+  /** The goal file of the version, relative to root or absolute. */
   goal: string;
   /** The branch the lanes and the first PR start from. */
   base?: string;
-  /** The decision record. */
+  /** The decision record, relative to root or absolute. */
   ledger?: string;
   /** The files more than one unit changes. */
   sharedFiles?: string[];

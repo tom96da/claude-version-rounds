@@ -14,6 +14,7 @@ export { appendLedger, appendText, setLedger } from "./ledger.ts";
 export type { LedgerAnswer } from "./ledger.ts";
 export { limit, oneFile, readLimits, setLimits } from "./limit.ts";
 export type { Model } from "./limit.ts";
+export { inRoot } from "./place.ts";
 export type { ObjectSchema, ReadEntry, WithReads } from "./reads.ts";
 export { run } from "./run.ts";
 export type { WithSchema } from "./run.ts";

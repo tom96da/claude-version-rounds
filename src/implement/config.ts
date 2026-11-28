@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { setReadCheck, readLimits, setLedger, setLimits } from "#core";
+import { inRoot, setReadCheck, readLimits, setLedger, setLimits } from "#core";
 
 import { args } from "./input.ts";
 
@@ -18,14 +18,12 @@ for (const k of ["root", "outDir", "flowDir", "toolsDir", "goal"] as const)
   if (typeof args[k] !== "string" || !args[k])
     throw new Error(`args.${k} is required (the input of the run carries it)`);
 export const REPO = args.root;
-/** The agents work in worktrees outside the project, so every path they get is absolute. */
-export const abs = (p: string) => (p.startsWith("/") ? p : `${REPO}/${p}`);
-export const DIR = abs(args.outDir);
-export const FLOW = abs(args.flowDir);
-export const GOAL = abs(args.goal);
+export const DIR = inRoot(REPO, args.outDir);
+export const FLOW = inRoot(REPO, args.flowDir);
+export const GOAL = inRoot(REPO, args.goal);
 /** The directory of the tools both rounds share. */
-export const TOOLS = abs(args.toolsDir);
-export const LEDGER = args.ledger ? abs(args.ledger) : `${DIR}/DECISIONS.md`;
+export const TOOLS = inRoot(REPO, args.toolsDir);
+export const LEDGER = args.ledger ? inRoot(REPO, args.ledger) : `${DIR}/DECISIONS.md`;
 setReadCheck(REPO, `${TOOLS}/check-reads.mjs`);
 setLedger({ tool: `${TOOLS}/verify-basis.mjs`, root: REPO, file: LEDGER });
 
@@ -33,14 +31,12 @@ setLedger({ tool: `${TOOLS}/verify-basis.mjs`, root: REPO, file: LEDGER });
  * The chapter of each design in the goal file. units.json carries the designs of designs.json
  * (file, relative to outDir, and chapter), copied by the skill, and every unit's design needs one.
  */
-export const chapterOf = new Map(
-  (args.designs || []).map((d) => [
-    abs(String(d.file).startsWith("/") ? d.file : `${args.outDir}/${d.file}`),
-    d.chapter,
-  ]),
-);
+export const chapterOf = new Map((args.designs || []).map((d) => [inRoot(DIR, d.file), d.chapter]));
 for (const u of args.units)
-  if (typeof chapterOf.get(abs(u.design)) !== "string" || !chapterOf.get(abs(u.design)))
+  if (
+    typeof chapterOf.get(inRoot(REPO, u.design)) !== "string" ||
+    !chapterOf.get(inRoot(REPO, u.design))
+  )
     throw new Error(
       `unit ${u.id}: its design ${u.design} has no chapter in args.designs (the skill copies file and chapter of every design from designs.json)`,
     );
@@ -73,7 +69,7 @@ export const TOOL: Record<string, string> = {};
 for (const k of ["checks", "worktreeSetup", "benchBuild", "benchRun", "regenerable"]) {
   if (typeof P.tools[k] !== "string" || !P.tools[k])
     throw new Error(`args.project.tools.${k} is required (the project file carries it)`);
-  TOOL[k] = abs(P.tools[k]);
+  TOOL[k] = inRoot(REPO, P.tools[k]);
 }
 if (!Array.isArray(P.askKinds?.impl) || !P.askKinds.impl.length)
   throw new Error(

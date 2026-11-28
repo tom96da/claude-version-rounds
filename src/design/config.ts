@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { setReadCheck, readLimits, setLedger, setLimits } from "#core";
+import { inRoot, setReadCheck, readLimits, setLedger, setLimits } from "#core";
 
 import { args } from "./input.ts";
 
@@ -12,8 +12,8 @@ if (!args || !args.version || !Array.isArray(args.designs) || !args.units) {
 }
 
 // Where things are comes from the input: root (the project, absolute), outDir (the artifacts of
-// the round), flowDir (this workflow) and toolsDir (the tools both rounds share), each relative to
-// root, and goal (the goal file of the round).
+// the round), flowDir (this workflow), toolsDir (the tools both rounds share) and goal (the goal
+// file of the round), each relative to root or absolute.
 for (const k of ["root", "outDir", "flowDir", "toolsDir"] as const)
   if (typeof args[k] !== "string" || !args[k])
     throw new Error(`args.${k} is required (designs.json carries it)`);
@@ -22,12 +22,12 @@ if (typeof args.goal !== "string" || !args.goal)
     "args.goal is required: the one file of the round that states the common goal, with a chapter for each design",
   );
 export const REPO = args.root;
-export const DIR = args.outDir;
-export const FLOW = args.flowDir;
+export const DIR = inRoot(REPO, args.outDir);
+export const FLOW = inRoot(REPO, args.flowDir);
 /** One goal file for the round, with a chapter for each design (the units may have one). */
-export const GOAL = args.goal;
+export const GOAL = inRoot(REPO, args.goal);
 /** The directory of the tools both rounds share. */
-export const TOOLS = `${REPO}/${args.toolsDir}`;
+export const TOOLS = inRoot(REPO, args.toolsDir);
 export const LEDGER = `${DIR}/DECISIONS.md`;
 setReadCheck(REPO, `${TOOLS}/check-reads.mjs`);
 setLedger({ tool: `${TOOLS}/verify-basis.mjs`, root: REPO, file: LEDGER });
@@ -93,26 +93,20 @@ if (!Array.isArray(args.rules.roles.unitsWriter) || !args.rules.roles.unitsWrite
   throw new Error(
     "args.rules.roles.unitsWriter needs the project rules of the units writer (see roles/units-writer.md); designs.json carries it",
   );
-export const COMMON_RULES = Array.isArray(args.rules.common) ? args.rules.common : [];
-export const DECIDER_RULES = [...COMMON_RULES, ...args.rules.roles.decider];
-export const WRITER_RULES = [...COMMON_RULES, ...args.rules.roles.writer];
+/** The project rules of a role, each resolved against the root, empty when the role has none. */
+const rulesOf = (files: string[] | undefined) =>
+  (Array.isArray(files) ? files : []).map((p) => inRoot(REPO, p));
+export const COMMON_RULES = rulesOf(args.rules.common);
+export const DECIDER_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.decider)];
+export const WRITER_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.writer)];
 /** The fixer has no slot, so its project rules are optional. */
-export const FIXER_RULES = [
-  ...COMMON_RULES,
-  ...(Array.isArray(args.rules.roles.fixer) ? args.rules.roles.fixer : []),
-];
-export const MEASURER_RULES = [
-  ...COMMON_RULES,
-  ...(Array.isArray(args.rules.roles.measurer) ? args.rules.roles.measurer : []),
-];
-export const ADVISER_RULES = [...COMMON_RULES, ...args.rules.roles.adviser];
-export const UNITS_RULES = [...COMMON_RULES, ...args.rules.roles.unitsWriter];
-export const RECONCILER_RULES = [
-  ...COMMON_RULES,
-  ...(Array.isArray(args.rules.roles.reconciler) ? args.rules.roles.reconciler : []),
-];
-export const REVIEWER_RULES = [...COMMON_RULES, ...(args.rules.roles.reviewer ?? [])];
-export const WHOLE_RULES = [...COMMON_RULES, ...(args.rules.roles.wholeReviewer ?? [])];
+export const FIXER_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.fixer)];
+export const MEASURER_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.measurer)];
+export const ADVISER_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.adviser)];
+export const UNITS_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.unitsWriter)];
+export const RECONCILER_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.reconciler)];
+export const REVIEWER_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.reviewer)];
+export const WHOLE_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.wholeReviewer)];
 
 export const U = args.units.letter;
 /**

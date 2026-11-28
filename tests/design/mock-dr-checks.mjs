@@ -19,6 +19,8 @@ export function extraChecks({
 }) {
   const results = [];
   const check = (name, bad) => results.push([name, !bad.length, bad.join(", ")]);
+  // a place of the input as the prompts name it, resolved against the root
+  const at = (p) => (p.startsWith("/") ? p : `${args.root}/${p}`);
   const pre = args.skipWrite ? (args.designs || []).map((d) => d.letter) : [];
   const written = (i) => [
     ...pre,
@@ -696,13 +698,13 @@ export function extraChecks({
       reconciler: "reconciler",
     }[role];
     if (!role || !c.prompt) continue;
-    const project = (args.rules.roles[role] || [])[0] || ""; // the fixer has no project rules in the mock
+    const project = at((args.rules.roles[role] || [])[0] || ""); // the fixer has no project rules in the mock
     const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const told = new RegExp(
-      `Read ${esc(args.flowDir)}/roles/common\\.md and ${esc(args.flowDir)}/roles/${file}\\.md whole${project ? `, then the project rules of your role: [^\\n]*${esc(project)}` : (args.rules.common || []).length ? ", then the project rules of your role: " : "\\."}`,
+      `Read ${esc(at(args.flowDir))}/roles/common\\.md and ${esc(at(args.flowDir))}/roles/${file}\\.md whole${(args.rules.roles[role] || []).length ? `, then the project rules of your role: [^\\n]*${esc(project)}` : (args.rules.common || []).length ? ", then the project rules of your role: " : "\\."}`,
     );
     // the project rules that every agent reads (rules.common) are in the same line
-    for (const f of args.rules.common || [])
+    for (const f of (args.rules.common || []).map(at))
       if (!new RegExp(`your role: [^\\n]*${esc(f)}`).test(c.prompt))
         roleBad.push(`${c.label}: the prompt does not name ${f}`);
     if (!told.test(c.prompt))
@@ -803,8 +805,8 @@ export function extraChecks({
     const m = /^(write|fix|review|decide) (\w+)\b/.exec(c.label);
     if (!m || !c.prompt) continue;
     const ch = args.designs.find((d) => d.letter === m[2])?.chapter;
-    if (!new RegExp(`goal[^\\n]*${escG(args.goal)}`).test(c.prompt))
-      gBad.push(`${c.label}: the prompt does not say that ${args.goal} is the goal`);
+    if (!new RegExp(`goal[^\\n]*${escG(at(args.goal))}`).test(c.prompt))
+      gBad.push(`${c.label}: the prompt does not say that ${at(args.goal)} is the goal`);
     if (
       ch &&
       !c.prompt.includes(`The chapter of this design is "${ch}"`) &&
@@ -821,7 +823,7 @@ export function extraChecks({
       .filter(
         (c) =>
           c.label.startsWith("readcheck ") &&
-          !c.prompt.includes(`node ${args.root}/${args.toolsDir}/check-reads.mjs ${args.root} <<`),
+          !c.prompt.includes(`node ${at(args.toolsDir)}/check-reads.mjs ${args.root} <<`),
       )
       .map((c) => c.label),
   );
@@ -889,7 +891,7 @@ export function extraChecks({
   // noVersionRulesFile: the rules file of a version is dissolved (owner, 2026-11-26); no prompt names it and no reading check
   // expects it: the reading list of a prompt comes from the project rules and the goal file
   const vrBad = [];
-  const rulesFile = `${args.outDir}/RULES.md`;
+  const rulesFile = `${at(args.outDir)}/RULES.md`;
   for (const c of calls) {
     // a reread prompt quotes the reasons of the failed check, which name what the reply listed
     const own = String(c.prompt || "").split("\nYour last reply failed the reading check")[0];
@@ -920,9 +922,9 @@ export function extraChecks({
       rc ? readsExpected(rc.prompt) : c.reply.readCheck ? readsExpected(c.prompt) : []
     ).map((e) => e.file);
     for (const f of [
-      `${args.flowDir}/roles/units-writer.md`,
-      ...(args.rules.roles.unitsWriter || []),
-      args.goal,
+      `${at(args.flowDir)}/roles/units-writer.md`,
+      ...(args.rules.roles.unitsWriter || []).map(at),
+      at(args.goal),
     ])
       if (!exp.includes(f)) upBad.push(`${c.label}: the reading check does not expect ${f}`);
   }

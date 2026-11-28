@@ -47,13 +47,13 @@ export interface DesignArgs {
   criteria?: string;
   /** The project, absolute. */
   root: string;
-  /** The artifacts of the round, relative to root. */
+  /** The artifacts of the round, relative to root or absolute. */
   outDir: string;
-  /** This workflow, relative to root. */
+  /** This workflow, relative to root or absolute. */
   flowDir: string;
-  /** The tools both rounds share, relative to root. */
+  /** The tools both rounds share, relative to root or absolute. */
   toolsDir: string;
-  /** The goal file of the round. */
+  /** The goal file of the round, relative to root or absolute. */
   goal: string;
   /** The designs. */
   designs: DesignSpec[];

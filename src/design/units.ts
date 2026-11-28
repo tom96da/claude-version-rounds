@@ -4,7 +4,7 @@
 import { runTool } from "#core";
 
 import { call } from "./asks.ts";
-import { DIR, GOAL, REPO, U, chapterText } from "./config.ts";
+import { DIR, GOAL, REPO, TOOLS, U, chapterText } from "./config.ts";
 import { unrouted } from "./fix.ts";
 import { args } from "./input.ts";
 import {
@@ -55,7 +55,7 @@ export async function checkUnits() {
     phase("Units");
     unitsCheck = await runTool(
       `check units.json ${i}`,
-      `node ${REPO}/${args.toolsDir}/check-units.mjs ${UNITS_JSON} ${REPO}`,
+      `node ${TOOLS}/check-units.mjs ${UNITS_JSON} ${REPO}`,
       UNITS_CHECK_SCHEMA,
       "Units",
     );

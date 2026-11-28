@@ -1,10 +1,10 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { feedbackCopy } from "#core";
+import { feedbackCopy, inRoot } from "#core";
 import type { ReadEntry } from "#core";
 
-import { DIR, GOAL, LEDGER, FLOW, abs, chapterOf } from "./config.ts";
+import { DIR, FLOW, GOAL, LEDGER, REPO, chapterOf } from "./config.ts";
 import { args } from "./input.ts";
 import { plan } from "./plan.ts";
 
@@ -15,7 +15,9 @@ import { plan } from "./plan.ts";
 export const chaptersOf = (key: string | undefined) => {
   const pr = plan.prs.find((p) => p.id === key);
   const us = plan.units.filter((u) => (pr ? pr.units.includes(u.id) : u.id === key));
-  return [...new Set((us.length ? us : plan.units).map((u) => chapterOf.get(abs(u.design))))];
+  return [
+    ...new Set((us.length ? us : plan.units).map((u) => chapterOf.get(inRoot(REPO, u.design)))),
+  ];
 };
 export const FEEDBACK_ENTRY = "<outDir>/FEEDBACK.md";
 export const fbOf = (key: string | undefined) => {
@@ -45,7 +47,7 @@ export const readList = (role: string, fb: string | undefined): ReadEntry[] =>
       `${FLOW}/roles/${ROLE_FILE[role] || role}.md`,
       ...[...args.rules.common, ...args.rules.roles[role]]
         .filter((p) => p !== FEEDBACK_ENTRY)
-        .map((p) => abs(p.replaceAll("<outDir>", args.outDir))),
+        .map((p) => inRoot(REPO, p.replaceAll("<outDir>", args.outDir))),
       ...(["decider", "integrator", "recovery"].includes(role) ? [LEDGER] : []),
       GOAL,
       fbOf(fb),

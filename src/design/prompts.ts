@@ -14,6 +14,7 @@ import {
   REPO,
   REVIEWER_RULES,
   SKIP_MEASURE,
+  TOOLS,
   U,
   UNITS_RULES,
   WHOLE_RULES,
@@ -60,7 +61,7 @@ export const UNITS_JSON_SPEC = `${UNITS_JSON} is the copy of the units file for 
 { "version": "<version>", "sharedFiles": ["paths that two units that can run at the same time edit"],
   "prs": [ { "id": "PR1", "branch": "feature/<what>", "units": ["A-1", "A-2"], "overLimit": "the reason (only for a PR over the limit)" } ],
   "units": [ { "id": "A-1", "design": "${DIR}/A-x.md", "section": "4", "model": "sonnet" or "haiku", "lane": "WA", "branch": "<name> (optional: a fork branch inside the lane)", "needs": ["ids whose code this unit needs"], "after": ["ids that should finish first without a code need (optional)"], "kind": "commit" or "measure" or "task", "title": "the commit title", "files": ["every path the unit touches"], "checks": ["commands that belong to the unit alone"], "measureRequests": ["ids answered before the unit starts"] } ] }
-"design" is the path of the design file and "section" the section number to read, never the text of the design. Units of one lane run in the order of the list. The units of one "branch" name in a lane form a chain beside the lane; the first unit whose "needs" names a unit of the branch is the join. The check is: node ${REPO}/${args.toolsDir}/check-units.mjs ${UNITS_JSON} (it prints {ok, errors, warnings}).`;
+"design" is the path of the design file and "section" the section number to read, never the text of the design. Units of one lane run in the order of the list. The units of one "branch" name in a lane form a chain beside the lane; the first unit whose "needs" names a unit of the branch is the join. The check is: node ${TOOLS}/check-units.mjs ${UNITS_JSON} (it prints {ok, errors, warnings}).`;
 export const designFiles = () =>
   live()
     .filter((s) => s.letter !== U)
@@ -79,7 +80,7 @@ export const reviewPrompt = (
   previous: RoutedFinding[],
 ) => `Work in ${REPO}. You review ${DIR}/${d.file} (letter ${d.letter}), round ${round}, as a ${model} reviewer.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/reviewer.md whole, then the project rules of your role: ${REVIEWER_RULES.join(", ")}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.${d.letter === U ? ` Also read ${UNITS_JSON} and check that it holds the same units, lanes, needs, titles and files as the units file, and run \`node ${REPO}/${args.toolsDir}/check-units.mjs ${UNITS_JSON}\`.` : ""}
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.${d.letter === U ? ` Also read ${UNITS_JSON} and check that it holds the same units, lanes, needs, titles and files as the units file, and run \`node ${TOOLS}/check-units.mjs ${UNITS_JSON}\`.` : ""}
 ${previousText(previous)}
 ${CRITERIA_TEXT}
 Save the report to ${DIR}/reviews/round-${round}-${d.letter}.md.

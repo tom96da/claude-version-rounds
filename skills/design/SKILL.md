@@ -17,11 +17,11 @@ Argument: the version, for example `<version>`. Only the owner's `/design-round 
 {
   "version": "<version>",
   "root": "<absolute path of the project>",
-  "outDir": "<artifact directory, relative to root>",
-  "flowDir": "<directory of this workflow, relative to root>",
-  "toolsDir": "<directory of the tools both rounds share (merge-args.mjs, check-reads.mjs), relative to root>",
-  "rulesFile": "<the project's rules file, relative to root>",
-  "projectFile": "<the project's values, limits and tools, relative to root>",
+  "outDir": "<artifact directory, relative to root or absolute>",
+  "flowDir": "<directory of this workflow, relative to root or absolute>",
+  "toolsDir": "<directory of the tools both rounds share (merge-args.mjs, check-reads.mjs), relative to root or absolute>",
+  "rulesFile": "<the project's rules file, relative to root or absolute>",
+  "projectFile": "<the project's values, limits and tools, relative to root or absolute>",
   "goal": "<outDir>/GOAL.md",
   "decisions": "<where the decisions of the round are written>",
   "rules": { "common": ["<project rules file that every agent reads, for this version>"], "roles": { "decider": ["<project rules file of the decision agent>"], "writer": ["<project rules file of the writer>"], "reviewer": ["<project rules files of the reviewer>"], "wholeReviewer": ["<project rules files of the whole reviewer>"], "unitsWriter": ["<project rules file of the units writer>"] } },
@@ -43,7 +43,7 @@ Argument: the version, for example `<version>`. Only the owner's `/design-round 
 }
 ```
 
-`root`, `outDir`, `flowDir`, `toolsDir`, `projectFile`, `goal` and the `chapter` of every design are required (the units may have a `chapter`); a `chapter` is the text of a heading of the goal file (`root` absolute, the others relative to `root`). The project file names the kinds of fact a designer may ask the adviser for in `askKinds.design`. `maxOpus`, `maxFable`, `maxMeasure` (2, 1 and 3 by default) and `maxAskRounds` (the rounds of asking the adviser for one call, no limit by default) are whole numbers of at least 1, set in the project file or, for one run, in `designs.json`. `model` is `opus` or `sonnet`. A letter is one character and `U` stays with the units. 4. Check `ListAgents` for agents that still run. Check that no other `Workflow` run of this skill is active.
+`root`, `outDir`, `flowDir`, `toolsDir`, `projectFile`, `goal` and the `chapter` of every design are required (the units may have a `chapter`); a `chapter` is the text of a heading of the goal file (`root` absolute, the others relative to `root` or absolute). The project file names the kinds of fact a designer may ask the adviser for in `askKinds.design`. `maxOpus`, `maxFable`, `maxMeasure` (2, 1 and 3 by default) and `maxAskRounds` (the rounds of asking the adviser for one call, no limit by default) are whole numbers of at least 1, set in the project file or, for one run, in `designs.json`. `model` is `opus` or `sonnet`. A letter is one character and `U` stays with the units. 4. Check `ListAgents` for agents that still run. Check that no other `Workflow` run of this skill is active.
 
 ## The call
 

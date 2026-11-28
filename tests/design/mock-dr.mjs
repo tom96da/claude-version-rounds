@@ -35,6 +35,14 @@ const H = (score, content = "a heavy finding", extra = {}) => ({
 // an object is merged over the default reply built from the schema of the call.
 const SCENARIOS = {
   clean: [],
+  // the places of the input name a project that is not this one, outDir, flowDir and toolsDir absolute;
+  // an open question brings the decision record into a prompt
+  places: [
+    {
+      on: "^write A ",
+      reply: { openQuestions: [{ title: "Does the harness wait for a frame?" }] },
+    },
+  ],
   heavyA: [{ on: "^review A r1 ", reply: { production: [H(7)] } }],
   heavyAlways: [{ on: "^review A ", reply: { production: [H(7)] } }],
   opusHeavy: [
@@ -609,6 +617,13 @@ const SCENARIOS = {
 };
 // args that a scenario sets on top of designs.json
 const SCENARIO_ARGS = {
+  places: {
+    root: "/r/oot",
+    outDir: "/r/oot/out/v",
+    flowDir: "/r/oot/flow",
+    toolsDir: "/r/oot/tools",
+    goal: "out/v/GOAL.md",
+  },
   decideMeasureSkipped: { skipMeasure: true },
   skipWrite: { skipWrite: true },
   skipMeasure: { skipMeasure: true },
@@ -695,6 +710,7 @@ const PLAN = {
   askRepeat: ["askRounds", "allAnswers"],
   selfCheck: ["selfChecked"],
   askRoundLimit: ["askRounds"],
+  places: ["placesFromInput"],
 };
 
 const scenario = process.argv[2] || "clean";
@@ -1042,6 +1058,23 @@ const planChecks = {
         d.decision === "the window module",
       `first ${first}, reread ${again}, superseded ${[...superseded].join()}, decision ${d?.ledger}`,
     ];
+  },
+  // every prompt takes its places from the input, so no prompt names this project and each tool runs from toolsDir
+  placesFromInput: () => {
+    const bad = [];
+    for (const c of calls) {
+      const p = String(c.prompt || "");
+      if (p.includes(process.cwd())) bad.push(`${c.label}: names ${process.cwd()}`);
+      if (p.includes("check-reads.mjs") && !p.includes("node /r/oot/tools/check-reads.mjs /r/oot "))
+        bad.push(`${c.label}: check-reads.mjs not from toolsDir`);
+    }
+    const units = calls.find((c) => c.label === "check units.json 1");
+    if (!units?.prompt.includes("node /r/oot/tools/check-units.mjs /r/oot/out/v/units.json /r/oot"))
+      bad.push("check units.json 1: check-units.mjs not from toolsDir");
+    const all = calls.map((c) => String(c.prompt || "")).join("\n");
+    for (const f of ["/r/oot/out/v/DECISIONS.md", "/r/oot/out/v/GOAL.md", "/r/oot/flow/roles/"])
+      if (!all.includes(f)) bad.push(`no prompt names ${f}`);
+    return [!bad.length, bad.join(", ")];
   },
   // two questions of one moment are decided at once
   decisionsAtOnce: () => {
