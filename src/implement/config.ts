@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { setReadCheck } from "../core/call.ts";
-import { readLimits, setLimits } from "../core/limit.ts";
+import { setReadCheck, readLimits, setLimits } from "#core";
+
 import { args } from "./input.ts";
 if (!args || !args.version || !Array.isArray(args.prs) || !Array.isArray(args.units)) {
   throw new Error(

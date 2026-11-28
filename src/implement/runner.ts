@@ -1,9 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { copyFeedback as copyShared } from "../core/feedback.ts";
-import { runTool, stdin } from "../core/runner.ts";
-import type { FromSchema } from "../core/schema.ts";
+import { copyFeedback as copyShared, runTool, stdin } from "#core";
+import type { FromSchema } from "#core";
+
 import { DIR, REPO, SC } from "./config.ts";
 import { CLEAN_TOOL_SCHEMA, UNIT_TOOL_SCHEMA } from "./schemas.ts";
 import { report } from "./state.ts";

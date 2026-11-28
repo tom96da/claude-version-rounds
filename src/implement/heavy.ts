@@ -1,7 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { limit } from "../core/limit.ts";
+import { limit } from "#core";
+
 import { MAX_HEAVY, PINNED } from "./config.ts";
 
 /**

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { LedgerPlace } from "../core/ledger.ts";
-import type { FromSchema } from "../core/schema.ts";
+import type { LedgerPlace, FromSchema } from "#core";
+
 import { LEDGER, REPO } from "./config.ts";
 import { args } from "./input.ts";
 import type { DECIDE_SCHEMA } from "./schemas.ts";

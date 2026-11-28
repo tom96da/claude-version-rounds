@@ -1,11 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { Advice } from "../core/advice.ts";
-import { ADVICE_SCHEMA, advise as askAdviser } from "../core/advice.ts";
-import { call as checkedCall } from "../core/call.ts";
-import { oneFile } from "../core/limit.ts";
-import { run } from "../core/run.ts";
+import { ADVICE_SCHEMA, advise as askAdviser, call as checkedCall, oneFile, run } from "#core";
+import type { Advice } from "#core";
+
 import { ADVISER_RULES, ASK_KINDS, DIR, FLOW, GOAL, REPO, chapterText } from "./config.ts";
 import { feedbackOf } from "./feedback.ts";
 import { args } from "./input.ts";

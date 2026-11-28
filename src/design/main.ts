@@ -1,7 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { readFailures, readUnchecked } from "../core/call.ts";
+import { readFailures, readUnchecked } from "#core";
+
 import { adviceLog } from "./advice.ts";
 import { call } from "./asks.ts";
 import { FLOW, GOAL, MAX_ROUNDS, SKIP_WRITE, WRITER_RULES } from "./config.ts";

@@ -1,9 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { readFailures, readUnchecked } from "../core/call.ts";
-import { run } from "../core/run.ts";
-import { runTool } from "../core/runner.ts";
+import { readFailures, readUnchecked, run, runTool } from "#core";
+
 import { checkLoop, nextCheckSeq } from "./checks.ts";
 import { cleanupLanes } from "./cleanup.ts";
 import { BASE, DIR, P, REPO, ROOT, TOOLS } from "./config.ts";

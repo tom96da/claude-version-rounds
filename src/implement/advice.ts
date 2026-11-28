@@ -1,10 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { ADVICE_SCHEMA, advise as askAdviser } from "../core/advice.ts";
-import { call } from "../core/call.ts";
-import { oneFile } from "../core/limit.ts";
-import { run } from "../core/run.ts";
+import { ADVICE_SCHEMA, advise as askAdviser, call, oneFile, run } from "#core";
+
 import { DIR, REPO } from "./config.ts";
 import { args } from "./input.ts";
 import { readList, readingText } from "./reading.ts";

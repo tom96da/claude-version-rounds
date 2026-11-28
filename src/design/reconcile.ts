@@ -1,7 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { FromSchema } from "../core/schema.ts";
+import type { FromSchema } from "#core";
+
 import { call } from "./asks.ts";
 import { DIR, FLOW, GOAL, RECONCILER_MODEL, RECONCILER_RULES, REPO, U } from "./config.ts";
 import { copyFor } from "./feedback.ts";

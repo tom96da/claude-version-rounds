@@ -1,9 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { call } from "../core/call.ts";
-import { SCORE_MIN, SECOND_OPUS_AT, isHeavy } from "../core/findings.ts";
-import type { Model } from "../core/limit.ts";
+import { call, SCORE_MIN, SECOND_OPUS_AT, isHeavy } from "#core";
+import type { Model } from "#core";
+
 import { CONFIRM_ROUNDS, DIR, UNIT_ROUNDS } from "./config.ts";
 import { decide } from "./decide.ts";
 import { fixPass } from "./fix.ts";

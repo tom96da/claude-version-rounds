@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { oneFile } from "../core/limit.ts";
-import { runTool } from "../core/runner.ts";
+import { oneFile, runTool } from "#core";
+
 import { DIR, REPO, TOOLS } from "./config.ts";
 import type { Pr, Unit } from "./input.ts";
 import { args } from "./input.ts";

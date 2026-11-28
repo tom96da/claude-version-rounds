@@ -1,7 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { appendText } from "../core/ledger.ts";
+import { appendText } from "#core";
+
 import {
   DECIDER_RULES,
   DIR,

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { call } from "../core/call.ts";
-import { run } from "../core/run.ts";
+import { call, run } from "#core";
+
 import { advise } from "./advice.ts";
 import { CHECK_ROUNDS, EXPECTED_STEPS, OUT, PINNED, REPO, REST_CPUS, TOOL } from "./config.ts";
 import { fixPass, settle } from "./fix.ts";

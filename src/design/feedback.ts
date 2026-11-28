@@ -1,7 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { copyFeedback, feedbackCopy } from "../core/feedback.ts";
+import { copyFeedback, feedbackCopy } from "#core";
+
 import { DIR, REPO } from "./config.ts";
 
 /** The feedback copies that were not made, with the reason. */

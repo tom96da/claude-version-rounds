@@ -1,7 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { run } from "../core/run.ts";
+import { run } from "#core";
+
 import { OUT, REPO, ROOT, P, TOOL } from "./config.ts";
 import { args } from "./input.ts";
 import { lanes, targetOf, wtOf } from "./plan.ts";

@@ -1,11 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { askLoop } from "../core/asks.ts";
-import { call } from "../core/call.ts";
-import { oneFile } from "../core/limit.ts";
-import { run } from "../core/run.ts";
-import type { FromSchema } from "../core/schema.ts";
+import { askLoop, call, oneFile, run } from "#core";
+import type { FromSchema } from "#core";
+
 import { baselineText, benchAfterFold, benchMeasure } from "./bench.ts";
 import { checkLoop } from "./checks.ts";
 import type { Step } from "./checks.ts";

@@ -1,9 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { askLoop } from "../core/asks.ts";
-import { call } from "../core/call.ts";
-import type { FromSchema } from "../core/schema.ts";
+import { askLoop, call } from "#core";
+import type { FromSchema } from "#core";
+
 import { advise } from "./advice.ts";
 import { ENV, MAX_RESTARTS, P } from "./config.ts";
 import { consult } from "./consult.ts";

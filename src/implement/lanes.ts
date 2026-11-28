@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { limit } from "../core/limit.ts";
-import { run } from "../core/run.ts";
+import { limit, run } from "#core";
+
 import { cleanStep } from "./cleanup.ts";
 import { BASE, DIR, MAX_LANES, MAX_UNITS, REPO, ROOT, SC, TOOL } from "./config.ts";
 import type { Consulted } from "./consult.ts";

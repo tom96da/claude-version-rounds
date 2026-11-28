@@ -1,8 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { isHeavy, SECOND_OPUS_AT } from "../core/findings.ts";
-import type { Model } from "../core/limit.ts";
+import { isHeavy, SECOND_OPUS_AT } from "#core";
+import type { Model } from "#core";
+
 import { call } from "./asks.ts";
 import { DIR, FLOW, GOAL, OPUS_ROUND, REVIEWER_RULES, WHOLE_ROUND, WHOLE_RULES } from "./config.ts";
 import type { ReviewResult } from "./fix.ts";

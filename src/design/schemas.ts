@@ -1,9 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { DECIDE_FIELDS, decideLast } from "../core/decision.ts";
-import { PREVIOUS } from "../core/findings.ts";
-import { toolSchema } from "../core/runner.ts";
+import { DECIDE_FIELDS, decideLast, PREVIOUS, toolSchema } from "#core";
+
 import { ASKS } from "./advice.ts";
 
 export const DESIGN_FIELD = {

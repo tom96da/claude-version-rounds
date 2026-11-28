@@ -1,8 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { feedbackCopy } from "../core/feedback.ts";
-import type { ReadEntry } from "../core/reads.ts";
+import { feedbackCopy } from "#core";
+import type { ReadEntry } from "#core";
+
 import { DIR, GOAL, LEDGER, SC, abs, chapterOf } from "./config.ts";
 import { args } from "./input.ts";
 import { plan } from "./plan.ts";

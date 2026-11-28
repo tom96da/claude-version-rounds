@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { call } from "../core/call.ts";
-import { field } from "../core/schema.ts";
+import { call, field } from "#core";
+
 import { DIR, RECOVERY_MODEL, REPO, ROOT } from "./config.ts";
 import type { ConsultTicket, Consulted } from "./consult.ts";
 import { consult } from "./consult.ts";

@@ -1,9 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { call } from "../core/call.ts";
-import { run } from "../core/run.ts";
-import type { FromSchema } from "../core/schema.ts";
+import { call, run } from "#core";
+import type { FromSchema } from "#core";
+
 import { checkLoop, nextCheckSeq } from "./checks.ts";
 import type { CheckSite, Step } from "./checks.ts";
 import { cleanupLanes, cleanStep } from "./cleanup.ts";

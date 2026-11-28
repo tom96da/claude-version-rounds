@@ -1,8 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { isHeavy } from "../core/findings.ts";
-import type { FromSchema } from "../core/schema.ts";
+import { isHeavy } from "#core";
+import type { FromSchema } from "#core";
+
 import { MAX_ROUNDS, WHOLE_ROUND } from "./config.ts";
 import type { DesignDecision } from "./decide.ts";
 import type { DesignSpec } from "./input.ts";

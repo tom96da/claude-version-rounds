@@ -1,11 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { NO_ANSWER, createDecider } from "../core/decide.ts";
-import { qKey, reportReasons } from "../core/decision.ts";
-import type { Model } from "../core/limit.ts";
-import type { ObjectSchema } from "../core/reads.ts";
-import type { WithSchema } from "../core/run.ts";
+import { NO_ANSWER, createDecider, qKey, reportReasons } from "#core";
+import type { Model, ObjectSchema, WithSchema } from "#core";
+
 import { advise } from "./advice.ts";
 import { call } from "./asks.ts";
 import type { DesignCallOptions } from "./asks.ts";

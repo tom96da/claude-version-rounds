@@ -1,14 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { askLoop } from "../core/asks.ts";
-import type { CallOptions } from "../core/call.ts";
-import { READS, call as checkedCall } from "../core/call.ts";
-import type { Model } from "../core/limit.ts";
-import type { ObjectSchema, WithReads } from "../core/reads.ts";
-import type { WithSchema } from "../core/run.ts";
-import type { FromSchema } from "../core/schema.ts";
-import { count, list } from "../core/schema.ts";
+import { askLoop, READS, call as checkedCall, count, list } from "#core";
+import type { CallOptions, Model, ObjectSchema, WithReads, WithSchema, FromSchema } from "#core";
+
 import { ASK_TEXT, advise } from "./advice.ts";
 import { LIMITS } from "./config.ts";
 import { feedbackOf } from "./feedback.ts";

@@ -1,9 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { call } from "../core/call.ts";
-import { limit } from "../core/limit.ts";
-import type { FromSchema } from "../core/schema.ts";
+import { call, limit } from "#core";
+import type { FromSchema } from "#core";
+
 import { DIR, REPO } from "./config.ts";
 import { args } from "./input.ts";
 import { appendLedger } from "./ledger.ts";

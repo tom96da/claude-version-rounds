@@ -1,11 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { call } from "../core/call.ts";
-import { NO_ANSWER, createDecider } from "../core/decide.ts";
-import { reportReasons } from "../core/decision.ts";
-import { appendText } from "../core/ledger.ts";
-import type { FromSchema } from "../core/schema.ts";
+import { call, NO_ANSWER, createDecider, reportReasons, appendText } from "#core";
+import type { FromSchema } from "#core";
+
 import { advise } from "./advice.ts";
 import { BENCH_CPUS, DIR, LEDGER, PINNED, REPO, REST_CPUS } from "./config.ts";
 import { heavy } from "./heavy.ts";
