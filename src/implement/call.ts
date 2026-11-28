@@ -1,12 +1,13 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { CallForm, CallOptions } from "../core/call.ts";
+import type { AgentCall, CallForm, CallOptions } from "../core/call.ts";
 import { call as checkedCall } from "../core/call.ts";
 import type { Model } from "../core/limit.ts";
 import type { ObjectSchema } from "../core/reads.ts";
 import { readCheck, withReads } from "../core/reads.ts";
-import type { RunOptions } from "../core/run.ts";
+import type { RunOptions, WithSchema } from "../core/run.ts";
+import { count, field } from "../core/schema.ts";
 import { REPO, TOOLS } from "./config.ts";
 import { READ_CHECK, readFailures } from "./reading.ts";
 import { run } from "./run.ts";
@@ -16,13 +17,13 @@ import { READS } from "./schemas.ts";
  * A reply that asks (questions, adviser requests, the outcome "advice") has stopped early: it is
  * served first and not checked, and the reply that continues with the answer is.
  */
-export const asking = (out) =>
-  (out.questions || []).length > 0 ||
-  (out.adviceRequests || []).length > 0 ||
-  out.outcome === "advice";
+export const asking = (out: unknown) =>
+  count(out, "questions") > 0 ||
+  count(out, "adviceRequests") > 0 ||
+  field(out, "outcome") === "advice";
 
 /** Runs the call without its reading list in the agent options. */
-const runUnread = (model: Model, prompt: string, opts: CallOptions) => {
+const runUnread: AgentCall<CallOptions> = (model, prompt, opts) => {
   const o = { ...opts };
   delete o.reads;
   return run(model, prompt, o);
@@ -35,10 +36,10 @@ const IMPLEMENT_CALL: CallForm<CallOptions> = {
   check: (opts, reads, again) =>
     readCheck({
       label: `readcheck ${opts.label}${again ? " reread" : ""}`,
-      phase: opts.phase,
+      phase: String(opts.phase),
       repo: REPO,
       checker: `${TOOLS}/check-reads.mjs`,
-      expected: opts.reads,
+      expected: opts.reads || [],
       reads,
       form: READ_CHECK,
     }),
@@ -56,10 +57,10 @@ const IMPLEMENT_CALL: CallForm<CallOptions> = {
  * @param opts - the options of the call, with the paths the prompt names as `reads`
  * @returns the reply that is used, or null when the agent gave none
  */
-export const call = (
+export const call = <const S extends ObjectSchema>(
   model: Model,
   prompt: string,
-  opts: RunOptions & { reads: string[]; schema: ObjectSchema },
+  opts: WithSchema<RunOptions, S> & { reads: string[] },
 ) =>
   checkedCall(IMPLEMENT_CALL, model, prompt, {
     ...opts,

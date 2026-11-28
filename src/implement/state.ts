@@ -2,9 +2,77 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { BASE, LEDGER } from "./config.ts";
+import type { Unit } from "./input.ts";
 import { histOf, lineOf, plan, unitById } from "./plan.ts";
 
-export const report = {
+/** An entry of the end report that the script only writes. */
+export type ReportEntry = object;
+
+/** The end report of the run. */
+export interface Report {
+  /** The commit of each unit. */
+  commits: { unit: string; sha?: string; message: string }[];
+  /** A PR, integrated or not. */
+  prs: (
+    | {
+        pr: string;
+        branch: string;
+        integrated: true;
+        commits: { unit: string; sha?: string; message: string }[];
+        [field: string]: unknown;
+      }
+    | { pr: string; branch: string; integrated: false; [field: string]: unknown }
+  )[];
+  /** The checks over the whole version, once they ran. */
+  final: ReportEntry | null;
+  /** The commits of the PR branches as git lists them at the end. */
+  finalCommits: unknown[];
+  /** The findings the reviewers escalated to the decision agent. */
+  decisions: { id: string; [field: string]: unknown }[];
+  /** What was left unresolved, by stage. */
+  unresolved: { stage: string; id: string; [field: string]: unknown }[];
+  /** The departures from a design that an implementer declared. */
+  designDeviations: { unit: string; what: string; [field: string]: unknown }[];
+  /** The consultations of the decision agent. */
+  consultations: { choice: string; [field: string]: unknown }[];
+}
+
+/** The lists of the report that the script only writes. */
+type WrittenLists = {
+  [
+    K in
+      | "deviations"
+      | "undeclared"
+      | "rejected"
+      | "unstable"
+      | "blocked"
+      | "failedUnits"
+      | "needsMac"
+      | "kept"
+      | "needsSpecs"
+      | "stepWarnings"
+      | "bench"
+      | "skipped"
+      | "reportAfterwards"
+      | "impossible"
+      | "proposedStandards"
+      | "suggestions"
+      | "judgments"
+      | "failures"
+      | "leftOutTests"
+      | "leftOutParts"
+      | "suppressions"
+      | "advice"
+      | "stoppedLanes"
+      | "planChanges"
+      | "disk"
+      | "recovery"
+      | "refused"
+      | "cascade"
+  ]: ReportEntry[];
+};
+
+export const report: Report & WrittenLists = {
   commits: [],
   deviations: [],
   undeclared: [],
@@ -50,53 +118,84 @@ export const report = {
   refused: [],
   cascade: [],
 };
+/** What the run knows of a unit once it ended. */
+export interface UnitRecord {
+  /** The id of the unit. */
+  unit: string;
+  /** The lane of the unit. */
+  lane?: string;
+  /** The commit of the unit. */
+  sha?: string;
+  /** The subject of the commit. */
+  subject?: string;
+  /** Anything else recorded for a unit done in an earlier run. */
+  extra?: unknown;
+  /** The unit did not end with a commit. */
+  failed?: boolean;
+  /** Its lane stopped. */
+  stopped?: boolean;
+  /** The decision agent skipped it. */
+  skipped?: boolean;
+  /** What held it back. */
+  blockedBy?: string;
+  /** The skipped unit it went with. */
+  skippedWith?: string;
+  /** The unit it was deferred after. */
+  deferred?: string;
+  /** Where its edits were saved. */
+  saved?: string;
+  /** The kind of a unit that commits nothing. */
+  kind?: string;
+  /** The clean after the unit. */
+  disk?: ReportEntry;
+}
 /**
  * ---------- the state of the run and the plan changes ---------- A unit's completion is a state
  * that can be set again (a rewind sets it back), not a promise that is resolved once: every change
  * of the state or of the plan wakes the waits, and each wait checks its condition again.
  */
-export const records: Record<string, any> = {};
+export const records: Record<string, UnitRecord> = {};
 /**
  * Taken: the units that a lane loop took up (run, blocked or passed over as done); running: the
  * units inside runUnit
  */
-export const taken = new Set();
-export const running = new Set();
+export const taken = new Set<string>();
+export const running = new Set<string>();
 /**
  * Lane -> "started" | "ended" (no entry: waiting in the lane queue); idle: the lane waits for its
  * next unit
  */
-export const laneState = {};
-export const laneIdle = {};
+export const laneState: Record<string, "started" | "ended"> = {};
+export const laneIdle: Record<string, boolean> = {};
 /** The PRs whose stage started: their units are not changed and not rewound any more */
-export const prStarted = new Set();
-export let wake = null;
-export let changed = new Promise((r) => (wake = r));
+export const prStarted = new Set<string>();
+export let wake: () => void = () => {};
+export let changed = new Promise<void>((r) => (wake = r));
 export const bump = () => {
   const w = wake;
-  changed = new Promise((r) => (wake = r));
+  changed = new Promise<void>((r) => (wake = r));
   w();
 };
-export const until = async (cond) => {
+export const until = async (cond: () => unknown) => {
   while (!cond()) await changed;
 };
-export const setDone = (id, rec) => {
+export const setDone = (id: string, rec: UnitRecord) => {
   records[id] = rec;
   bump();
   return rec;
 };
-export const unitsOf = (lane) => plan.units.filter((x) => x.lane === lane);
+export const unitsOf = (lane: string) => plan.units.filter((x) => x.lane === lane);
 /**
  * The fork branches joined into their lane, the child worktrees made, and the commit that the own
  * commits of a line sit on when it has none yet (the start of a child worktree, or the commit that
  * a rebase put the line on)
  */
-export const joined = new Set();
-export const madeLines = new Set();
-export const baseOf = {};
+export const joined = new Set<string>();
+export const madeLines = new Set<string>();
+export const baseOf: Record<string, string> = {};
 export const runBase = () => (guardStart && guardStart.branches[BASE]) || BASE;
-export const inLane = (v) => v.branch === undefined || joined.has(lineOf(v));
-export const shaBefore = (ids, id, counts) => {
+export const inLane = (v: Unit) => v.branch === undefined || joined.has(lineOf(v));
+export const shaBefore = (ids: string[], id: string, counts: (u: Unit) => boolean) => {
   for (let i = ids.indexOf(id) - 1; i >= 0; i--)
     if (records[ids[i]] && records[ids[i]].sha && counts(unitById[ids[i]]))
       return records[ids[i]].sha;
@@ -107,7 +206,7 @@ export const shaBefore = (ids, id, counts) => {
  * branch, or the lane in the order of its commits, where a branch counts once it is joined), else
  * the commit the line sits on, else the run's base
  */
-export const recordedHead = (lane, id) => {
+export const recordedHead = (lane: string, id: string) => {
   const u = unitById[id];
   const line = u ? lineOf(u) : lane;
   const ids =
@@ -121,14 +220,25 @@ export const recordedHead = (lane, id) => {
  * ended
  */
 export const byKeys =
-  (...ks) =>
-  (a, b) => {
+  <T>(...ks: (keyof T)[]) =>
+  (a: T, b: T) => {
     for (const k of ks)
       if (String(a[k]) !== String(b[k])) return String(a[k]) < String(b[k]) ? -1 : 1;
     return 0;
   };
 /** One line of the judgment list: the kind, the quoted basis and where it is recorded */
-export const judged = (kind, unit, question, decision, d, lg) =>
+export const judged = (
+  kind: string,
+  unit: string,
+  question: string,
+  decision: string,
+  d: {
+    basis?: string;
+    citations?: { file: string; line?: number; quote: string }[];
+    measurements?: { id: string; file: string }[];
+  },
+  lg: { ok?: boolean; entry?: string } | null,
+) =>
   report.judgments.push({
     kind,
     unit,
@@ -140,14 +250,19 @@ export const judged = (kind, unit, question, decision, d, lg) =>
     recorded:
       lg && lg.ok ? `${LEDGER} ${lg.entry || ""}`.trim() : "not recorded: the ledger call failed",
   });
-export let guardStart = null;
+/** The branches, worktrees and remote at the start of the run. */
+export interface Snapshot {
+  /** The sha of each branch. */
+  branches: Record<string, string>;
+}
+export let guardStart: Snapshot | null = null;
 /** Sets the snapshot that every recovery and integrator call is compared with. */
-export const setGuardStart = (snapshot) => {
+export const setGuardStart = (snapshot: Snapshot) => {
   guardStart = snapshot;
 };
-export const slug = (x) => String(x).replace(/[^A-Za-z0-9]+/g, "-");
+export const slug = (x: unknown) => String(x).replace(/[^A-Za-z0-9]+/g, "-");
 /** The reason of a rewind, by the unit that is done again; its implementer reads it. */
-export const rewound = {};
+export const rewound: Record<string, string> = {};
 /**
  * The throwaway worktrees of the audits, removed with force at the end (their edits are not kept)
  */

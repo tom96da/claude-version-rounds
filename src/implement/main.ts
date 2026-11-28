@@ -4,12 +4,13 @@
 import { checkLoop, nextCheckSeq } from "./checks.ts";
 import { cleanupLanes } from "./cleanup.ts";
 import { BASE, DIR, P, REPO, ROOT, TOOLS } from "./config.ts";
-import { copyFeedback, unitCommit } from "./core/runner.ts";
-import { STAGE_TARGET, STAGE_WT, cleaned, held, integrate, prOutcome } from "./integrate.ts";
+import { copyFeedback, unitCommit, ToolOutput } from "./core/runner.ts";
+import { args } from "./input.ts";
+import { STAGE_WT, cleaned, held, integrate, prOutcome, stageOf } from "./integrate.ts";
 import { laneRuns, refusedRewinds, schedule } from "./lanes.ts";
 import { ONE_LANE, lanes, plan, planWarnings } from "./plan.ts";
 import { readFailures } from "./reading.ts";
-import { guardAtStart } from "./recovery.ts";
+import { errText, guardAtStart } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import { run } from "./run.ts";
 import { GIT_SCHEMA, LOG_SCHEMA, STRS } from "./schemas.ts";
@@ -46,7 +47,7 @@ export async function main() {
   await guardAtStart();
 
   // ---------- 3. the units, one chain per lane ----------
-  for (const [id, rec] of Object.entries<any>(args.done || {}))
+  for (const [id, rec] of Object.entries(args.done || {}))
     records[id] = {
       unit: id,
       lane: rec.lane,
@@ -66,7 +67,7 @@ export async function main() {
           await until(() => plan.prs[i].units.every((id) => records[id]));
           const pr = plan.prs[i];
           prStarted.add(pr.id);
-          let ok: any = false;
+          let ok: Awaited<ReturnType<typeof integrate>> = false;
           try {
             ok = await integrate(pr, i);
           } catch (e) {
@@ -74,7 +75,7 @@ export async function main() {
               pr: pr.id,
               branch: pr.branch,
               integrated: false,
-              note: String(e && e.message ? e.message : e),
+              note: errText(e),
             });
           } finally {
             held.clear();
@@ -113,7 +114,7 @@ export async function main() {
 
   // ---------- 5. the whole version ----------
   phase("Whole review");
-  const integrated = report.prs.filter((p) => p.integrated);
+  const integrated = report.prs.filter((p) => p.integrated === true);
   const chainNote = () =>
     `The PR branches form a chain: ${integrated.map((p) => `${p.branch} (${p.commits.map((c) => c.unit).join(", ")})`).join(" > ")}. After the fold put every PR branch back on the last commit of its own units.`;
   const lastPr = integrated.slice(-1)[0];
@@ -123,7 +124,7 @@ export async function main() {
    * branch; its worktree stays as it is). With several lanes that worktree is detached at the last PR
    * branch first.
    */
-  let headCheck = { ok: true, errors: [] };
+  let headCheck: ToolOutput = { ok: true, errors: [] };
   if (lastPr && !ONE_LANE) {
     const d = await run(
       "haiku",
@@ -167,6 +168,7 @@ export async function main() {
       });
   }
   if (lastPr && headCheck.ok) {
+    const stage = stageOf();
     await copyFeedback("whole", "Whole review");
     try {
       await reviewStage({
@@ -178,8 +180,8 @@ export async function main() {
                 fb: "whole",
                 id: `whole-o${nextCheckSeq()}`,
                 branch: lastPr.branch,
-                wt: STAGE_WT,
-                target: STAGE_TARGET,
+                wt: stage.wt,
+                target: stage.target,
                 base: BASE,
                 kind: "pr",
                 phase: "Whole review",
@@ -194,8 +196,8 @@ export async function main() {
         label: "whole",
         phase: "Whole review",
         design: [...new Set(plan.units.map((u) => u.design))].join(", "),
-        wt: STAGE_WT,
-        target: STAGE_TARGET,
+        wt: stage.wt,
+        target: stage.target,
         base: BASE,
         diff: `the whole version: git diff ${BASE}..HEAD of this worktree, the PR branches ${integrated.map((p) => p.branch).join(" > ")}`,
         where: `The head is ${lastPr.branch}. A fixup may belong to a commit of an earlier PR.`,
@@ -206,7 +208,7 @@ export async function main() {
         stage: "whole",
         id: "(whole review)",
         content: "",
-        reason: String(e && e.message ? e.message : e),
+        reason: errText(e),
       });
     }
     // after the fold every PR branch still holds exactly the commits of its PR on the branch below it
@@ -242,8 +244,8 @@ export async function main() {
           id: "final",
           fb: "whole",
           branch: lastPr.branch,
-          wt: STAGE_WT,
-          target: STAGE_TARGET,
+          wt: stage.wt,
+          target: stage.target,
           base: BASE,
           kind: "pr",
           phase: "Whole review",
@@ -255,7 +257,7 @@ export async function main() {
     } catch (e) {
       report.final = {
         branch: lastPr.branch,
-        red: [{ step: "final", exit: 1, command: String(e && e.message ? e.message : e) }],
+        red: [{ step: "final", exit: 1, command: errText(e) }],
         green: false,
       };
     }
@@ -272,7 +274,7 @@ export async function main() {
         stage: "commit list",
         id: "(list)",
         content: "",
-        reason: String(e && e.message ? e.message : e),
+        reason: errText(e),
       });
     }
   }
@@ -289,7 +291,7 @@ export async function main() {
     report.kept.push({
       name: "cleanup",
       place: ROOT,
-      reason: String(e && e.message ? e.message : e),
+      reason: errText(e),
     });
   }
 

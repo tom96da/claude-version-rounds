@@ -10,18 +10,18 @@ export const DESIGN_FIELD = {
   type: "string",
   description:
     'the letter of the design that must change (default: the reviewed design), U for the units, or "plan"',
-};
+} as const;
 export const FINDING = {
   type: "object",
   properties: { content: { type: "string" }, evidence: { type: "string" }, design: DESIGN_FIELD },
   required: ["content", "evidence"],
-};
+} as const;
 export const SCORE = {
   type: "number",
   minimum: 1,
   maximum: 10,
   description: "frequency times severity, 1 to 10, by the anchors of the prompt",
-};
+} as const;
 /**
  * Kind finding is a problem to fix; kind suggestion is an idea (developer experience, performance)
  * with its expected effect, which starts no review round and is never unresolved when declined.
@@ -38,7 +38,7 @@ export const SCORED = {
     scoreReason: { type: "string" },
   },
   required: ["content", "evidence", "kind", "score", "scoreReason"],
-};
+} as const;
 export const WRITE_SCHEMA = {
   type: "object",
   properties: {
@@ -64,7 +64,7 @@ export const WRITE_SCHEMA = {
     reads: READS,
   },
   required: ["file", "openQuestions", "reads"],
-};
+} as const;
 /** The fixer answers every finding id with fixed or rejected and its evidence. */
 export const FIX_SCHEMA = {
   ...WRITE_SCHEMA,
@@ -84,7 +84,7 @@ export const FIX_SCHEMA = {
     },
   },
   required: [...WRITE_SCHEMA.required, "resolutions"],
-};
+} as const;
 export const REVIEW_SCHEMA = {
   type: "object",
   properties: {
@@ -96,7 +96,7 @@ export const REVIEW_SCHEMA = {
     reads: READS,
   },
   required: ["report", "production", "other", "previous", "unmeasured", "reads"],
-};
+} as const;
 export const WHOLE_SCHEMA = {
   type: "object",
   properties: {
@@ -108,7 +108,7 @@ export const WHOLE_SCHEMA = {
     reads: READS,
   },
   required: ["report", "production", "other", "previous", "unmeasured", "reads"],
-};
+} as const;
 export const MEASURE_SCHEMA = {
   type: "object",
   properties: {
@@ -129,7 +129,7 @@ export const MEASURE_SCHEMA = {
     },
   },
   required: ["answered", "notMeasured", "reads"],
-};
+} as const;
 
 /**
  * What a fixer returns after it applied measured results: the elements of the design that it
@@ -147,7 +147,7 @@ export const APPLY_MEASURE_SCHEMA = {
     },
   },
   required: [...WRITE_SCHEMA.required, "changed"],
-};
+} as const;
 /**
  * The designs are written in parallel and the whole review is late, so duplicates would survive
  * several rounds. One reconciler compares the designs right after the writers; each shared item
@@ -174,7 +174,7 @@ export const RECONCILE_SCHEMA = {
     reads: READS,
   },
   required: ["items", "reads"],
-};
+} as const;
 
 /**
  * The table of the implementation round: the check runs as a command, and an error goes back to the
@@ -188,7 +188,7 @@ export const UNITS_CHECK_SCHEMA = {
     warnings: { type: "array", items: { type: "string" } },
   },
   required: ["ok", "errors", "warnings"],
-};
+} as const;
 /**
  * The decision agent always decides. Outcome "impossible" (a feature to realize is technically
  * impossible at all) is the only answer that reaches the owner, and only on a verified basis.
@@ -233,7 +233,7 @@ export const DECIDE_SCHEMA = {
     "measureRequests",
     "reads",
   ],
-};
+} as const;
 /** The last round of a question can only decide */
 export const DECIDE_LAST = decideLast(DECIDE_SCHEMA);
 export const LEDGER_SCHEMA = {
@@ -245,4 +245,4 @@ export const LEDGER_SCHEMA = {
     verify: { type: "string" },
   },
   required: ["ok", "note", "verify"],
-};
+} as const;

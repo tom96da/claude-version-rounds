@@ -4,7 +4,9 @@
 import type { Model } from "./limit.ts";
 import type { ReadEntry, ReadResult } from "./reads.ts";
 import { readsText } from "./reads.ts";
-import type { RunOptions } from "./run.ts";
+import type { RunOptions, WithSchema } from "./run.ts";
+import type { FromSchema } from "./schema.ts";
+import { field } from "./schema.ts";
 
 /** The options of a call whose reading is checked. */
 export interface CallOptions extends RunOptions {
@@ -12,8 +14,12 @@ export interface CallOptions extends RunOptions {
   reads?: ReadEntry[];
 }
 
-/** Calls one agent. */
-export type AgentCall<O> = (model: Model, prompt: string, opts: O) => Promise<any>;
+/** Calls one agent and returns its reply in the form of the schema, or null. */
+export type AgentCall<O> = <const S extends object>(
+  model: Model,
+  prompt: string,
+  opts: WithSchema<O, S>,
+) => Promise<FromSchema<S> | null>;
 
 /** How a round runs, checks and records a call whose reading is checked. */
 export interface CallForm<O extends CallOptions> {
@@ -26,9 +32,9 @@ export interface CallForm<O extends CallOptions> {
   /** Records a call whose reply failed the check twice. */
   failed: (opts: O, reasons: string[]) => void;
   /** Whether the first reply stopped early to ask, so it is returned unchecked. */
-  asking: (out: any, opts: O) => boolean;
+  asking: (out: unknown, opts: O) => boolean;
   /** Whether the reply of the reread stopped early to ask, so it is returned unchecked. */
-  rereadAsking: (out: any) => boolean;
+  rereadAsking: (out: unknown) => boolean;
   /** The words after "Read those files whole now" in the reread request. */
   rereadHint: string;
 }
@@ -44,18 +50,18 @@ export interface CallForm<O extends CallOptions> {
  * @param tail - the text after the reading request at the end of the prompt
  * @returns the reply that is used, or null when the agent gave none
  */
-export async function call<O extends CallOptions>(
+export async function call<O extends CallOptions, const S extends object>(
   form: CallForm<O>,
   model: Model,
   prompt: string,
-  opts: O,
+  opts: WithSchema<O, S>,
   tail = "",
-) {
+): Promise<FromSchema<S> | null> {
   const full = prompt + (opts.reads ? readsText(opts.reads) : "") + tail;
   const out = await form.run(model, full, opts);
   if (!out) return null;
   if (!opts.reads || form.asking(out, opts)) return out;
-  const first = await form.check(opts, out.reads, false);
+  const first = await form.check(opts, readsOf(out), false);
   if (first.ok) return out;
   const again = await form.reread(
     model,
@@ -63,7 +69,18 @@ export async function call<O extends CallOptions>(
     { ...opts, label: `${opts.label} reread` },
   );
   if (again && form.rereadAsking(again)) return again;
-  const second = again ? await form.check(opts, again.reads, true) : first;
+  const second = again ? await form.check(opts, readsOf(again), true) : first;
   if (!second.ok) form.failed(opts, second.reasons);
   return again || out;
+}
+
+/**
+ * The `reads` field of a reply.
+ *
+ * @param out - the reply
+ * @returns the list of files read, or undefined when the reply has none
+ */
+function readsOf(out: unknown) {
+  const reads = field(out, "reads");
+  return Array.isArray(reads) ? (reads as unknown[]) : undefined;
 }

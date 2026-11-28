@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { oneDecision } from "../core/limit.ts";
+import { field } from "../core/schema.ts";
 import { call } from "./call.ts";
 import { DIR, RECOVERY_MODEL, REPO, ROOT } from "./config.ts";
+import type { ConsultTicket, Consulted } from "./consult.ts";
 import { consult } from "./consult.ts";
 import { unitCommit } from "./core/runner.ts";
+import { args } from "./input.ts";
 import { appendLedger } from "./ledger.ts";
 import { plan } from "./plan.ts";
 import { readList, readingText } from "./reading.ts";
@@ -34,7 +37,7 @@ export const guardAtStart = async () => {
       reason: `no snapshot of the branches, worktrees and remote was taken, so no recovery or integrator call is compared: ${gs.errors.join("; ")}`,
     });
 };
-export const guard = async (after, lane, phase) => {
+export const guard = async (after: string, lane: string | undefined, phase: string | undefined) => {
   if (!guardStart) return;
   const v = await unitCommit(`guard ${after}`, phase, `guard ${REPO}`, {
     own: OWN,
@@ -54,10 +57,63 @@ export const guard = async (after, lane, phase) => {
   report.refused.push({ after, lane, errors: v.errors });
   throw new Error(`refused: after ${after}: ${v.errors.join("; ")}`);
 };
+/** One call of the recovery role, for the end report. */
+export interface RecoveryEntry {
+  /** What happened. */
+  event: string;
+  /** The unit or stage, the key of its feedback copy. */
+  unit: string;
+  /** The lane. */
+  lane?: string;
+  /** What the call was told. */
+  what?: string;
+  /** Whether the work can go on. */
+  ok: boolean;
+  /** What the agent did. */
+  actions: { what: string; why: string; check: string }[];
+  /** The note of the agent. */
+  note: string;
+}
+/** An event that goes to the recovery role. */
+export interface RecoveryEvent {
+  /** What happened. */
+  event: string;
+  /** The unit or stage, the key of its feedback copy. */
+  unit: string;
+  /** The lane. */
+  lane?: string;
+  /** The worktree the agent works in. */
+  wt: string;
+  /** The phase of the call. */
+  phase?: string;
+  /** The design of the unit. */
+  design?: string;
+  /** What happened, in detail. */
+  what?: string;
+}
+/** Where a set of edits is saved and taken out. */
+export interface SaveContext {
+  /** The label of the place. */
+  label: string;
+  /** A tag that tells two saves of one place apart. */
+  tag?: string;
+  /** The event, by default skip. */
+  event?: string;
+  /** Why the edits are taken out. */
+  why?: string;
+  /** The worktree. */
+  wt: string;
+  /** The key of the feedback copy. */
+  fb: string;
+  /** The lane, none for the whole version. */
+  lane?: string;
+  /** The phase of the call. */
+  phase?: string;
+}
 /**
  * Every call of the recovery role goes to the decision record and to the head of the end report
  */
-export const logRecovery = async (e) => {
+export const logRecovery = async (e: RecoveryEntry) => {
   report.recovery.push(e);
   const q = { unit: e.unit, question: `Recovery: ${e.event}` };
   const acts = e.actions.map((a) => `${a.what} (why: ${a.why}; check: ${a.check})`).join("; ");
@@ -73,7 +129,7 @@ export const logRecovery = async (e) => {
   );
 };
 /** Ev: {event, unit (the key of its feedback copy), lane, wt, phase, design, what} */
-export const recover = async (ev) => {
+export const recover = async (ev: RecoveryEvent) => {
   const recs = plan.units
     .filter((x) => x.lane === ev.lane && records[x.id] && records[x.id].sha)
     .map((x) => ({
@@ -127,13 +183,29 @@ Final reply: the schema.`,
  * A rewind answered deep inside a unit travels to the lane loop, which drains the range and carries
  * it out
  */
-export const rewindError = (c) =>
+export const rewindError = (c: Consulted) =>
   Object.assign(
-    new Error(`rewind: the decision agent chose to go back to ${c.rewind.target}: ${c.reason}`),
+    new Error(`rewind: the decision agent chose to go back to ${c.rewind?.target}: ${c.reason}`),
     { rewind: c },
   );
+/**
+ * The answer a rewind error carries.
+ *
+ * @param e - a thrown value
+ * @returns the answer of the rewind, or undefined for any other error
+ */
+/**
+ * The text of a thrown value: its message, or the value itself when it has none.
+ *
+ * @param e - a thrown value
+ * @returns the text
+ */
+export const errText = (e: unknown) => String(field(e, "message") || e);
+export const rewindOf = (e: unknown): Consulted | undefined =>
+  // only rewindError sets the field
+  e instanceof Error && "rewind" in e ? (e.rewind as Consulted) : undefined;
 /** A call that gave no answer after its retry at a place with no consultation */
-export const twoFailures = async (ev) => {
+export const twoFailures = async (ev: Omit<RecoveryEvent, "event">) => {
   const r = await recover({ ...ev, event: "two failures of one agent" });
   if (r && !r.ok)
     throw new Error(
@@ -148,9 +220,9 @@ export const twoFailures = async (ev) => {
 export let saveSeq = 0;
 /** The next number of a saved set of edits. */
 export const nextSaveSeq = () => ++saveSeq;
-export const saveName = (ctx) =>
+export const saveName = (ctx: SaveContext) =>
   `${ctx.label}-${ctx.tag || "x"}-${nextSaveSeq()}`.replace(/[^A-Za-z0-9]+/g, "-");
-export const rescue = async (ctx, resetTo?) => {
+export const rescue = async (ctx: SaveContext, resetTo?: string) => {
   const name = saveName(ctx);
   const at = `${DIR}/rescued/${name}`;
   const event = ctx.event || "skip";
@@ -185,7 +257,7 @@ Final reply: ok true only when git status --porcelain prints nothing at the end,
 };
 
 /** Partial: the part named by the decision is saved as a patch and taken out; the rest stays */
-export const leaveOutPart = async (ctx, part) => {
+export const leaveOutPart = async (ctx: SaveContext, part: string) => {
   const name = saveName(ctx);
   const label = `leaveout ${name}`;
   const g = await call(
@@ -224,7 +296,7 @@ Final reply: ok, and the patch path as "note".`,
  * An answer that changes the purpose or the specification of a design is carried out by the
  * recovery role, which adapts the design files; the decision agent flagged it "report afterwards".
  */
-export const consultAndCarry = async (t) => {
+export const consultAndCarry = async (t: ConsultTicket) => {
   const c = await consult(t);
   if (String(c.designChange || "").trim() && c.choice !== "stop")
     await recover({

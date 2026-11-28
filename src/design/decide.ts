@@ -3,8 +3,11 @@
 
 import { formProblem, hasBasis, qKey, reportReasons } from "../core/decision.ts";
 import { oneDecision } from "../core/limit.ts";
+import type { Model } from "../core/limit.ts";
+import type { WithSchema } from "../core/run.ts";
 import { advise } from "./advice.ts";
 import { call } from "./asks.ts";
+import type { DesignCallOptions } from "./call.ts";
 import {
   DECIDER_RULES,
   DIR,
@@ -17,17 +20,68 @@ import {
   environmentsText,
 } from "./config.ts";
 import { fixCall, unrouted } from "./fix.ts";
+import type { DecideReply, LedgerAnswer } from "./ledger.ts";
 import { appendLedger, qSeq } from "./ledger.ts";
 import { applyPrompt, decidePrompt, measurerHead, measurerReads } from "./prompts.ts";
 import { sharedQ } from "./reconcile.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
+import type { DesignQuestion, DesignState } from "./state.ts";
 import { leftOf, live, roundOf, states, handout, unmeasurable } from "./state.ts";
 import { unitsTried } from "./units.ts";
 
-export const decisions = [];
-export const impossible = [];
-export const reportAfterwards = [];
-export const decidedQ = new Map();
+/** One decision of the round, as the fixers apply it and the final report lists it. */
+export interface DesignDecision {
+  /** The id, `Q<n>`. */
+  id: string;
+  /** The design that asked. */
+  design: string;
+  /** Where the question came from. */
+  kind: string;
+  /** The question. */
+  question: string;
+  /** Decided, or impossible on a verified basis. */
+  outcome: "decided" | "impossible";
+  /** The decision. */
+  decision: string;
+  /** What the decision rests on. */
+  basis: string;
+  /** The quoted passages of the basis. */
+  citations: DecideReply["citations"];
+  /** The measurements of the basis. */
+  measurements: DecideReply["measurements"];
+  /** The designs whose fixer applies the decision. */
+  designs: string[];
+  /** Whether the decision is provisional. */
+  provisional: boolean;
+  /** The requests the decision asked for and that were not measured here. */
+  measureRequests: DecideReply["measureRequests"];
+  /** The parts of the basis that did not verify. */
+  unverified: string[];
+  /** The important kind of the project rules that the decision changes. */
+  importantKind: string;
+  /** Whether the question asked for an approval, a method or a fact. */
+  questionKind: string;
+  /** The answer to an approval question. */
+  approval: string;
+  /** The options a method question considered. */
+  options: DecideReply["options"];
+  /** The line of a standard the decision proposes. */
+  proposedStandard: string;
+  /** The entry of the decision record. */
+  ledger: string | null;
+  /** Why the owner reads the decision afterwards. */
+  reportAfterwards: string[];
+  /** The resolution of each design's fixer. */
+  applied?: Record<string, string>;
+}
+
+/** An answer of the decision agent, or the default when it gave none. */
+type DecideAnswer = LedgerAnswer & Partial<DecideReply>;
+
+export const decisions: DesignDecision[] = [];
+export const impossible: DesignDecision[] = [];
+export const reportAfterwards: DesignDecision[] = [];
+export const decidedQ = new Map<string, DesignDecision>();
 /**
  * Opus decides; an answer with no citation and no measurement, or a provisional one, is decided
  * again by Fable. A question asked before gets the earlier decision without a new agent. The
@@ -40,14 +94,18 @@ export const DECIDER_READS = [
   ...DECIDER_RULES,
 ];
 /** The goal of the design that asked is read too, when the question comes from a design */
-export const askDecider = (model, prompt, opts) =>
+export const askDecider = <const S extends object>(
+  model: Model,
+  prompt: string,
+  opts: Omit<WithSchema<DesignCallOptions, S>, "phase" | "reads">,
+) =>
   call(model, prompt, {
     ...opts,
     phase: "Decide",
     reads: [...DECIDER_READS, GOAL].map((file) => ({ file })),
     retry: false,
   });
-export const decide = (q) =>
+export const decide = (q: DesignQuestion) =>
   oneDecision(async () => {
     const seen = decidedQ.get(qKey(q.question));
     if (seen) return seen;
@@ -58,9 +116,9 @@ export const decide = (q) =>
     // "advice" asks the adviser and "measure" measures for the design now (or, with
     // skipMeasure, decides provisionally without it); then the question is asked again, at most 3 rounds, the last one
     // can only decide.
-    let d = null;
+    let d: DecideAnswer | null = null;
     let results = "";
-    let measureRequests = [];
+    const measureRequests: DecideReply["measureRequests"] = [];
     let noMeasure = false;
     for (let round = 1; round <= 3; round++) {
       const last = round === 3;
@@ -160,7 +218,7 @@ Final reply: the schema.`,
     // "impossible" holds only on a verified basis; otherwise it is an ordinary provisional decision
     // that keeps the feature (conservative).
     const isImpossible = d.outcome === "impossible" && verified && !d.provisional;
-    const entry: Record<string, any> = {
+    const entry: DesignDecision = {
       id: `Q${decisions.length + 1}`,
       design: q.letter,
       kind: q.kind,
@@ -188,6 +246,7 @@ Final reply: the schema.`,
       options: d.options || [],
       proposedStandard: d.proposedStandard || "",
       ledger: lg && lg.entry ? `${LEDGER} ${lg.entry}` : null,
+      reportAfterwards: [],
     };
     // "report afterwards" (roles/decider.md): the decision is applied; the owner reads it at the end, with the reasons
     entry.reportAfterwards = reportReasons(entry.provisional, entry);
@@ -204,10 +263,10 @@ Final reply: the schema.`,
  * each design's fixer applies its decisions in one call ("fix <letter> r<N> decisions"). The loop
  * ends when no new question comes back.
  */
-export async function decideAll(tick, final) {
+export async function decideAll(tick: number, final: boolean) {
   let any = false;
   for (;;) {
-    const qs = [];
+    const qs: DesignQuestion[] = [];
     for (const st of states) {
       for (const q of st.openQuestions || []) {
         const k = qKey(q.title);
@@ -271,7 +330,7 @@ export async function decideAll(tick, final) {
     }
     if (!qs.length) return any;
     any = true;
-    const toApply = new Map();
+    const toApply = new Map<DesignState, DesignDecision[]>();
     for (const q of qs) {
       const d = await decide(q);
       if (!q.apply) continue;
@@ -279,8 +338,9 @@ export async function decideAll(tick, final) {
       for (const x of targets) {
         const st = live().find((s) => s.letter === x);
         if (!st) continue;
-        if (!toApply.has(st)) toApply.set(st, []);
-        if (!toApply.get(st).some((e) => e.id === d.id)) toApply.get(st).push(d);
+        let ds = toApply.get(st);
+        if (!ds) toApply.set(st, (ds = []));
+        if (!ds.some((e) => e.id === d.id)) ds.push(d);
       }
     }
     await parallel(

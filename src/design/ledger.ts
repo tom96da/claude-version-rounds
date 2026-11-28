@@ -2,16 +2,37 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { once } from "../core/run.ts";
+import type { FromSchema } from "../core/schema.ts";
 import { LEDGER, REPO } from "./config.ts";
+import { args } from "./input.ts";
+import type { DECIDE_SCHEMA } from "./schemas.ts";
 import { LEDGER_SCHEMA } from "./schemas.ts";
+import type { DesignQuestion } from "./state.ts";
 
-export const qSeq = {};
+/** A reply of the decision agent. */
+export type DecideReply = FromSchema<typeof DECIDE_SCHEMA>;
+
+/** The count of decisions of each design. */
+export const qSeq: Record<string, number> = {};
+/** A decision answer, or the default when the decision agent gave none. */
+export type LedgerAnswer = Pick<
+  DecideReply,
+  | "outcome"
+  | "decision"
+  | "basis"
+  | "citations"
+  | "measurements"
+  | "provisional"
+  | "importantKind"
+  | "proposedStandard"
+> &
+  Partial<Pick<DecideReply, "approval" | "options">>;
 /**
  * The cited files, lines and measurement ids are checked by verify-basis.mjs, as in the
  * implementation round; the ledger agent runs it and appends the entry. A basis that does not hold
  * makes the decision provisional.
  */
-export const appendLedger = async (q, d, label) => {
+export const appendLedger = async (q: DesignQuestion, d: LedgerAnswer, label: string) => {
   const basis = JSON.stringify({
     citations: d.citations || [],
     measurements: d.measurements || [],
@@ -28,9 +49,9 @@ Edit nothing else and run no git command. Final reply: ok, a note, the id of the
     { label, phase: "Decide", schema: LEDGER_SCHEMA },
   );
   if (!lg) return null;
-  let v = null;
+  let v: { ok?: boolean; items?: { ok: boolean; item: string; reason: string }[] } | null = null;
   try {
-    v = JSON.parse(String(lg.verify).trim().split("\n").pop());
+    v = JSON.parse(String(lg.verify).trim().split("\n").pop() ?? "");
   } catch {}
   const items = v && Array.isArray(v.items) ? v.items : [];
   return {

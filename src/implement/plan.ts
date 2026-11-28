@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { DIR, ROOT } from "./config.ts";
+import type { Pr, Unit } from "./input.ts";
+import { args } from "./input.ts";
 
 /**
  * ---------- the live plan ---------- The master of the plan during the run, built from units.json:
@@ -9,17 +11,24 @@ import { DIR, ROOT } from "./config.ts";
  * computed again after every change (derive); a change holds only after a runner wrote it to
  * units.run.json and check-units.mjs passed it (planCandidate).
  */
-export const clone = (x) => JSON.parse(JSON.stringify(x));
+export const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 /**
  * The line a unit runs on: its lane, or the child worktree "<lane>+<branch>" of its fork branch
  * ("+" is in no lane name)
  */
-export const lineOf = (u) => (u.branch === undefined ? u.lane : `${u.lane}+${u.branch}`);
-export const plan = { units: clone(args.units), prs: clone(args.prs) };
+export const lineOf = (u: Unit) => (u.branch === undefined ? u.lane : `${u.lane}+${u.branch}`);
+export const plan: { units: Unit[]; prs: Pr[] } = {
+  units: clone(args.units),
+  prs: clone(args.prs),
+};
 export const ONE_LANE = new Set(args.units.map((u) => u.lane)).size === 1;
-export let unitById, lanes, prevInLane, topoIndex, histOf;
+export let unitById: Record<string, Unit>,
+  lanes: string[],
+  prevInLane: Record<string, string[]>,
+  topoIndex: Record<string, number>,
+  histOf: Record<string, string[]>;
 /** The PR whose last unit (in the order of the plan) is this unit, with one lane */
-export let prAt = {};
+export let prAt: Record<string, Pr> = {};
 export const derive = () => {
   unitById = Object.fromEntries(plan.units.map((u) => [u.id, u]));
   lanes = [...new Set(plan.units.map((u) => u.lane))];
@@ -27,9 +36,9 @@ export const derive = () => {
   // check-units.mjs the first unit of a branch follows the lane unit before the fork, a lane unit skips the branch units
   // before it, and a join follows the last unit of every branch it needs
   prevInLane = {};
-  const trunk = {};
-  const tip = {};
-  const branchKey = (u) => (u.branch === undefined ? null : lineOf(u));
+  const trunk: Record<string, string> = {};
+  const tip: Record<string, string> = {};
+  const branchKey = (u: Unit) => (u.branch === undefined ? null : lineOf(u));
   for (const u of plan.units) {
     const b = branchKey(u);
     const prev = b && tip[b] ? tip[b] : trunk[u.lane];
@@ -47,8 +56,8 @@ export const derive = () => {
   // before a join the units of the branches it joins, whose commits are cherry-picked into the lane there
   histOf = {};
   for (const l of lanes) {
-    const out = [];
-    const add = (k) => {
+    const out: string[] = [];
+    const add = (k: string | null) => {
       for (const v of plan.units) if (branchKey(v) === k && !out.includes(v.id)) out.push(v.id);
     };
     for (const v of plan.units.filter((x) => x.lane === l && !branchKey(x))) {
@@ -63,7 +72,7 @@ export const derive = () => {
   // dependency order of all units
   topoIndex = {};
   const seenT = new Set();
-  const visitT = (id) => {
+  const visitT = (id: string) => {
     if (seenT.has(id)) return;
     seenT.add(id);
     for (const n of depsOf(id)) visitT(n);
@@ -79,15 +88,15 @@ export const derive = () => {
     }
   }
 };
-export const depsOf = (id) => [...unitById[id].needs, ...prevInLane[id]];
+export const depsOf = (id: string) => [...unitById[id].needs, ...prevInLane[id]];
 /**
  * The units a unit waits for: its needs, its order dependencies and the units before it in its lane
  */
-export const waitsOf = (id) => [...depsOf(id), ...(unitById[id].after || [])];
+export const waitsOf = (id: string) => [...depsOf(id), ...(unitById[id].after || [])];
 derive();
-export const needClosure = (u) => {
+export const needClosure = (u: Unit) => {
   const out = new Set<string>();
-  const walk = (id) => {
+  const walk = (id: string) => {
     for (const n of depsOf(id))
       if (!out.has(n)) {
         out.add(n);
@@ -101,8 +110,8 @@ export const needClosure = (u) => {
  * The units that need a unit through needs, directly or through other units: the dependents of a
  * skip
  */
-export const dependentsOf = (id) => {
-  const reach = (x, seen = new Set()) => {
+export const dependentsOf = (id: string) => {
+  const reach = (x: string, seen = new Set<string>()) => {
     for (const n of unitById[x].needs)
       if (!seen.has(n)) {
         seen.add(n);
@@ -114,19 +123,19 @@ export const dependentsOf = (id) => {
     .filter((v) => v.id !== id && reach(v.id).has(id))
     .map((v) => ({ unit: v.id, direct: v.needs.includes(id) }));
 };
-export const wtOf = (lane) => `${ROOT}/wt/${lane}`;
-export const targetOf = (lane) => `${ROOT}/target-${lane}`;
+export const wtOf = (lane: string) => `${ROOT}/wt/${lane}`;
+export const targetOf = (lane: string) => `${ROOT}/target-${lane}`;
 export const PLAN_RUN = `${DIR}/units.run.json`;
-export const planWarnings = [];
-export const prOf = (prs, id) => prs.find((p) => p.units.includes(id));
+export const planWarnings: { after: string; warning: string }[] = [];
+export const prOf = (prs: Pr[], id: string) => prs.find((p) => p.units.includes(id));
 /**
  * A unit deferred behind another goes right behind it in the table; it waits for it by `after` when
  * that one is in another lane, and it moves into the latest PR among its own, the one of the unit
  * it goes behind and the one of the unit before it in its lane (a deferred unit that passes the
  * last unit of its PR moves on)
  */
-export const deferIn = (units, prs, id, behind) => {
-  const at = (x) => units.findIndex((u) => u.id === x);
+export const deferIn = (units: Unit[], prs: Pr[], id: string, behind: string) => {
+  const at = (x: string) => units.findIndex((u) => u.id === x);
   const [x] = units.splice(at(id), 1);
   units.splice(at(behind) + 1, 0, x);
   const y = units[at(behind)];
@@ -139,21 +148,21 @@ export const deferIn = (units, prs, id, behind) => {
     .filter((u) => u.lane === x.lane && prOf(prs, u.id))
     .pop();
   const into = [prOf(prs, behind), before && prOf(prs, before.id)]
-    .filter(Boolean)
+    .filter((p) => p !== undefined)
     .reduce((a, p) => (prs.indexOf(p) > prs.indexOf(a) ? p : a), own);
   if (into === own) return "";
   own.units = own.units.filter((u) => u !== id);
   into.units.push(id);
   return `${id} moves from ${own.id} to ${into.id}`;
 };
-export const sortPrs = (units, prs) => {
+export const sortPrs = (units: Unit[], prs: Pr[]) => {
   const pos = Object.fromEntries(units.map((u, i) => [u.id, i]));
   for (const p of prs) p.units.sort((a, b) => pos[a] - pos[b]);
 };
 /**
  * The units of a lane that depend on a unit, by needs, after and the lane order, directly or not
  */
-export const closureAll = (id, seen = new Set()) => {
+export const closureAll = (id: string, seen = new Set<string>()) => {
   for (const n of waitsOf(id))
     if (unitById[n] && !seen.has(n)) {
       seen.add(n);

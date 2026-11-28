@@ -5,14 +5,42 @@ import { LEDGER, REPO, TOOLS } from "./config.ts";
 import { unitCommit } from "./core/runner.ts";
 
 // ---------- decision agent ----------
-export const qSeq = {};
+/** The count of decisions of each unit. */
+export const qSeq: Record<string, number> = {};
+/** What the decision record takes of an answer. */
+export interface LedgerAnswer {
+  /** The decision. */
+  decision: string;
+  /** What it rests on. */
+  basis?: string;
+  /** The quoted passages of the basis. */
+  citations?: { file: string; line?: number; quote: string }[];
+  /** The measurements of the basis. */
+  measurements?: { id: string; file: string }[];
+  /** Whether the decision is provisional. */
+  provisional?: boolean;
+  /** The important kind of the project rules that the decision changes. */
+  importantKind?: string;
+  /** The options a method question considered. */
+  options?: { option: string; why: string }[];
+  /** The line of a standard the decision proposes. */
+  proposedStandard?: string;
+  /** Decided or impossible. */
+  outcome?: string;
+  /** The decision was made by the recovery role. */
+  recovery?: boolean;
+}
 /**
  * Verify-basis.mjs checks the cited files, lines and measurement ids and appends the entry to the
  * decision record itself, so the ledger call is a runner call. A basis that does not hold makes the
  * decision provisional. Call it only inside oneDecision, so two appends never pick the same id.
  * reasons: the reasons of "report afterwards" other than provisional.
  */
-export const appendLedger = async (q, d, reasons = []) => {
+export const appendLedger = async (
+  q: { unit: string; question: string },
+  d: LedgerAnswer,
+  reasons: string[] = [],
+) => {
   const input = {
     citations: d.citations || [],
     measurements: d.measurements || [],

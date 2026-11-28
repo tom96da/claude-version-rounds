@@ -4,6 +4,9 @@
 import { limit } from "../core/limit.ts";
 import { cleanStep } from "./cleanup.ts";
 import { BASE, DIR, MAX_LANES, MAX_UNITS, REPO, ROOT, SC, TOOL } from "./config.ts";
+import type { Consulted } from "./consult.ts";
+import { args } from "./input.ts";
+import type { Unit } from "./input.ts";
 import { covered, held, integrate, prIndexOf, snaps, waitsForPr } from "./integrate.ts";
 import {
   ONE_LANE,
@@ -17,7 +20,7 @@ import {
   unitById,
   wtOf,
 } from "./plan.ts";
-import { nextSaveSeq, recover } from "./recovery.ts";
+import { errText, nextSaveSeq, recover, rewindOf } from "./recovery.ts";
 import { run } from "./run.ts";
 import { GIT_SCHEMA } from "./schemas.ts";
 import {
@@ -47,7 +50,7 @@ import { runUnit } from "./unit.ts";
  * The worktree of a lane is made when the lane starts (the lane queue), the child worktree of a
  * fork branch when the branch starts, at the head of its lane.
  */
-export const makeWorktree = (lane, base = BASE) =>
+export const makeWorktree = (lane: string, base = BASE) =>
   run(
     "haiku",
     `Work in ${REPO}. When the directory ${wtOf(lane)} exists already as a worktree of the branch lane/${args.version}/${lane}, return ok true at once and run nothing. Otherwise run \`bash ${SC}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} ${lane} ${base}\` and return ok true when the last line it prints is "worktree ${wtOf(lane)}". It makes a worktree outside the project and runs the worktree setup of the project. Run no other command that changes the repository.`,
@@ -57,10 +60,10 @@ export const makeWorktree = (lane, base = BASE) =>
  * One lane: the PR whose last unit this is gets built, checked and reviewed before the next unit
  * starts; a failure stops the lane, so no later PR is built on it
  */
-export const prStage = async (u, lane) => {
+export const prStage = async (u: Unit, lane: string) => {
   const pr = prAt[u.id];
   prStarted.add(pr.id);
-  let ok: any = false;
+  let ok: Awaited<ReturnType<typeof integrate>> = false;
   try {
     ok = await integrate(pr, plan.prs.indexOf(pr));
   } catch (e) {
@@ -68,7 +71,7 @@ export const prStage = async (u, lane) => {
       pr: pr.id,
       branch: pr.branch,
       integrated: false,
-      note: String(e && e.message ? e.message : e),
+      note: errText(e),
     });
   }
   if (ok) return (await cleanStep(pr.id, null, lane)).stop ? u.id : null;
@@ -84,8 +87,23 @@ export const prStage = async (u, lane) => {
  * One range is rewound at most twice: a third rewind of it is refused, its lane stops, and the case
  * goes to the end report
  */
-export const rewinds = {};
-export const refusedRewinds = [];
+export const rewinds: Record<string, number> = {};
+/** A rewind that was refused, for the end report. */
+export interface RefusedRewind {
+  /** The lane. */
+  lane: string;
+  /** The unit that asked. */
+  unit: string;
+  /** The unit to go back to. */
+  target: string;
+  /** The range. */
+  range: string[];
+  /** Why it was refused. */
+  reason: string;
+  /** The reason of the decision. */
+  decision: string;
+}
+export const refusedRewinds: RefusedRewind[] = [];
 /**
  * A rewind: the range (the unit, the later units of its lane and the fork branches that go with
  * them) is drained first (none of it starts, the running ones finish). Then the recovery role saves
@@ -93,7 +111,8 @@ export const refusedRewinds = [];
  * the state of the range is set back, with what the earliest join or rebase of a unit of the range
  * recorded (the commits it moved, what the line held, the commit it sat on).
  */
-export const doRewind = async (lane, u, c) => {
+export const doRewind = async (lane: string, u: Unit, c: Consulted | undefined) => {
+  if (!c?.rewind) throw new Error(`rewind: no range is named for ${u.id}`);
   const { target, range } = c.rewind;
   const key = `${target}: ${range.join(", ")}`;
   if ((rewinds[key] || 0) >= 2) {
@@ -110,9 +129,9 @@ export const doRewind = async (lane, u, c) => {
   await until(() => range.every((id) => !running.has(id)));
   const snap = range
     .map((id) => snaps[id])
-    .filter(Boolean)
+    .filter((x) => x !== undefined)
     .sort((a, b) => a.seq - b.seq)[0];
-  const started = (id) => prStarted.has((plan.prs[prIndexOf(id)] || {}).id);
+  const started = (id: string) => prStarted.has(String(plan.prs[prIndexOf(id)]?.id));
   const shas = Object.fromEntries(
     unitsOf(lane)
       .filter((v) => !range.includes(v.id) && records[v.id] && records[v.id].sha)
@@ -122,8 +141,8 @@ export const doRewind = async (lane, u, c) => {
       ]),
   );
   const ids = histOf[lane];
-  let resetTo = null;
-  for (let i = ids.indexOf(ids.find((id) => range.includes(id))) - 1; i >= 0 && !resetTo; i--)
+  let resetTo: string | undefined | null = null;
+  for (let i = ids.findIndex((id) => range.includes(id)) - 1; i >= 0 && !resetTo; i--)
     if (shas[ids[i]] && inLane(unitById[ids[i]])) resetTo = shas[ids[i]];
   resetTo = resetTo || (snap ? snap.baseOf[lane] : baseOf[lane]) || runBase();
   const kids = [
@@ -183,10 +202,14 @@ export const doRewind = async (lane, u, c) => {
  * live plan.
  */
 export const unitSlot = limit(MAX_UNITS);
-export const nextUnit = (lane) => unitsOf(lane).find((x) => !taken.has(x.id));
-export const depsMet = (u) => [...u.needs, ...(u.after || [])].every((n) => records[n]);
-export async function runLane(lane) {
-  const st = { broken: null, idle: new Set(), lines: [...new Set(unitsOf(lane).map(lineOf))] };
+export const nextUnit = (lane: string) => unitsOf(lane).find((x) => !taken.has(x.id));
+export const depsMet = (u: Unit) => [...u.needs, ...(u.after || [])].every((n) => records[n]);
+export async function runLane(lane: string) {
+  const st: LaneRun = {
+    broken: null,
+    idle: new Set(),
+    lines: [...new Set(unitsOf(lane).map(lineOf))],
+  };
   try {
     const ws = await makeWorktree(lane);
     // a lane whose worktree could not be made stops alone
@@ -219,27 +242,36 @@ export async function runLane(lane) {
   }
 }
 /** A line ends when every unit of its lane is done, since a rewind may hand it its units again */
-export async function runLine(lane, line, st) {
+/** The run of one lane, shared by its lines. */
+interface LaneRun {
+  /** The unit at which the lane stopped. */
+  broken: string | null;
+  /** The lines that wait for their next unit. */
+  idle: Set<string>;
+  /** The lines of the lane. */
+  lines: string[];
+}
+export async function runLine(lane: string, line: string, st: LaneRun) {
   const next = () => unitsOf(lane).find((x) => lineOf(x) === line && !taken.has(x.id));
-  const idle = (b) => {
+  const idle = (b: boolean) => {
     if (b) st.idle.add(line);
     else st.idle.delete(line);
     laneIdle[lane] = st.idle.size === st.lines.length;
     bump();
   };
-  const stopAt = (u, reason) => {
+  const stopAt = (u: Unit, reason: string) => {
     report.failedUnits.push({ unit: u.id, reason });
     if (!records[u.id]) setDone(u.id, { unit: u.id, failed: true, stopped: true });
     report.stoppedLanes.push({ lane, unit: u.id, reason });
     st.broken = u.id;
   };
-  const rewindOrStop = async (u, rw) => {
+  const rewindOrStop = async (u: Unit, rw: Consulted | undefined) => {
     if (await doRewind(lane, u, rw)) return true;
     stopAt(
       u,
-      refusedRewinds.some((x) => x.unit === u.id && x.target === rw.rewind.target)
-        ? `the rewind to ${rw.rewind.target} was refused: ${rw.rewind.range.join(", ")} was rewound twice already, so the lane stops`
-        : `the rewind to ${rw.rewind.target} could not be carried out, so the lane stops`,
+      refusedRewinds.some((x) => x.unit === u.id && x.target === rw?.rewind?.target)
+        ? `the rewind to ${rw?.rewind?.target} was refused: ${rw?.rewind?.range.join(", ")} was rewound twice already, so the lane stops`
+        : `the rewind to ${rw?.rewind?.target} could not be carried out, so the lane stops`,
     );
     return false;
   };
@@ -286,7 +318,7 @@ export async function runLine(lane, line, st) {
       setDone(u.id, { unit: u.id, failed: true, blockedBy: st.broken });
       continue;
     }
-    let rewind = null;
+    let rewind: Consulted | undefined | null = null;
     running.add(u.id);
     try {
       const rec = await unitSlot(() => runUnit(unitById[u.id] || u));
@@ -312,14 +344,14 @@ export async function runLine(lane, line, st) {
       }
     } catch (e) {
       running.delete(u.id);
-      if (e && e.rewind) rewind = e.rewind;
+      if (rewindOf(e)) rewind = rewindOf(e);
       else {
         // a stop from a consultation or the recovery role, a refused operation, or an error of the script
-        const msg = String(e && e.message ? e.message : e);
+        const msg = errText(e);
         report.failedUnits.push({ unit: u.id, reason: msg });
         setDone(u.id, { unit: u.id, failed: true, stopped: true });
         // an error of the script is a stopped lane: the recovery role repairs the state, and the lane goes on when it can
-        let r = null;
+        let r: Awaited<ReturnType<typeof recover>> = null;
         if (!/^(stop|refused):/.test(msg))
           try {
             r = await recover({
@@ -334,7 +366,7 @@ export async function runLine(lane, line, st) {
           } catch (e2) {
             report.failedUnits.push({
               unit: u.id,
-              reason: String(e2 && e2.message ? e2.message : e2),
+              reason: errText(e2),
             });
           }
         if (!r || !r.ok) {
@@ -351,12 +383,12 @@ export async function runLine(lane, line, st) {
     }
     if (rewind) await rewindOrStop(u, rewind);
     // the recovery of a low disk may answer a rewind too
-    let low = false;
+    let low: boolean | undefined = false;
     try {
       low = (await cleanStep(u.id, u.id, line)).stop;
     } catch (e) {
-      if (!(e && e.rewind)) throw e;
-      low = !(await rewindOrStop(u, e.rewind));
+      if (!rewindOf(e)) throw e;
+      low = !(await rewindOrStop(u, rewindOf(e)));
     }
     if (low && !st.broken) st.broken = u.id;
     if (ONE_LANE && !st.broken && records[u.id] && prAt[u.id]) st.broken = await prStage(u, lane);
@@ -368,9 +400,9 @@ export async function runLine(lane, line, st) {
  * plan. The valve: when every started lane waits for a lane that has not started, that lane starts
  * over the limit, and the start is reported as a warning.
  */
-export const laneRuns = [];
+export const laneRuns: Promise<void>[] = [];
 export const startOrder = () => {
-  const first = {};
+  const first: Record<string, number> = {};
   plan.units.forEach((u, i) => {
     if (!(u.lane in first)) first[u.lane] = i;
   });
@@ -383,12 +415,12 @@ export const startOrder = () => {
   );
   return [...lanes].sort(
     (a, b) =>
-      (waited.has(b) as any) - (waited.has(a) as any) ||
+      Number(waited.has(b)) - Number(waited.has(a)) ||
       unitsOf(b).length - unitsOf(a).length ||
       first[a] - first[b],
   );
 };
-export const startLane = (lane) => {
+export const startLane = (lane: string) => {
   laneState[lane] = "started";
   laneRuns.push(runLane(lane));
 };
@@ -396,7 +428,7 @@ export const startLane = (lane) => {
  * The lanes that a started lane waits for: those of the missing needs and after of its next unit,
  * while it is idle
  */
-export const waitsOn = (lane) => {
+export const waitsOn = (lane: string) => {
   const v = laneIdle[lane] && nextUnit(lane);
   return new Set(
     v

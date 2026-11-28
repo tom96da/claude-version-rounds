@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { oneDecision, oneFile } from "../core/limit.ts";
+import type { FromSchema } from "../core/schema.ts";
 import { advise } from "./advice.ts";
 import { baselineText, benchAfterFold, benchMeasure } from "./bench.ts";
 import { call } from "./call.ts";
 import { checkLoop } from "./checks.ts";
+import type { Step } from "./checks.ts";
 import {
   BASE,
   DIR,
@@ -21,10 +23,13 @@ import {
   TRAILER,
   UNIT_CHECK_ROUNDS,
 } from "./config.ts";
+import type { Consulted } from "./consult.ts";
 import { copyFeedback, unitCommit } from "./core/runner.ts";
 import { decide, measurePrompt } from "./decide.ts";
 import { foldText, settle } from "./fix.ts";
 import { benchExec, heavy } from "./heavy.ts";
+import { args } from "./input.ts";
+import type { Unit } from "./input.ts";
 import { fetchLine, joinBranches } from "./integrate.ts";
 import { appendLedger } from "./ledger.ts";
 import { dependentsOf, lineOf, targetOf, unitById, wtOf } from "./plan.ts";
@@ -60,24 +65,48 @@ import {
   slug,
   rewound,
 } from "./state.ts";
+import type { UnitRecord } from "./state.ts";
 
 // ---------- git agent ----------
+/** The reply of an implementer. */
+type ImplReply = FromSchema<typeof IMPL_SCHEMA>;
+
+/** How a unit ended: its record, a rewind for the lane, or a plan change that restarts it. */
+export type UnitOutcome = UnitRecord & {
+  /** The answer that asks the lane to go back. */
+  rewind?: Consulted;
+  /** The plan change after which the unit runs again where the plan puts it. */
+  replanned?: string;
+};
+
+/** How a unit goes on after a unit it depends on was skipped. */
+interface CascadeEntry {
+  /** The skipped unit. */
+  from: string;
+  /** Continue, defer or skip. */
+  way: string;
+  /** The units skipped or deferred with it. */
+  group: Set<string>;
+  /** It was deferred behind a named unit. */
+  placed: boolean;
+}
+
 export const commitPrompt = (
-  u,
-  lane,
-  headBefore,
-  impl,
+  u: Unit,
+  lane: string,
+  headBefore: string,
+  impl: ImplReply,
 ) => `Work in the worktree ${wtOf(lane)} (branch lane/${args.version}/${lane}). You are the committer of unit ${u.id}. The implementer of the unit has finished and ran no git command.
 ${readingText(readList("committer", u.id), u.id)} The model that wrote the content is ${TRAILER[u.model] || TRAILER.sonnet}.
 The head before the unit: ${headBefore}. The planned title: "${u.title}". The files that the unit expects: ${JSON.stringify(u.files)}. The paths that the implementer reports as changed: ${JSON.stringify(impl.changedPaths)}. The outside paths that it declared, with their reasons: ${JSON.stringify(impl.outsideFiles)}.
 Final reply: ok, the sha, the full message, headMoved, deviations (the declared outside paths with their reasons), undeclared, a note.`;
-export const measured = {};
+export const measured: Record<string, Promise<FromSchema<typeof MEASURE_SCHEMA> | null>> = {};
 /**
  * How a unit goes on after a unit it depends on was skipped: {from, way, group, placed} entries by
  * unit; every one that may still run gets its skip notice
  */
-export const cascade = {};
-export const applyCascade = async (u, c, saved) => {
+export const cascade: Record<string, CascadeEntry[]> = {};
+export const applyCascade = async (u: Unit, c: Consulted, saved: string) => {
   const ds = c.dependents || [];
   const group = new Set(ds.filter((x) => x.way !== "continue").map((x) => x.unit));
   for (const x of ds) {
@@ -141,10 +170,10 @@ NOTICE_MD`,
  * throwaway worktree of its own.
  */
 export const auditPrompt = (
-  u,
-  lane,
-  impl,
-  n,
+  u: Unit,
+  lane: string,
+  impl: ImplReply,
+  n: number,
 ) => `Work in ${REPO}. You audit the claim of an implementer that unit ${u.id} of ${args.version} needs no change.
 ${readingText(readList("reviewer", u.id), u.id)}
 Your throwaway worktree: make it with \`bash ${SC}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} audit-${u.id}-${n} lane/${args.version}/${lane}\` (a copy of the lane at its head; it is ${ROOT}/wt/audit-${u.id}-${n}). The lane worktree is ${wtOf(lane)}. ${ENV(`${ROOT}/target-audit-${u.id}-${n}`)}.
@@ -152,7 +181,7 @@ Read the design ${u.design} section ${u.section} and the unit ${JSON.stringify(u
 The results file: ${DIR}/measure-results-audit-${u.id}-${n}.md.
 Final reply: the schema.`;
 
-export const auditNoChange = (u, lane, impl, n) => {
+export const auditNoChange = (u: Unit, lane: string, impl: ImplReply, n: number) => {
   audits.add(`audit-${u.id}-${n}`);
   return heavy(() =>
     call("opus", auditPrompt(u, lane, impl, n), {
@@ -165,20 +194,20 @@ export const auditNoChange = (u, lane, impl, n) => {
 };
 
 export const leaveOutTestsPrompt = (
-  u,
-  lane,
-  parent,
-  red,
+  u: Unit,
+  lane: string,
+  parent: string,
+  red: Step[],
 ) => `Work in the worktree ${wtOf(lane)}. You are the recovery agent of unit ${u.id} of ${args.version}. ${readingText(readList("recovery", u.id), u.id)}
 Event: a new test that stays red. The whole-repo checks of the unit stay red after the fix rounds: ${JSON.stringify(red)}. The logs are ${OUT}/${u.id}-c*.log. The commit of the unit: git diff ${parent}..HEAD. The patch of a test left out: ${DIR}/failing-tests/${u.id}.patch, the note of its cause: ${DIR}/failing-tests/${u.id}.md.
 ${foldText({ base: parent, backupTag: `${lane}-${u.id}-tests`.replace(/[^A-Za-z0-9-]+/g, "-") })}
 Final reply: ok, a note, the patch path ("" when nothing was left out), leftOut (test, cause) and existing (test, step).`;
 
-export async function runUnit(u) {
+export async function runUnit(u: Unit): Promise<UnitOutcome> {
   const lane = u.lane;
   // the worktree of the unit: the lane worktree, or the child worktree of its fork branch
   const line = lineOf(u);
-  const finish = (rec) => setDone(u.id, rec);
+  const finish = (rec: UnitRecord) => setDone(u.id, rec);
   // the lane starts a unit only after its needs and after are done: a code dependency that failed skips the unit, a
   // failed order dependency holds nothing back
   const needs = u.needs.map((n) => records[n]);
@@ -189,7 +218,7 @@ export async function runUnit(u) {
   const skippedWith = cs.find((x) => x.way === "skip");
   if (skippedWith) return finish({ unit: u.id, failed: true, skippedWith: skippedWith.from });
   const unplaced = cs.filter((x) => x.way === "defer" && !x.placed);
-  const excused = (r) => cs.some((x) => r.unit === x.from || x.group.has(r.unit));
+  const excused = (r: UnitRecord) => cs.some((x) => r.unit === x.from || x.group.has(r.unit));
   const bad = needs.find((r) => r && r.failed && !excused(r));
   if (bad) {
     report.blocked.push({ unit: u.id, because: bad.unit });
@@ -229,7 +258,7 @@ export async function runUnit(u) {
   }
   // the lane holds only recorded commits, and its head is the commit of the last recorded unit before this one
   const recHead = () => recordedHead(lane, u.id);
-  const history = (label) =>
+  const history = (label: string) =>
     unitCommit(label, "Implement", `history ${wtOf(line)}`, {
       base: (guardStart && guardStart.branches[BASE]) || BASE,
       head: recHead(),
@@ -237,7 +266,7 @@ export async function runUnit(u) {
         ...new Set(
           Object.values(records)
             .filter((r) => r.sha)
-            .map((r) => r.subject || (unitById[r.unit] || {}).title),
+            .map((r) => r.subject || unitById[r.unit]?.title),
         ),
       ].sort(),
       standardsPaths: P.standardsCommitPaths,
@@ -266,7 +295,7 @@ export async function runUnit(u) {
   // resetTo) and cleans the worktree, so the lane goes on; stop stops the lane and leaves the worktree as it is. A skip
   // names how every dependent goes on. defer, move and split change the live plan (the edits are saved the same way and the
   // unit is started again where the plan puts it), and rewind goes back to an earlier unit of the lane.
-  const ask = (what, base, choices = UNIT_CHOICES, tried = "", evidence = "") =>
+  const ask = (what: string, base: string, choices = UNIT_CHOICES, tried = "", evidence = "") =>
     consultAndCarry({
       unit: u.id,
       own: u.id,
@@ -282,7 +311,7 @@ export async function runUnit(u) {
       choices,
       dependents: choices.includes("skip") ? deps : [],
     });
-  const endUnit = async (c, what, resetTo) => {
+  const endUnit = async (c: Consulted, what: string, resetTo: string): Promise<UnitOutcome> => {
     // the rewind saves the edits itself, after the range is drained
     if (c.choice === "rewind") return { unit: u.id, rewind: c };
     if (["defer", "move", "split"].includes(c.choice)) {
@@ -351,7 +380,7 @@ export async function runUnit(u) {
       report.failedUnits.push({ unit: u.id, reason: f.stop });
       return finish({ unit: u.id, failed: true, stopped: true });
     }
-    if (f) return endUnit(await ask(f.what, f.at), f.what, f.at);
+    if (f && f.what !== undefined) return endUnit(await ask(f.what, f.at), f.what, f.at);
   }
   let measureNote = "";
   if (u.measureRequests.length) {
@@ -395,9 +424,9 @@ export async function runUnit(u) {
     return endUnit(await ask(what, "HEAD"), what, "");
   }
   const head0 = headBefore.note.trim();
-  const answers = [];
-  let impl = null;
-  let lastImpl = null;
+  const answers: unknown[] = [];
+  let impl: ImplReply | null = null;
+  let lastImpl: ImplReply | null = null;
   const exec = u.bench === "baseline" ? benchExec : heavy;
   // questions, advice, rejected departures and audits that find a change needed all restart the implementer, within one limit
   for (let attempt = 0; attempt <= MAX_RESTARTS && !impl; attempt++) {

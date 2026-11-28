@@ -9,9 +9,12 @@ import { READS } from "./reading.ts";
 import { APPLY_MEASURE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
 import { absorb, fail, live, handout, unmeasurable } from "./state.ts";
 
-export const wholeUnmeasured = [];
-export const seenUnmeasurable = new Set();
-export const gateSeq = {};
+/** The claims the whole reviews could not measure. */
+export const wholeUnmeasured: string[] = [];
+/** The requests already queued as unmeasurable, as `<letter>:<id>`. */
+export const seenUnmeasurable = new Set<string>();
+/** The count of measurement passes of each design. */
+export const gateSeq: Record<string, number> = {};
 /**
  * Measurement is a gate. A design is measured until a pass answers nothing new; an answered pass is
  * applied by a fixer, which may add requests. A request that cannot be measured here (it needs
@@ -84,7 +87,7 @@ export const measureGate = async () => {
 /**
  * Measure, then decide what the measurement and the fixers raised, until neither has anything new.
  */
-export const settle = async (tick) => {
+export const settle = async (tick: number) => {
   for (let i = 1; MEASURE_LOOP_MAX === null || i <= MEASURE_LOOP_MAX; i++) {
     const measured = await measureGate();
     const decided = await decideAll(tick, false);

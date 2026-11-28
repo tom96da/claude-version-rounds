@@ -1,0 +1,138 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import type { Model } from "../core/limit.ts";
+
+/** One unit of units.json: one commit, or a measurement, on its lane. */
+export interface Unit {
+  /** The id of the unit. */
+  id: string;
+  /** The design file the unit builds. */
+  design: string;
+  /** The section of the design. */
+  section?: string;
+  /** The model of its implementer. */
+  model: Model;
+  /** The lane the unit runs on. */
+  lane: string;
+  /** The fork branch of its lane that the unit runs on. */
+  branch?: string;
+  /** The units whose commits it needs. */
+  needs: string[];
+  /** The units it waits for without needing their commits. */
+  after?: string[];
+  /** A commit, or a measurement. */
+  kind?: string;
+  /** The title of its commit. */
+  title: string;
+  /** The paths it may change. */
+  files: string[];
+  /** The commands its implementer runs. */
+  checks?: string[];
+  /** The ids of the measurement requests it runs. */
+  measureRequests: string[];
+  /** Whether the unit measures the bench, and how. */
+  bench?: string;
+}
+
+/** One PR of units.json. */
+export interface Pr {
+  /** The id of the PR. */
+  id: string;
+  /** The branch of the PR. */
+  branch: string;
+  /** The units of the PR, in order. */
+  units: string[];
+  /** The title of the PR. */
+  title?: string;
+}
+
+/** A unit that already has a commit in its lane branch. */
+export interface DoneUnit {
+  /** The lane of the unit. */
+  lane: string;
+  /** The commit of the unit. */
+  sha: string;
+  /** Anything else recorded for it. */
+  extra?: unknown;
+  /** The subject of the commit. */
+  subject?: string;
+}
+
+/** The project file, merged into the input by merge-args.mjs --impl. */
+export interface Project {
+  /** The prefix of the run directory. */
+  runDirPrefix: string;
+  /** The build environment of an agent, with `<target>` for its build directory. */
+  buildEnv: string;
+  /** The formatters an implementer runs. */
+  formatCommands: string[];
+  /** What the standards are and the directory of their submodules. */
+  standards: { what: string; dir: string };
+  /** The paths a standards commit may change. */
+  standardsCommitPaths: string[];
+  /** The cores of the bench. */
+  benchCpus: string;
+  /** The cores of every other heavy job. */
+  restCpus: string;
+  /** The build outputs the bench runs. */
+  benchOutputs: string[];
+  /** The tools of the project, relative to the project or absolute. */
+  tools: Record<string, string>;
+  /** The steps the checks print. */
+  checkSteps: string[];
+}
+
+/** The input of the implementation round: units.json merged with the project file and rules. */
+export interface ImplementArgs {
+  /** The version the round builds. */
+  version: string;
+  /** The project, absolute. */
+  root: string;
+  /** The artifacts of the version. */
+  outDir: string;
+  /** This workflow. */
+  flowDir: string;
+  /** The tools both rounds share. */
+  toolsDir: string;
+  /** The goal file of the version. */
+  goal: string;
+  /** The branch the lanes and the first PR start from. */
+  base?: string;
+  /** The decision record. */
+  ledger?: string;
+  /** The files more than one unit changes. */
+  sharedFiles?: string[];
+  /** The units. */
+  units: Unit[];
+  /** The PRs. */
+  prs: Pr[];
+  /** The units that already have a commit. */
+  done?: Record<string, DoneUnit>;
+  /** The designs, with their chapters in the goal file. */
+  designs?: { file: string; chapter: string }[];
+  /** The project rules of the roles. */
+  rules: { common: string[]; roles: Record<string, string[]> };
+  /** The project file. */
+  project: Project;
+  /** The free disk below which a lane stops, in GB. */
+  minFreeGB?: number;
+  /** What a clean removes from a lane target. */
+  cleanTarget?: string;
+  /** The unit whose build the bench compares with. */
+  benchFrom?: string;
+  /** The bench gets the whole machine. */
+  benchAlone?: boolean;
+  /** The lanes in progress at once. */
+  maxLanes?: number;
+  /** The units running at once. */
+  maxUnits?: number;
+  /** The heavy jobs at once. */
+  maxHeavy?: number;
+}
+
+/** The input of the Workflow call, checked by config.ts. */
+const input = args as ImplementArgs;
+
+/** The export takes the name of the global, so a module that imports it reads the typed input. */
+export { input as args };

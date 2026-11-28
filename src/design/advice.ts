@@ -1,12 +1,14 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import type { Advice } from "../core/advice.ts";
 import { ADVICE_SCHEMA, advise as askAdviser } from "../core/advice.ts";
 import { oneFile } from "../core/limit.ts";
 import { withReads } from "../core/reads.ts";
 import { once } from "../core/run.ts";
 import { checkedCall } from "./call.ts";
 import { ADVISER_RULES, DIR, FLOW, GOAL, REPO, chapterText } from "./config.ts";
+import { args } from "./input.ts";
 import { READS } from "./reading.ts";
 
 export const ASK_KINDS = args.askKinds;
@@ -21,7 +23,7 @@ export const ASKS = {
     },
     required: ["kind", "question", "context"],
   },
-};
+} as const;
 export const ASK_TEXT = `\nWhen you are stuck on a fact that can be read but you could not find it, put it in "asks" (the kind, one of ${ASK_KINDS.map((k) => `"${k}"`).join(", ")}, the question and the context) and stop: an adviser reads it and you are started again with its advice.`;
 /** The adviser's reply in the design round, with its reading list. */
 const DESIGN_ADVICE_SCHEMA = withReads(ADVICE_SCHEMA, READS);
@@ -29,9 +31,23 @@ const DESIGN_ADVICE_SCHEMA = withReads(ADVICE_SCHEMA, READS);
  * The adviser edits no file. Every call is recorded for the final report (advice) and appended to
  * ADVICE.md of the artifact directory, so that the questions can be analysed later.
  */
-export const adviceLog = [];
-export const askSeq = {};
-export const appendAdvice = (entry) =>
+export const adviceLog: AdviceEntry[] = [];
+/** The count of adviser calls of each design. */
+export const askSeq: Record<string, number> = {};
+/** One adviser call, for the final report. */
+export interface AdviceEntry extends Advice {
+  /** Who asked. */
+  who: string;
+  /** The design it was for. */
+  design: string | undefined;
+  /** The kind of fact asked for. */
+  kind: string;
+  /** The model of the adviser. */
+  model: string;
+  /** The question. */
+  question: string;
+}
+export const appendAdvice = (entry: AdviceEntry & { asker: string; n: number }) =>
   oneFile(() =>
     once(
       "haiku",
@@ -45,8 +61,14 @@ Final reply: ok.`,
       },
     ),
   );
-export const advise = (letter, who, kind, question, context) => {
-  const n = (askSeq[letter] = (askSeq[letter] || 0) + 1);
+export const advise = (
+  letter: string | undefined,
+  who: string,
+  kind: string,
+  question: string,
+  context: string,
+) => {
+  const n = (askSeq[String(letter)] = (askSeq[String(letter)] || 0) + 1);
   return askAdviser({
     asker: who,
     question,
@@ -75,7 +97,7 @@ Final reply: the schema.`,
         },
       ),
     record: (model, answer) => {
-      const entry = { who, design: letter, kind, model, question, ...answer };
+      const entry: AdviceEntry = { who, design: letter, kind, model, question, ...answer };
       adviceLog.push(entry);
       return appendAdvice({ ...entry, asker: who, n });
     },

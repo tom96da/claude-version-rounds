@@ -19,12 +19,15 @@ import {
   chapterText,
   environmentsText,
 } from "./config.ts";
+import { args } from "./input.ts";
+import type { DesignSpec } from "./input.ts";
 import { live } from "./state.ts";
+import type { DesignQuestion, Finding, RoutedFinding } from "./state.ts";
 
 export const UNITS_HEAD = `Work in ${REPO}. You are the units writer of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/units-writer.md whole, then the project rules of your role: ${UNITS_RULES.join(", ")}.
 ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.`;
-export const unitsReads = (...files) =>
+export const unitsReads = (...files: string[]) =>
   [`${FLOW}/roles/common.md`, `${FLOW}/roles/units-writer.md`, ...UNITS_RULES, GOAL, ...files].map(
     (file) => ({ file }),
   );
@@ -39,7 +42,7 @@ export const CRITERIA_TEXT =
     : "";
 
 export const writerPrompt = (
-  d,
+  d: DesignSpec,
 ) => `Work in ${REPO}. You are the writer of ${DIR}/${d.file} (letter ${d.letter}). Scope: ${d.scope}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/writer.md whole, then the project rules of your role: ${WRITER_RULES.join(", ")}.
 The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
@@ -60,7 +63,7 @@ export const designFiles = () =>
   live()
     .filter((s) => s.letter !== U)
     .map((s) => `${DIR}/${s.file}`);
-export const unitsPrompt = (d, unrouted) => `${UNITS_HEAD}
+export const unitsPrompt = (d: DesignSpec, unrouted: unknown[]) => `${UNITS_HEAD}
 You write ${DIR}/${d.file} (letter ${d.letter}): ${d.scope}. The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} The design files of the round: ${designFiles().join(", ")}. The units file of the previous version is the model of the layout.
 ${UNITS_JSON_SPEC}
 ${unrouted.length ? `The reviews before you named the units in these findings; take them into account: ${JSON.stringify(unrouted)}` : ""}
@@ -68,10 +71,10 @@ Create only ${DIR}/${d.file} and ${UNITS_JSON}.
 Final reply: the schema (measurement requests 0).`;
 
 export const reviewPrompt = (
-  d,
-  round,
-  model,
-  previous,
+  d: DesignSpec,
+  round: number,
+  model: string,
+  previous: RoutedFinding[],
 ) => `Work in ${REPO}. You review ${DIR}/${d.file} (letter ${d.letter}), round ${round}, as a ${model} reviewer.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/reviewer.md whole, then the project rules of your role: ${REVIEWER_RULES.join(", ")}.
 The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.${d.letter === U ? ` Also read ${UNITS_JSON} and check that it holds the same units, lanes, needs, titles and files as the units file, and run \`node ${REPO}/${args.toolsDir}/check-units.mjs ${UNITS_JSON}\`.` : ""}
@@ -81,9 +84,9 @@ Save the report to ${DIR}/reviews/round-${round}-${d.letter}.md.
 Final reply: the schema (report path, production, other, previous, unmeasured).`;
 
 export const wholePrompt = (
-  files,
-  report,
-  previous,
+  files: string,
+  report: string,
+  previous: RoutedFinding[],
 ) => `Work in ${REPO}. You review the whole version design set once: ${files} of ${DIR}, and 00-PLAN.md.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/whole-reviewer.md whole, then the project rules of your role: ${WHOLE_RULES.join(", ")}.
 The goal of the round is in ${GOAL}. ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
@@ -93,9 +96,9 @@ Save the report to ${report}.
 Final reply: the schema.`;
 
 export const fixPrompt = (
-  d,
-  reports,
-  findings,
+  d: DesignSpec,
+  reports: string[],
+  findings: Finding[],
 ) => `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
 The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
@@ -104,9 +107,9 @@ The findings your design must answer, with their ids: ${JSON.stringify(findings)
 Final reply: the schema.`;
 
 export const classifyPrompt = (
-  d,
-  reports,
-  findings,
+  d: DesignSpec,
+  reports: string[],
+  findings: { id: string }[],
 ) => `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
 The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
@@ -115,9 +118,9 @@ Your last reply gave no resolution for these findings: ${JSON.stringify(findings
 Final reply: the schema.`;
 
 export const decidePrompt = (
-  q,
-  extra,
-  earlier,
+  q: DesignQuestion,
+  extra: string,
+  earlier: { question: string; decision: string }[],
 ) => `Work in ${REPO}. You are the decision agent of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/decider.md whole, then the project rules of your role: ${DECIDER_RULES.join(", ")}.
 The files of this version are ${DIR}/00-PLAN.md, the design files of ${DIR} and the decision record ${LEDGER}. ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
@@ -131,8 +134,8 @@ You write no file: the script has your decision appended to the decision record,
 Final reply: the schema.`;
 
 export const applyPrompt = (
-  d,
-  items,
+  d: DesignSpec,
+  items: unknown[],
 ) => `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
 The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
@@ -149,20 +152,20 @@ export const measurerReads = [
   ...MEASURER_RULES,
   GOAL,
 ].map((file) => ({ file }));
-export const measurePrompt = (d, tag) => `${measurerHead}
+export const measurePrompt = (d: DesignSpec, tag: string) => `${measurerHead}
 Case: a measurement pass for design ${d.letter}. Its requests are in ${DIR}/measure-requests-${d.letter}.md. Write the answers to ${DIR}/measure-results-${tag}-${d.letter}.md.${environmentsText}
 Final reply: the schema.`;
 
 export const applyMeasurePrompt = (
-  d,
-  file,
+  d: DesignSpec,
+  file: string,
 ) => `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
 The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
 Case: measured results. Read the design and ${file} whole.
 Final reply: the schema.`;
 /** The findings of the reviews before, for a reviewer to give each a state. */
-export const previousText = (previous) =>
+export const previousText = (previous: RoutedFinding[]) =>
   previous.length
     ? `Findings of the reviews before, with the resolution of the fixer and its evidence (resolutionEvidence): ${JSON.stringify(previous)}
 Return the state of every one of them in "previous" (see "Findings before" in the rules of your role).`

@@ -18,7 +18,7 @@ export const PREVIOUS = {
     },
     required: ["id", "state"],
   },
-};
+} as const;
 
 /** A review finding as the heavy rule reads it. */
 export interface ScoredFinding {

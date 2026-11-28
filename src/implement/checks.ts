@@ -5,6 +5,7 @@ import { advise } from "./advice.ts";
 import { call } from "./call.ts";
 import { CHECK_ROUNDS, EXPECTED_STEPS, OUT, PINNED, REPO, REST_CPUS, TOOL } from "./config.ts";
 import { fixPass, settle } from "./fix.ts";
+import type { ReviewFinding } from "./fix.ts";
 import { heavy } from "./heavy.ts";
 import { readList, readingText } from "./reading.ts";
 import { twoFailures } from "./recovery.ts";
@@ -17,7 +18,47 @@ import { report } from "./state.ts";
 export let checkSeq = 0;
 export const nextCheckSeq = () => ++checkSeq;
 
-export const checkSteps = async (label, only, site) => {
+/** One step of the whole-repo checks. */
+export interface Step {
+  /** The name of the step. */
+  step: string;
+  /** Its exit code. */
+  exit: number;
+  /** The warnings it printed. */
+  warnings?: number;
+  /** Its command. */
+  command: string;
+}
+
+/** A branch whose whole-repo checks run. */
+export interface CheckSite {
+  /** The id of the PR or the stage. */
+  id: string;
+  /** The branch. */
+  branch: string;
+  /** The worktree. */
+  wt: string;
+  /** The build directory. */
+  target: string;
+  /** The commit the branch starts from. */
+  base: string;
+  /** A commit, a PR or the whole version. */
+  kind?: string;
+  /** The phase of the calls. */
+  phase?: string;
+  /** The design of the place. */
+  design?: string;
+  /** The rounds of check and fix. */
+  rounds?: number;
+  /** The key of the feedback copy. */
+  fb: string;
+  /** The lane, none for the whole version. */
+  lane?: string;
+  /** What a fold also has to keep. */
+  foldNote?: string;
+}
+
+export const checkSteps = async (label: string, only: string[] | null, site: CheckSite) => {
   const env = `BASE_REF=${site.base} ` + (only ? `ONLY="${only.join(" ")}" ` : "");
   const prompt = `Work in ${REPO}. First delete ${OUT}/${label}.out (rm -f), so that no old DONE line is left. Run the whole-repo checks of the worktree ${site.wt}${only ? " (only the steps " + only.join(", ") + ", a rerun; first wait 60 seconds with sleep 60, a failure may come from the machine)" : ""}: start \`${env}${PINNED ? `taskset -c ${REST_CPUS} ` : ""}bash ${TOOL.checks} ${site.wt} ${site.target} ${OUT} ${label}\` as a detached process that survives the end of your own turn (\`setsid nohup <the command> >/dev/null 2>&1 &\`). Then wait with \`for i in $(seq 1 27); do grep -q '^DONE' ${OUT}/${label}.out && break; sleep 20; done\`. When the line DONE has not come after the wait, return what the file holds. Return the whole text of ${OUT}/${label}.out, unchanged, as "summary". You judge nothing and edit nothing.`;
   const r = await heavy(() =>
@@ -38,7 +79,7 @@ export const checkSteps = async (label, only, site) => {
     );
     if (w && w.summary) text = String(w.summary);
   }
-  const parsed = [];
+  const parsed: Required<Step>[] = [];
   for (const line of text.split("\n")) {
     const m = line.match(/^step\s+(\S+)\s+exit=(\d+)\s+warnings=(\d+)\s*:\s*(.*)$/);
     if (m) parsed.push({ step: m[1], exit: Number(m[2]), warnings: Number(m[3]), command: m[4] });
@@ -61,10 +102,10 @@ export const checkSteps = async (label, only, site) => {
  * once and returns the findings without fixing them; "none" only checks, with the rerun of a failed
  * step. Returns the steps that stay red and the findings of the diagnoser.
  */
-export async function checkLoop(site, inherited, mode = "fix") {
+export async function checkLoop(site: CheckSite, inherited: Step[] | null, mode = "fix") {
   const rounds = site.rounds || CHECK_ROUNDS;
-  let red = [];
-  let diagnosed = [];
+  let red: Step[] = [];
+  let diagnosed: ReviewFinding[] = [];
   for (let round = 1; round <= rounds; round++) {
     const label = `${site.id}-c${round}`;
     if (mode !== "none") {
@@ -135,7 +176,7 @@ Final reply: the schema.`,
       });
       return { red, diagnosed };
     }
-    const claimFindings = [];
+    const claimFindings: ReviewFinding[] = [];
     for (const [i, claim] of diag.unmeasured.entries()) {
       const f = await askClaim(
         { label: `${site.id} checks`, design: site.design, fb: site.fb },
@@ -144,9 +185,13 @@ Final reply: the schema.`,
       );
       if (f) claimFindings.push(f);
     }
-    const findings = [...diag.production, ...diag.other]
-      .map((f) => ({ ...f, id: `${site.id}/check${round}/${f.id}` }))
-      .concat(claimFindings);
+    const findings: ReviewFinding[] = [
+      ...[...diag.production, ...diag.other].map((f) => ({
+        ...f,
+        id: `${site.id}/check${round}/${f.id}`,
+      })),
+      ...claimFindings,
+    ];
     if (!findings.length) {
       // the diagnoser found no cause: the adviser reads the logs, and its advice goes to the fixer as a finding
       const a = await advise(

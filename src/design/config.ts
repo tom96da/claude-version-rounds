@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { args } from "./input.ts";
 if (!args || !args.version || !Array.isArray(args.designs) || !args.units) {
   throw new Error(
     "args needs {version, decisions, designs, units}: the skill design-round reads designs.json and passes it",
@@ -9,7 +10,7 @@ if (!args || !args.version || !Array.isArray(args.designs) || !args.units) {
 // Where things are comes from the input: root (the project, absolute), outDir (the artifacts of the round, relative to root)
 // flowDir (this workflow, relative to root) and toolsDir (the tools both rounds share, relative to root). Every design and the
 // units carry a goal file that the owner wrote before the run.
-for (const k of ["root", "outDir", "flowDir", "toolsDir"])
+for (const k of ["root", "outDir", "flowDir", "toolsDir"] as const)
   if (typeof args[k] !== "string" || !args[k])
     throw new Error(`args.${k} is required (designs.json carries it)`);
 if (!Array.isArray(args.askKinds) || !args.askKinds.length)
@@ -83,8 +84,8 @@ export const RECONCILER_RULES = [
   ...COMMON_RULES,
   ...(Array.isArray(args.rules.roles.reconciler) ? args.rules.roles.reconciler : []),
 ];
-export const REVIEWER_RULES = [...COMMON_RULES, ...args.rules.roles.reviewer];
-export const WHOLE_RULES = [...COMMON_RULES, ...args.rules.roles.wholeReviewer];
+export const REVIEWER_RULES = [...COMMON_RULES, ...(args.rules.roles.reviewer ?? [])];
+export const WHOLE_RULES = [...COMMON_RULES, ...(args.rules.roles.wholeReviewer ?? [])];
 /**
  * The environments a measurer runs in (designs.json `environments`). Unset: the project rules of
  * the measurer say.
@@ -115,18 +116,21 @@ export const SKIP_MEASURE = args.skipMeasure === true;
  * The reconciler compares the designs for shared items before their first review (designs.json
  * `reconcilerModel`).
  */
-export const RECONCILER_MODEL = ["opus", "sonnet"].includes(args.reconcilerModel)
-  ? args.reconcilerModel
-  : "sonnet";
+export const RECONCILER_MODEL =
+  args.reconcilerModel === "opus" || args.reconcilerModel === "sonnet"
+    ? args.reconcilerModel
+    : "sonnet";
 /**
  * The upper bound of the measurement loop (passes of one design, rounds of one settle). Unset: no
  * bound; the loop ends when a pass answers nothing new.
  */
 export const MEASURE_LOOP_MAX =
-  Number.isInteger(args.measureLoopMax) && args.measureLoopMax > 0 ? args.measureLoopMax : null;
+  Number.isInteger(args.measureLoopMax) && (args.measureLoopMax ?? 0) > 0
+    ? (args.measureLoopMax ?? null)
+    : null;
 /** One goal file for the round; each design has a chapter in it (the units may have one). */
 export const GOAL = args.goal;
-export const chapterText = (letter) => {
+export const chapterText = (letter: string | undefined) => {
   const c = [...args.designs, args.units].find((d) => d.letter === letter)?.chapter;
   return c ? ` The chapter of this design is "${c}".` : "";
 };

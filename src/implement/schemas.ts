@@ -6,12 +6,12 @@ import { PREVIOUS } from "../core/findings.ts";
 import { readsSchema } from "../core/reads.ts";
 
 // ---------- schemas ----------
-export const STR = { type: "string" };
-export const STRS = { type: "array", items: STR };
+export const STR = { type: "string" } as const;
+export const STRS = { type: "array", items: STR } as const;
 export const PATHS = {
   type: "array",
   items: { type: "object", properties: { path: STR, reason: STR }, required: ["path", "reason"] },
-};
+} as const;
 /**
  * What an implementer or a fixer asks the adviser, and the suppressions it made as a last resort
  */
@@ -23,11 +23,11 @@ export const ASKS = {
     properties: { kind: { enum: ADVICE_KINDS }, question: STR, context: STR },
     required: ["kind", "question", "context"],
   },
-};
+} as const;
 export const SUPPRESSIONS = {
   type: "array",
   items: { type: "object", properties: { place: STR, reason: STR }, required: ["place", "reason"] },
-};
+} as const;
 export const IMPL_SCHEMA = {
   type: "object",
   properties: {
@@ -72,7 +72,7 @@ export const IMPL_SCHEMA = {
     },
   },
   required: ["report", "changedPaths", "outsideFiles", "questions", "commands"],
-};
+} as const;
 export const COMMIT_SCHEMA = {
   type: "object",
   properties: {
@@ -85,12 +85,12 @@ export const COMMIT_SCHEMA = {
     note: STR,
   },
   required: ["ok", "sha", "message", "headMoved", "deviations", "undeclared"],
-};
+} as const;
 export const FINDING = {
   type: "object",
   properties: { id: STR, content: STR, evidence: STR, commit: STR },
   required: ["id", "content", "evidence", "commit"],
-};
+} as const;
 /**
  * Kind: a finding is a problem to fix; a suggestion is an idea (developer experience, performance)
  * with its expected effect, which starts no review round and is never unresolved when declined
@@ -105,7 +105,7 @@ export const SCORED = {
     scoreReason: STR,
   },
   required: [...FINDING.required, "kind", "score", "scoreReason"],
-};
+} as const;
 export const REVIEW_SCHEMA = {
   type: "object",
   properties: {
@@ -116,7 +116,7 @@ export const REVIEW_SCHEMA = {
     unmeasured: STRS,
   },
   required: ["report", "production", "other", "previous", "unmeasured"],
-};
+} as const;
 export const FIX_SCHEMA = {
   type: "object",
   properties: {
@@ -155,7 +155,7 @@ export const FIX_SCHEMA = {
     suppressions: SUPPRESSIONS,
   },
   required: ["resolutions", "changesByCommit", "outsideFiles", "questions"],
-};
+} as const;
 export const MEASURE_SCHEMA = {
   type: "object",
   properties: {
@@ -171,17 +171,17 @@ export const MEASURE_SCHEMA = {
     },
   },
   required: ["resultFile", "answered", "failed", "needsMac"],
-};
+} as const;
 export const STEPS_SCHEMA = {
   type: "object",
   properties: { summary: STR, done: { type: "boolean" } },
   required: ["summary"],
-};
+} as const;
 export const GIT_SCHEMA = {
   type: "object",
   properties: { ok: { type: "boolean" }, note: STR, detail: STRS },
   required: ["ok", "note"],
-};
+} as const;
 export const INTEGRATE_SCHEMA = {
   type: "object",
   properties: {
@@ -210,7 +210,7 @@ export const INTEGRATE_SCHEMA = {
     note: STR,
   },
   required: ["ok", "commits", "conflicts", "unsolved", "note"],
-};
+} as const;
 export const CLEAN_SCHEMA = {
   type: "object",
   properties: {
@@ -233,7 +233,7 @@ export const CLEAN_SCHEMA = {
     },
   },
   required: ["removed", "kept", "evidence"],
-};
+} as const;
 
 export const LOG_SCHEMA = {
   type: "object",
@@ -258,7 +258,7 @@ export const LOG_SCHEMA = {
     },
   },
   required: ["prs"],
-};
+} as const;
 export const GATHER_SCHEMA = {
   type: "object",
   properties: {
@@ -272,7 +272,7 @@ export const GATHER_SCHEMA = {
     },
   },
   required: ["lanes"],
-};
+} as const;
 
 /**
  * The bench reports numbers only: before is the baseline or the build before a change, after is
@@ -300,7 +300,7 @@ export const BENCH_SCHEMA = {
     note: STR,
   },
   required: ["ok", "resultFile", "scenarios", "note"],
-};
+} as const;
 
 /** The choices of a consultation; a site offers only the ones it can apply */
 export const CHOICES = ["continue", "partial", "skip", "stop"];
@@ -328,63 +328,74 @@ export const PLAN_FIELDS = {
       required: ["title", "files", "needs"],
     },
   },
-};
-export const consultSchema = (choices, deps = []) => ({
-  type: "object",
-  properties: {
-    choice: { enum: choices },
-    reason: STR,
-    basis: STR,
-    leaveOut: STR,
-    citations: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: { file: STR, line: { type: "number" }, quote: STR },
-        required: ["file", "quote"],
+} as const;
+/** The fields of a consultation answer that every site asks for. */
+const CONSULT_FIELDS = {
+  reason: STR,
+  basis: STR,
+  leaveOut: STR,
+  citations: {
+    type: "array",
+    items: {
+      type: "object",
+      properties: { file: STR, line: { type: "number" }, quote: STR },
+      required: ["file", "quote"],
+    },
+  },
+  designChange: {
+    type: "string",
+    description:
+      "the design whose purpose or specification the answer changes, and what changes; empty when none changes",
+  },
+} as const;
+/** The way each dependent of a skipped unit goes on. */
+const DEPENDENTS = {
+  type: "array",
+  description:
+    "for skip: every unit of the dependents of the ticket, with its way, what it misses and what it uses instead",
+  items: {
+    type: "object",
+    properties: {
+      unit: STR,
+      way: { enum: WAYS },
+      missing: STR,
+      instead: STR,
+      after: {
+        type: "string",
+        description: "for defer: the unit it goes behind; empty: it is held back",
       },
     },
-    designChange: {
-      type: "string",
-      description:
-        "the design whose purpose or specification the answer changes, and what changes; empty when none changes",
-    },
-    ...(deps.length
-      ? {
-          dependents: {
-            type: "array",
-            description:
-              "for skip: every unit of the dependents of the ticket, with its way, what it misses and what it uses instead",
-            items: {
-              type: "object",
-              properties: {
-                unit: STR,
-                way: { enum: WAYS },
-                missing: STR,
-                instead: STR,
-                after: {
-                  type: "string",
-                  description: "for defer: the unit it goes behind; empty: it is held back",
-                },
-              },
-              required: ["unit", "way", "missing", "instead", "after"],
-            },
-          },
-        }
-      : {}),
-    ...(choices.some((c) => PLAN_CHOICES.includes(c)) ? PLAN_FIELDS : {}),
+    required: ["unit", "way", "missing", "instead", "after"],
   },
-  required: [
-    "choice",
-    "reason",
-    "basis",
-    "leaveOut",
-    "citations",
-    "designChange",
-    ...(deps.length ? ["dependents"] : []),
-    ...(choices.some((c) => PLAN_CHOICES.includes(c)) ? Object.keys(PLAN_FIELDS) : []),
-  ],
-});
+} as const;
+/** A consultation schema; the dependents and the plan fields are there only where a site offers them. */
+type ConsultSchema = {
+  type: "object";
+  properties: { choice: { enum: readonly string[] } } & typeof CONSULT_FIELDS & {
+      dependents: typeof DEPENDENTS;
+    } & typeof PLAN_FIELDS;
+  required: readonly ("choice" | keyof typeof CONSULT_FIELDS)[];
+};
+export const consultSchema = (choices: readonly string[], deps: readonly unknown[] = []) =>
+  ({
+    type: "object",
+    properties: {
+      choice: { enum: choices },
+      ...CONSULT_FIELDS,
+      ...(deps.length ? { dependents: DEPENDENTS } : {}),
+      ...(choices.some((c) => PLAN_CHOICES.includes(c)) ? PLAN_FIELDS : {}),
+    },
+    required: [
+      "choice",
+      "reason",
+      "basis",
+      "leaveOut",
+      "citations",
+      "designChange",
+      ...(deps.length ? ["dependents"] : []),
+      ...(choices.some((c) => PLAN_CHOICES.includes(c)) ? Object.keys(PLAN_FIELDS) : []),
+    ],
+  }) as ConsultSchema;
 export const RECOVERY_SCHEMA = {
   type: "object",
   properties: {
@@ -404,7 +415,7 @@ export const RECOVERY_SCHEMA = {
     note: STR,
   },
   required: ["ok", "actions", "consult", "note"],
-};
+} as const;
 export const LEAVEOUT_SCHEMA = {
   type: "object",
   properties: {
@@ -421,7 +432,7 @@ export const LEAVEOUT_SCHEMA = {
     },
   },
   required: ["ok", "note", "patch", "leftOut", "existing"],
-};
+} as const;
 
 export const AUDIT_SCHEMA = {
   type: "object",
@@ -433,7 +444,7 @@ export const AUDIT_SCHEMA = {
     resultFile: STR,
   },
   required: ["confirmed", "summary", "evidence", "change", "resultFile"],
-};
+} as const;
 
 /**
  * The choices of a consultation that change the plan. defer, move and split apply to a unit that
@@ -494,6 +505,6 @@ export const DECIDE_SCHEMA = {
     "proposedStandard",
     "measureRequests",
   ],
-};
+} as const;
 /** The last round can only decide: no measurement and no advice is left */
 export const DECIDE_LAST = decideLast(DECIDE_SCHEMA);

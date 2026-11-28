@@ -1,22 +1,88 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { ENDED, formProblem, hasBasis, qKey, reportReasons } from "../core/decision.ts";
+import { ended, formProblem, hasBasis, qKey, reportReasons } from "../core/decision.ts";
 import { oneDecision } from "../core/limit.ts";
+import type { Model } from "../core/limit.ts";
+import type { FromSchema } from "../core/schema.ts";
 import { advise } from "./advice.ts";
 import { call } from "./call.ts";
 import { BENCH_CPUS, DIR, LEDGER, PINNED, REPO, REST_CPUS } from "./config.ts";
 import { heavy } from "./heavy.ts";
+import { args } from "./input.ts";
 import { appendLedger, qSeq } from "./ledger.ts";
 import { readList, readingText } from "./reading.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
 import { byKeys, report, judged } from "./state.ts";
 
+/** A question for the decision agent. */
+export interface ImplementQuestion {
+  /** The unit or stage that asks. */
+  unit: string;
+  /** The key of the feedback copy the decision agent reads. */
+  fb: string;
+  /** The question. */
+  question: string;
+  /** Where the question comes from. */
+  kind?: string;
+  /** What the decision agent needs to know besides. */
+  context?: string;
+  /** The design to read. */
+  design?: string;
+  /** The options the asker sees. */
+  options?: string[];
+  /** The question is a claim of a reviewer. */
+  claim?: boolean;
+}
+
+/** A reply of the decision agent. */
+type DecideReply = FromSchema<typeof DECIDE_SCHEMA>;
+
+/** A reply of the decision agent, or the default when it gave none. */
+type DecideAnswer = Omit<DecideReply, "questionKind" | "measureRequests"> & {
+  questionKind: DecideReply["questionKind"] | "";
+  measureRequests?: DecideReply["measureRequests"];
+};
+
+/** A decision of the run, as the place that asked applies it. */
+export interface ImplementDecision {
+  /** The unit or stage that asked. */
+  unit: string;
+  /** The question. */
+  question: string;
+  /** Decided, or impossible on a verified basis. */
+  outcome: "decided" | "impossible";
+  /** The decision. */
+  decision: string;
+  /** What the decision rests on. */
+  basis: string;
+  /** The change of the code a claim needs. */
+  codeChange: string;
+  /** Whether the decision is provisional. */
+  provisional: boolean;
+  /** High when the basis verified. */
+  confidence: "high" | "low";
+  /** The important kind of the project rules that the decision changes. */
+  importantKind: string;
+  /** The design whose purpose or specification the decision changes. */
+  designChange: string;
+  /** Whether the question asked for an approval, a method or a fact. */
+  questionKind: string;
+  /** The answer to an approval question. */
+  approval: string;
+  /** The options a method question considered. */
+  options: DecideReply["options"];
+  /** The line of a standard the decision proposes. */
+  proposedStandard: string;
+  /** Why the owner reads the decision afterwards. */
+  reportAfterwards: string[];
+}
+
 export const decidePrompt = (
-  q,
-  results,
-  extra,
-  earlier,
+  q: ImplementQuestion,
+  results: string,
+  extra: string,
+  earlier: { question: string; decision: string }[],
 ) => `Work in ${REPO}. You are the decision agent of the implementation round of ${args.version}.
 ${readingText(readList("decider", q.fb), q.fb)}
 Question from ${q.unit}${q.kind ? " (" + q.kind + ")" : ""}: ${q.question}
@@ -31,9 +97,9 @@ Name the kind of the question in "questionKind".
 Final reply: the schema.`;
 
 export const measurePrompt = (
-  requests,
-  tag,
-  fb,
+  requests: unknown,
+  tag: string,
+  fb: string,
 ) => `Work in ${REPO}. You are the measurer of the implementation round of ${args.version}: the requests that a unit needs answered.
 ${readingText(readList("measurer", fb), fb)}
 The requests: ${JSON.stringify(requests)}.${PINNED ? ` Run them under taskset -c ${REST_CPUS} (the cores ${BENCH_CPUS} are kept for the bench).` : ""}
@@ -41,9 +107,9 @@ The artifact directory: ${DIR}. The results file: ${DIR}/measure-results-impl-${
 Final reply: the schema.`;
 
 /** A question that was decided in this run gets the same answer again, without a new agent. */
-export const decidedQ = new Map();
+export const decidedQ = new Map<string, ImplementDecision>();
 
-export const decide = (q) =>
+export const decide = (q: ImplementQuestion) =>
   oneDecision(async () => {
     const seen = decidedQ.get(qKey(q.question));
     if (seen) return seen;
@@ -53,13 +119,13 @@ export const decide = (q) =>
       .sort(byKeys("question"));
     const qn = (qSeq[q.unit] = (qSeq[q.unit] || 0) + 1);
     let results = "";
-    let d = null;
+    let d: DecideAnswer | null = null;
     for (let round = 0; round <= 2; round++) {
       const last = round === 2;
       const end = last
         ? 'No more measurement or advice: answer outcome "decided" or "impossible".'
         : "";
-      const ask = (model, extra, label) =>
+      const ask = (model: Model, extra: string, label: string) =>
         call(model, decidePrompt(q, results, extra, earlier), {
           label,
           phase: "Decide",
@@ -70,7 +136,7 @@ export const decide = (q) =>
       d = await ask("opus", end, `decide ${q.unit} ${round}`);
       // an answer that cites nothing and measured nothing, or a provisional one on what can be read or measured here,
       // is decided again by Fable
-      if (d && ENDED.includes(d.outcome) && (!hasBasis(d) || d.provisional) && !d.needsMac) {
+      if (d && ended(d.outcome) && (!hasBasis(d) || d.provisional) && !d.needsMac) {
         const f = await ask(
           "fable",
           `${end}\nAn Opus agent answered "${d.decision}" ${d.provisional ? "provisionally" : "without a quoted passage or a measurement"} (${d.basis}). Find the basis (read the standard or the source, or measure) and decide again.`,
@@ -87,7 +153,7 @@ export const decide = (q) =>
         );
         if (again) d = again;
       }
-      if (!d || ENDED.includes(d.outcome)) break;
+      if (!d || ended(d.outcome)) break;
       if (d.outcome === "advice") {
         const a = await advise(
           `decision ${q.unit}`,
@@ -102,7 +168,7 @@ export const decide = (q) =>
       }
       const tag = `${q.unit.replace(/[^A-Za-z0-9]+/g, "-")}-q${qn}-${round}`;
       const m = await heavy(() =>
-        call("measure", measurePrompt(d.measureRequests, tag, q.fb), {
+        call("measure", measurePrompt(d?.measureRequests, tag, q.fb), {
           reads: readList("measurer", q.fb),
           label: `measure ${tag}`,
           phase: "Decide",
@@ -143,7 +209,7 @@ export const decide = (q) =>
     const kind = q.kind || (q.claim ? "claim" : "question");
     judged(kind, q.unit, q.question, decision, d, lg);
     const provisional = !!d.provisional || !verified;
-    const out = {
+    const out: ImplementDecision = {
       unit: q.unit,
       question: q.question,
       outcome: isImpossible ? "impossible" : "decided",

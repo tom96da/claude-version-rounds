@@ -5,6 +5,7 @@ import { ADVICE_SCHEMA, advise as askAdviser } from "../core/advice.ts";
 import { oneFile } from "../core/limit.ts";
 import { call } from "./call.ts";
 import { DIR, REPO } from "./config.ts";
+import { args } from "./input.ts";
 import { readList, readingText } from "./reading.ts";
 import { run } from "./run.ts";
 import { GIT_SCHEMA } from "./schemas.ts";
@@ -14,8 +15,15 @@ import { report } from "./state.ts";
  * The adviser's calls have no limit. Every call is recorded for the end report and appended to
  * ADVICE.md of the version directory by a runner, one at a time.
  */
-export const adviceSeq = {};
-export const advise = (who, wt, kind, question, context, fb) =>
+export const adviceSeq: Record<string, number> = {};
+export const advise = (
+  who: string,
+  wt: string | null | undefined,
+  kind: string,
+  question: string,
+  context: string,
+  fb: string,
+) =>
   askAdviser({
     asker: who,
     question,

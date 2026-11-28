@@ -3,6 +3,8 @@
 
 import { oneFile } from "../core/limit.ts";
 import { DIR, REPO, TOOLS } from "./config.ts";
+import type { Pr, Unit } from "./input.ts";
+import { args } from "./input.ts";
 import { appendLedger } from "./ledger.ts";
 import {
   clone,
@@ -31,8 +33,75 @@ import {
   slug,
   unitsOf,
 } from "./state.ts";
-export let knownWarnings = new Set();
-export const planFile = (p) => ({
+/** A plan as units.json holds it. */
+export interface Candidate {
+  /** The units in order. */
+  units: Unit[];
+  /** The PRs in order. */
+  prs: Pr[];
+}
+/** The range of a lane that a rewind does again. */
+export interface Rewind {
+  /** The unit to go back to. */
+  target: string;
+  /** The units of the range. */
+  range: string[];
+  /** The lane of the range. */
+  lane: string;
+}
+/** A plan change the checks refused. */
+type Refused = { problem: string; rewind?: undefined; cand?: undefined; placed?: string[] };
+/** A rewind whose range holds. */
+type RewindPlan = { rewind: Rewind; problem?: string; cand?: undefined; placed?: string[] };
+/** A plan change the live-plan check passed. */
+export type Checked = {
+  /** The new plan. */
+  cand: Candidate;
+  /** What changes, one line each. */
+  notes: string[];
+  /** The warnings of the check that are new. */
+  warnings: string[];
+  /** Every warning of the check. */
+  allWarnings: string[];
+  /** The dependents of a skip that were deferred behind a unit. */
+  placed?: string[];
+  problem?: string;
+  rewind?: undefined;
+};
+/** The outcome of a plan change. */
+export type PlanResult = Refused | RewindPlan | Checked;
+/** An answer that asks for a plan change. */
+export interface PlanAnswer {
+  /** The change. */
+  choice: string;
+  /** The unit that changes. */
+  target?: string;
+  /** For defer, the unit it goes behind. */
+  after?: string;
+  /** For move, the lane it moves to. */
+  lane?: string;
+  /** For move, the PR it moves to. */
+  pr?: string;
+  /** For split, the parts in order. */
+  parts?: { title: string; files: string[]; needs?: string[] }[];
+  /** Why. */
+  reason?: string;
+  /** What the change rests on. */
+  basis?: string;
+  /** The quoted passages of the basis. */
+  citations?: { file: string; line?: number; quote: string }[];
+}
+/** Where a plan change is asked: the unit of the ticket, the unit it runs, and its lane. */
+export interface Ticket {
+  /** The unit of the ticket. */
+  unit: string;
+  /** The unit whose edits are saved first, when it runs. */
+  own?: string | null;
+  /** The lane of the ticket. */
+  lane?: string;
+}
+export let knownWarnings = new Set<string>();
+export const planFile = (p: Candidate) => ({
   ...Object.fromEntries(
     Object.entries(args).filter(([k]) => !["rules", "units", "prs", "done"].includes(k)),
   ),
@@ -45,7 +114,7 @@ export const planFile = (p) => ({
  * back.
  */
 export let planSeq = 0;
-export const checkPlan = async (cand, why) => {
+export const checkPlan = async (cand: Candidate, why: string) => {
   const next = `${DIR}/units.run.next.json`;
   const r = await oneFile(() =>
     run(
@@ -59,7 +128,10 @@ node ${TOOLS}/check-units.mjs ${next} ${REPO}; rc=$?; if [ $rc = 0 ]; then mv ${
     ),
   );
   try {
-    const v = JSON.parse(String(r.note).trim().split("\n").pop());
+    if (!r) throw new Error("no answer");
+    const v: { ok?: boolean; errors?: string[]; warnings?: string[] } = JSON.parse(
+      String(r.note).trim().split("\n").pop() ?? "",
+    );
     return { ok: v.ok === true, errors: v.errors || [], warnings: v.warnings || [] };
   } catch {
     return {
@@ -70,7 +142,7 @@ node ${TOOLS}/check-units.mjs ${next} ${REPO}; rc=$?; if [ $rc = 0 ]; then mv ${
   }
 };
 /** D: the answer, t: the ticket ({unit, own, lane}). Returns {problem} or the checked change. */
-export const planCandidate = async (d, t): Promise<any> => {
+export const planCandidate = async (d: PlanAnswer, t: Ticket): Promise<PlanResult> => {
   const target = String(d.target || "").trim() || t.unit;
   const x = unitById[target];
   if (!x) return { problem: `${target} is not a unit of the plan` };
@@ -81,7 +153,7 @@ export const planCandidate = async (d, t): Promise<any> => {
       return { problem: `${target} comes after ${t.own} in its lane` };
     // the fork branches of the lane go with the range: a branch with a unit in it, or whose join is in it, is done again
     const cut = ids.slice(ids.indexOf(target));
-    const joins = (j, v) =>
+    const joins = (j: string, v: Unit) =>
       unitById[j].branch === undefined &&
       unitById[j].needs.some((n) => unitById[n] && lineOf(unitById[n]) === lineOf(v));
     const keys = new Set(
@@ -115,7 +187,7 @@ export const planCandidate = async (d, t): Promise<any> => {
   if (target !== t.own && running.has(target)) return { problem: `${target} is running` };
   const units = clone(plan.units);
   const prs = clone(plan.prs);
-  const notes = [];
+  const notes: string[] = [];
   if (d.choice === "defer") {
     const behind = String(d.after || "").trim();
     if (!unitById[behind] || behind === target)
@@ -144,7 +216,7 @@ export const planCandidate = async (d, t): Promise<any> => {
     if (pr && (prOf(prs, target) || {}).id !== pr) {
       const own = prOf(prs, target);
       if (own) own.units = own.units.filter((v) => v !== target);
-      prs.find((p) => p.id === pr).units.push(target);
+      prs.find((p) => p.id === pr)?.units.push(target);
       notes.push(`${target} moves to ${pr}`);
     }
   }
@@ -179,7 +251,11 @@ export const planCandidate = async (d, t): Promise<any> => {
 /**
  * The PRs whose units change must not have started their stage; then the live-plan check decides
  */
-export const checkCandidate = async (cand, notes, why) => {
+export const checkCandidate = async (
+  cand: Candidate,
+  notes: string[],
+  why: string,
+): Promise<PlanResult> => {
   sortPrs(cand.units, cand.prs);
   const was = Object.fromEntries(plan.prs.map((p) => [p.id, p.units.join()]));
   const touched = cand.prs
@@ -202,7 +278,7 @@ export const checkCandidate = async (cand, notes, why) => {
  * A checked change becomes the plan: the derived values are computed again, and the change goes to
  * the decision record (the caller holds oneDecision) and to the end report
  */
-export const applyPlan = async (p, t, d) => {
+export const applyPlan = async (p: Checked, t: Ticket, d: PlanAnswer) => {
   plan.units = p.cand.units;
   plan.prs = p.cand.prs;
   derive();

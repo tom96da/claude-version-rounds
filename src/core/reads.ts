@@ -3,6 +3,7 @@
 
 import type { RunOptions } from "./run.ts";
 import { once } from "./run.ts";
+import { field } from "./schema.ts";
 
 /** A file of a reading list, with the line range to read when only a part is named. */
 export interface ReadEntry {
@@ -19,7 +20,7 @@ export interface ObjectSchema {
   /** The schema of each field. */
   properties: Record<string, unknown>;
   /** The fields the reply must hold. */
-  required: string[];
+  required: readonly string[];
 }
 
 /**
@@ -45,7 +46,7 @@ export function readsSchema(partDescription: string) {
       },
       required: ["file", "linesRead", "totalLines", "quote"],
     },
-  };
+  } as const;
 }
 
 /**
@@ -55,13 +56,21 @@ export function readsSchema(partDescription: string) {
  * @param reads - the schema of the `reads` field
  * @returns the schema with the field
  */
-export function withReads(schema: ObjectSchema, reads: object): ObjectSchema {
-  return {
-    ...schema,
-    properties: { ...schema.properties, reads },
-    required: [...schema.required, "reads"],
-  };
+export function withReads<S extends ObjectSchema, R>(schema: S, reads: R): WithReads<S, R> {
+  const { properties: _p, required: _r, ...rest } = schema;
+  const properties: S["properties"] = schema.properties;
+  const required: S["required"] = schema.required;
+  return { ...rest, properties: { ...properties, reads }, required: append(required, "reads") };
 }
+
+/** A tuple with one more item at its end. */
+const append = <T extends readonly unknown[], X>(t: T, x: X): [...T, X] => [...t, x];
+
+/** A reply schema with a required `reads` field. */
+export type WithReads<S extends ObjectSchema, R> = Omit<S, "properties" | "required"> & {
+  properties: S["properties"] & { reads: R };
+  required: readonly [...S["required"], "reads"];
+};
 
 /**
  * The prompt text that asks for the `reads` field.
@@ -137,7 +146,7 @@ READS_JSON${form.closing}`,
     opts,
   );
   if (!r) return { ok: true, reasons: [] };
-  const output = String(r[form.field]);
+  const output = String(field(r, form.field));
   let v: { ok?: boolean; items?: CheckItem[] } | null = null;
   try {
     v = JSON.parse(output.trim().split("\n").pop() ?? "");

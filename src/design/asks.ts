@@ -1,7 +1,13 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import type { Model } from "../core/limit.ts";
+import type { WithSchema } from "../core/run.ts";
+import { count, list } from "../core/schema.ts";
+import type { FromSchema } from "../core/schema.ts";
+import type { ASKS } from "./advice.ts";
 import { ASK_TEXT, advise } from "./advice.ts";
+import type { DesignCallOptions } from "./call.ts";
 import { checkedCall } from "./call.ts";
 
 /**
@@ -9,12 +15,17 @@ import { checkedCall } from "./call.ts";
  * adviser and the designer continues with the advice ("write X asked" / "fix X rN asked"), one at a
  * time, with no limit.
  */
-export const call = async (model, prompt, opts) => {
-  let out = await checkedCall(model, prompt, opts, opts.asks ? ASK_TEXT : "");
+export const call = async <const S extends object>(
+  model: Model,
+  prompt: string,
+  opts: WithSchema<DesignCallOptions, S>,
+): Promise<FromSchema<S> | null> => {
+  let out: FromSchema<S> | null = await checkedCall(model, prompt, opts, opts.asks ? ASK_TEXT : "");
   if (!out) return null;
-  while (opts.asks && opts.serve !== false && (out.asks || []).length) {
+  while (opts.asks && opts.serve !== false && count(out, "asks")) {
     const answers = [];
-    for (const a of out.asks) {
+    // the schema of the reply holds ASKS wherever opts.asks is set
+    for (const a of list(out, "asks") as FromSchema<typeof ASKS>) {
       const ad = await advise(
         opts.letter,
         `designer ${opts.letter}`,
@@ -29,18 +40,17 @@ export const call = async (model, prompt, opts) => {
       });
     }
     const m = /^(write \S+|fix \S+ r\d+)/.exec(opts.label);
-    const next = await call(
+    const next: FromSchema<S> | null = await call(
       model,
       `${prompt}\nThe adviser answered your asks (it decides nothing; you decide what the design says): ${JSON.stringify(answers)}\nContinue your task with this advice and reply with the full schema.`,
       { ...opts, label: `${m ? m[1] : opts.label} asked`, serve: false },
     );
     if (!next) break;
-    out = {
-      ...next,
-      resolutions: [...(out.resolutions || []), ...(next.resolutions || [])],
-      openQuestions: [...(out.openQuestions || []), ...(next.openQuestions || [])],
-      rejected: [...(out.rejected || []), ...(next.rejected || [])],
-    };
+    out = Object.assign({}, next, {
+      resolutions: [...list(out, "resolutions"), ...list(next, "resolutions")],
+      openQuestions: [...list(out, "openQuestions"), ...list(next, "openQuestions")],
+      rejected: [...list(out, "rejected"), ...list(next, "rejected")],
+    });
   }
   return out;
 };

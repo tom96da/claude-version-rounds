@@ -5,6 +5,7 @@ import { once } from "../core/run.ts";
 import { call } from "./asks.ts";
 import { DIR, GOAL, REPO, U, chapterText } from "./config.ts";
 import { unrouted } from "./fix.ts";
+import { args } from "./input.ts";
 import {
   UNITS_HEAD,
   UNITS_JSON,
@@ -22,7 +23,7 @@ export let unitsTried = false;
  * U is written once every other design has had its Fable round and its fixes; U's round 1 is the
  * next tick.
  */
-export async function writeUnits(tick) {
+export async function writeUnits(tick: number) {
   phase("Units");
   const unitsState = newState(args.units);
   const forU = unrouted.filter((f) => f.design === U);

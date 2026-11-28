@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { oneDecision } from "../core/limit.ts";
+import type { FromSchema } from "../core/schema.ts";
 import { call } from "./call.ts";
 import { DIR, REPO } from "./config.ts";
+import { args } from "./input.ts";
 import { appendLedger } from "./ledger.ts";
 import { PLAN_RUN, clone, deferIn, plan, planWarnings, unitById } from "./plan.ts";
 import { readList, readingText } from "./reading.ts";
+import type { PlanResult, Rewind, Ticket } from "./replan.ts";
 import { applyPlan, checkCandidate, planCandidate } from "./replan.ts";
 import { PLAN_CHOICES, WAYS, consultSchema } from "./schemas.ts";
 import { records, report, running, judged } from "./state.ts";
@@ -16,8 +19,73 @@ import { records, report, running, judged } from "./state.ts";
  * agent as a ticket: what happened, what was tried, the evidence, the diff and the design. It
  * always chooses (roles/decider.md); the script applies the choice.
  */
+/** A unit that depends on the unit of a ticket through needs. */
+export interface Dependent {
+  /** The unit. */
+  unit: string;
+  /** Its needs name the unit of the ticket. */
+  direct: boolean;
+}
+
+/** A failure that goes to the decision agent. */
+export interface ConsultTicket extends Ticket {
+  /** The key of the feedback copy the decision agent reads. */
+  fb: string;
+  /** The worktree of the failure. */
+  wt: string;
+  /** What happened. */
+  what: string;
+  /** What was tried. */
+  tried?: string;
+  /** The evidence. */
+  evidence?: string;
+  /** The commit the diff starts from. */
+  base?: string;
+  /** The design of the unit. */
+  design?: string;
+  /** The section of the design. */
+  section?: string;
+  /** The choices the place can apply. */
+  choices: string[];
+  /** What skip means at this place. */
+  skipMeans?: string;
+  /** The dependents of the unit, for a skip. */
+  dependents?: Dependent[];
+}
+
+/** The way a dependent of a skipped unit goes on, as the script carries it out. */
+export interface DependentWay extends Dependent {
+  /** Continue, defer or skip. */
+  way: string;
+  /** What it misses. */
+  missing: string;
+  /** What it uses instead. */
+  instead: string;
+  /** The unit it goes behind. */
+  after: string;
+  /** It was deferred behind that unit. */
+  placed?: boolean;
+  /** The script set the way. */
+  by?: string;
+}
+
+/** The reply of the decision agent to a ticket. */
+type ConsultReply = FromSchema<ReturnType<typeof consultSchema>>;
+
+/** The answer to a ticket as the place applies it. */
+export type Consulted = Omit<ConsultReply, "dependents" | "citations"> & {
+  /** The quoted passages of the basis. */
+  citations: { file: string; line?: number; quote: string }[];
+  /** The way of each dependent, for a skip. */
+  dependents: DependentWay[];
+  /** The plan choice that was refused twice. */
+  refused?: string;
+  /** The range a rewind does again. */
+  rewind?: Rewind;
+};
+
 export const consultPrompt = (
-  t,
+  t: ConsultTicket,
 ) => `Work in ${REPO}. You are the decision agent of the implementation round of ${args.version}. A consultation.
 ${readingText(readList("decider", t.fb), t.fb)}
 Where: ${t.unit} (worktree ${t.wt}). What happened: ${t.what}
@@ -31,16 +99,16 @@ Final reply: the schema.`;
  * A skip names a way for every dependent, and "continue" is refused for a dependent whose needs
  * name the skipped unit or a dependent that is skipped in the same answer
  */
-export const refusedContinue = (deps, ways) =>
+export const refusedContinue = (deps: Dependent[], ways: Map<string, string>) =>
   deps.filter(
     (x) =>
       ways.get(x.unit) === "continue" &&
       (x.direct || unitById[x.unit].needs.some((n) => ways.get(n) === "skip")),
   );
-export const cascadeProblem = (d, deps) => {
+export const cascadeProblem = (d: ConsultReply | null, deps: Dependent[]) => {
   if (!d || d.choice !== "skip" || !deps.length) return "";
-  const ways = new Map<string, any>((d.dependents || []).map((x) => [x.unit, x.way]));
-  const missing = deps.filter((x) => !WAYS.includes(ways.get(x.unit))).map((x) => x.unit);
+  const ways = new Map<string, string>((d.dependents || []).map((x) => [x.unit, x.way]));
+  const missing = deps.filter((x) => !WAYS.includes(String(ways.get(x.unit)))).map((x) => x.unit);
   const direct = refusedContinue(deps, ways).map((x) => x.unit);
   return [
     missing.length ? `no way is given for ${missing.join(", ")}` : "",
@@ -55,7 +123,11 @@ export const cascadeProblem = (d, deps) => {
  * A skip that defers dependents behind named units, and a plan choice, are checked on the live plan
  * before they hold
  */
-export const reviewAnswer = async (d, t, deps): Promise<any> => {
+export const reviewAnswer = async (
+  d: ConsultReply | null,
+  t: ConsultTicket,
+  deps: Dependent[],
+): Promise<PlanResult> => {
   const cascade = cascadeProblem(d, deps);
   if (!d) return { problem: "" };
   if (PLAN_CHOICES.includes(d.choice)) {
@@ -89,7 +161,7 @@ export const reviewAnswer = async (d, t, deps): Promise<any> => {
   const p = await checkCandidate(cand, notes, `${t.unit} dependents`);
   return { ...p, problem: p.problem || "", placed: p.problem ? [] : placed.map((x) => x.unit) };
 };
-export const consult = (t) =>
+export const consult = (t: ConsultTicket) =>
   oneDecision(async () => {
     const deps = t.dependents || [];
     const opts = {
@@ -113,7 +185,7 @@ export const consult = (t) =>
     }
     // a dead agent is no decision: skip saves the edits, so nothing is lost
     const fallback = t.choices.includes("skip") ? "skip" : t.choices[0];
-    const c = {
+    const draft: Omit<Consulted, "dependents"> & { dependents?: unknown } = {
       ...(d || {
         choice: fallback,
         reason: "the decision agent gave no answer",
@@ -129,22 +201,22 @@ export const consult = (t) =>
         after: `consult ${t.unit}`,
         warning: `the ${d.choice} of the decision agent was refused twice, so ${fallback} holds: ${rv.problem}`,
       });
-      Object.assign(c, {
+      Object.assign(draft, {
         choice: fallback,
         refused: d.choice,
         reason: `${d.reason} (the ${d.choice} was refused: ${rv.problem})`,
       });
     }
     // a dependent without a way, or with a refused continue, is deferred, as all of them are when no answer came
-    const ways = new Map<string, any>(((d && d.dependents) || []).map((x) => [x.unit, x]));
+    const ways = new Map(((d && d.dependents) || []).map((x) => [x.unit, x]));
     const wayOf = new Map([...ways].map(([k, x]) => [k, x.way]));
     const refused = new Set(refusedContinue(deps, wayOf).map((x) => x.unit));
-    const placed = new Set(c.choice === "skip" && !rv.problem ? rv.placed || [] : []);
-    c.dependents =
-      c.choice === "skip"
+    const placed = new Set(draft.choice === "skip" && !rv.problem ? rv.placed || [] : []);
+    const dependents: DependentWay[] =
+      draft.choice === "skip"
         ? deps.map((dep) => {
             const x = ways.get(dep.unit);
-            return x && WAYS.includes(x.way) && !refused.has(dep.unit)
+            return x && WAYS.includes(String(x.way)) && !refused.has(dep.unit)
               ? {
                   ...x,
                   direct: dep.direct,
@@ -162,6 +234,7 @@ export const consult = (t) =>
                 };
           })
         : [];
+    const c: Consulted = Object.assign(draft, { dependents });
     const ways2 = c.dependents.map(
       (x) =>
         `${x.unit}: ${x.way}${x.way === "continue" ? ` (missing: ${x.missing}; instead: ${x.instead})` : ""}${x.placed ? ` behind ${x.after}` : ""}${x.by ? " (set by the script)" : ""}`,

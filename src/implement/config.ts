@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { args } from "./input.ts";
 if (!args || !args.version || !Array.isArray(args.prs) || !Array.isArray(args.units)) {
   throw new Error(
     "args needs {version, prs, units, rules} (sharedFiles and ledger are optional): the skill impl-round passes the output of merge-args.mjs --impl on units.json",
@@ -9,12 +10,12 @@ if (!args || !args.version || !Array.isArray(args.prs) || !Array.isArray(args.un
 // Where things are comes from the input, as in the design round: root (the project, absolute), outDir (the artifacts of the
 // version), flowDir (this workflow), toolsDir (the tools both rounds share) and goal (the goal file of the version), each
 // relative to root or absolute.
-for (const k of ["root", "outDir", "flowDir", "toolsDir", "goal"])
+for (const k of ["root", "outDir", "flowDir", "toolsDir", "goal"] as const)
   if (typeof args[k] !== "string" || !args[k])
     throw new Error(`args.${k} is required (the input of the run carries it)`);
 export const REPO = args.root;
 /** The agents work in worktrees outside the project, so every path they get is absolute */
-export const abs = (p) => (p.startsWith("/") ? p : `${REPO}/${p}`);
+export const abs = (p: string) => (p.startsWith("/") ? p : `${REPO}/${p}`);
 /**
  * The values and the tools of the project come from its project file (projectFile of the input,
  * merged into args.project by merge-args.mjs --impl): the workflow says what runs, when and why,
@@ -36,10 +37,10 @@ for (const k of [
   "benchOutputs",
   "tools",
   "checkSteps",
-])
+] as const)
   if (P[k] === undefined || P[k] === "")
     throw new Error(`args.project.${k} is required (the project file carries it)`);
-export const TOOL: Record<string, any> = {};
+export const TOOL: Record<string, string> = {};
 for (const k of ["checks", "worktreeSetup", "benchBuild", "benchRun", "regenerable"]) {
   if (typeof P.tools[k] !== "string" || !P.tools[k])
     throw new Error(`args.project.tools.${k} is required (the project file carries it)`);
@@ -111,7 +112,7 @@ export const MAX_RESTARTS = 4;
  * The three limits of the run, each set by the input: lanes in progress, units running across all
  * lanes, heavy jobs at once.
  */
-export const limitArg = (k) => {
+export const limitArg = (k: "maxLanes" | "maxUnits" | "maxHeavy") => {
   const v = args[k] === undefined ? 4 : args[k];
   if (!Number.isInteger(v) || v < 1)
     throw new Error(`args.${k} is a whole number of at least 1 (default 4)`);
@@ -135,7 +136,7 @@ export const PINNED = !args.benchAlone;
 export const UNIT_CHECK_ROUNDS = 2;
 export const sharedFiles = args.sharedFiles || [];
 /** The model that wrote a commit is named in its trailer. */
-export const TRAILER = {
+export const TRAILER: Record<string, string> = {
   sonnet: "Claude Sonnet 5.5",
   haiku: "Claude Haiku 5.5",
   opus: "Claude Opus 5.5",
@@ -143,5 +144,5 @@ export const TRAILER = {
 };
 /** The steps of the project's checks. A step that the summary lacks counts as failed. */
 export const EXPECTED_STEPS = P.checkSteps;
-export const ENV = (target) =>
+export const ENV = (target: string) =>
   `${P.buildEnv.replaceAll("<target>", target)}${PINNED ? `. Run every build, test and check under taskset -c ${REST_CPUS}: the cores ${BENCH_CPUS} are kept for the bench` : ""}`;

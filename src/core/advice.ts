@@ -14,7 +14,7 @@ export const ADVICE_SCHEMA = {
   type: "object",
   properties: { advice: { type: "string" }, basis: { type: "string" } },
   required: ["advice", "basis"],
-};
+} as const;
 
 /** One question to the adviser, with how the round asks it and records it. */
 export interface AdviceRequest {

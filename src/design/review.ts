@@ -2,21 +2,37 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { isHeavy, SECOND_OPUS_AT } from "../core/findings.ts";
+import type { Model } from "../core/limit.ts";
 import { call } from "./asks.ts";
 import { DIR, FLOW, GOAL, OPUS_ROUND, REVIEWER_RULES, WHOLE_ROUND, WHOLE_RULES } from "./config.ts";
+import type { ReviewResult } from "./fix.ts";
 import { wholeUnmeasured } from "./measure.ts";
 import { reviewPrompt, wholePrompt } from "./prompts.ts";
 import { REVIEW_SCHEMA, WHOLE_SCHEMA } from "./schemas.ts";
+import type { DesignState, Finding } from "./state.ts";
 import { fail, live, roundOf } from "./state.ts";
+
+/** A finding as a reviewer gives it, before the script gives it an id. */
+type ReviewItem = {
+  content: string;
+  evidence: string;
+  design?: string;
+  kind?: string;
+  score?: number;
+};
 
 /**
  * Ids are given by the script: <reviewed letter or "whole">r<round>-<n>, production first, then
  * other.
  */
-export const idsOf = (rev, prefix, letter) =>
+export const idsOf = (
+  rev: { production: ReviewItem[]; other: ReviewItem[] },
+  prefix: string,
+  letter: string,
+): Finding[] =>
   [
-    ...rev.production.map((f) => ({ ...f, list: "production" })),
-    ...rev.other.map((f) => ({ ...f, list: "other" })),
+    ...rev.production.map((f) => ({ ...f, list: "production" as const })),
+    ...rev.other.map((f) => ({ ...f, list: "other" as const })),
   ].map((f, i) => ({
     ...f,
     id: `${prefix}-${i + 1}`,
@@ -27,7 +43,11 @@ export const idsOf = (rev, prefix, letter) =>
  * The reviewer's state of each previous finding; a disputed rejection is also listed again as a new
  * finding by the reviewer.
  */
-export const takePrevious = (st, rev, r) => {
+export const takePrevious = (
+  st: DesignState,
+  rev: { previous?: { id: string; state: string }[] },
+  r: number,
+) => {
   for (const p of rev.previous || []) {
     const f = st.previous.find((x) => x.id === p.id);
     if (f && p.state === "rejection-disputed")
@@ -35,7 +55,7 @@ export const takePrevious = (st, rev, r) => {
   }
   st.previous = [];
 };
-export const record = (st, r, model, findings) => {
+export const record = (st: DesignState, r: number, model: string, findings: Finding[]) => {
   const own = findings.filter((f) => f.design === st.letter);
   st.reviews++;
   st.lastReviewed = r;
@@ -50,7 +70,11 @@ export const record = (st, r, model, findings) => {
 };
 
 /** One review of one design at its own round r. */
-export async function reviewOne(st, r, model) {
+export async function reviewOne(
+  st: DesignState,
+  r: number,
+  model: Model,
+): Promise<ReviewResult | null> {
   const rev = await call(model, reviewPrompt(st.d, r, model, st.previous), {
     label: `review ${st.letter} r${r} ${model}`,
     phase: "Review",
@@ -85,8 +109,17 @@ export async function reviewOne(st, r, model) {
  * One Fable run covers every design at its round 5 in the same tick and reads the whole set. U's
  * own round 5 is a whole review again; its label keeps U's own round.
  */
-export const wholeRuns = [];
-export async function reviewWhole(group, tick) {
+export const wholeRuns: {
+  designs: string[];
+  report: string;
+  production: number;
+  other: number;
+  round: number;
+}[] = [];
+export async function reviewWhole(
+  group: DesignState[],
+  tick: number,
+): Promise<ReviewResult | null> {
   phase("Whole review");
   const letters = group.map((s) => s.letter);
   const report = `${DIR}/reviews/whole-fable${wholeRuns.length ? "-" + letters.join("") : ""}.md`;

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import type { FromSchema } from "../core/schema.ts";
 import { advise } from "./advice.ts";
 import { call } from "./call.ts";
 import { ENV, MAX_RESTARTS, P } from "./config.ts";
@@ -12,12 +13,78 @@ import { leaveOutPart, rescue, twoFailures } from "./recovery.ts";
 import { CHOICES, FIX_SCHEMA, GIT_SCHEMA } from "./schemas.ts";
 import { report } from "./state.ts";
 
+/** A finding of a review or a check, as the fixer gets it. */
+export interface ReviewFinding {
+  /** The id of the finding. */
+  id: string;
+  /** What is wrong. */
+  content: string;
+  /** Why it is wrong. */
+  evidence: string;
+  /** The commit it names. */
+  commit: string;
+  /** A finding or a suggestion. */
+  kind?: string;
+  /** The expected effect of a suggestion. */
+  effect?: string;
+  /** Frequency times severity. */
+  score?: number;
+  /** Why it got its score. */
+  scoreReason?: string;
+}
+
+/** The reply of a fixer. */
+export type FixReply = FromSchema<typeof FIX_SCHEMA>;
+/** The fixer's answer to one finding. */
+export type Resolution = FixReply["resolutions"][number];
+
+/** A worktree whose uncommitted changes a committer settles. */
+export interface SettleSite {
+  /** The worktree. */
+  wt: string;
+  /** The commit the range starts from. */
+  base: string;
+  /** The label of the place. */
+  label: string;
+  /** The phase of the call. */
+  phase?: string;
+  /** A tag that tells two settles of one place apart. */
+  tag?: string;
+  /** The key of the feedback copy. */
+  fb: string;
+  /** The lane, none for the whole version. */
+  lane?: string;
+  /** What the fold also has to keep. */
+  foldNote?: string;
+}
+
+/** A place where findings are fixed. */
+export interface FixSite extends SettleSite {
+  /** A commit, a PR or the whole version. */
+  kind?: string;
+  /** The design of the place. */
+  design?: string;
+  /** Where the fixer works, in a sentence. */
+  where: string;
+  /** The build directory of the fixer. */
+  target: string;
+  /** The backup branch of the fold. */
+  backupTag?: string;
+  /** Runs after a fold that held. */
+  afterFold?: ((resolutions: Resolution[], ctx: FixSite) => Promise<unknown>) | null;
+}
+
+/** The outcome of a fixer run: its reply, or a skip that saved its edits. */
+type FixerOutcome =
+  | (FixReply & { skipped?: undefined; note?: string })
+  | { skipped: true; note: string };
+
 // ---------- the fix pass, fixups and the fold ----------
 export const fixPrompt = (
-  ctx,
-  findings,
-  decisions,
-  answers,
+  ctx: FixSite,
+  findings: ReviewFinding[],
+  decisions: unknown[] | null,
+  answers: unknown[],
 ) => `Work in the worktree ${ctx.wt}. ${ctx.where}
 ${readingText(readList("fixer", ctx.fb), ctx.fb)}
 You fix the findings of a review. ${ENV(ctx.target)}.
@@ -26,25 +93,25 @@ ${answers && answers.length ? "Decisions and advice already given for your quest
 Findings: ${JSON.stringify(findings)}
 Final reply: the schema.`;
 
-export const foldText = (ctx) =>
+export const foldText = (ctx: Pick<FixSite, "backupTag" | "base" | "foldNote">) =>
   `The fold: the backup branch backup-${ctx.backupTag}, the base ${ctx.base}. ${ctx.foldNote || ""}`;
 
 export const fixupPrompt = (
-  ctx,
-  changes,
+  ctx: FixSite,
+  changes: FixReply["changesByCommit"],
 ) => `Work in the worktree ${ctx.wt}. You are the committer. ${readingText(readList("committer", ctx.fb), ctx.fb)}
 The job: the fixups of a fix pass in the range ${ctx.base}..HEAD, then the fold. The changes of the fixer, by the commit they belong to: ${JSON.stringify(changes)}.
 ${foldText(ctx)}
 Final reply: ok, a note, and in detail the new sha of every commit that was changed.`;
 
 export const settlePrompt = (
-  site,
-  runFormat,
+  site: SettleSite,
+  runFormat: boolean,
 ) => `Work in the worktree ${site.wt}. You are the committer. ${readingText(readList("committer", site.fb), site.fb)}
 The job: settling the uncommitted changes in the range ${site.base}..HEAD${runFormat ? `, after the formatters ${P.formatCommands.join(" and ")}` : ""}.
 ${foldText({ ...site, backupTag: `${(site.wt || "").split("/").pop()}-${site.label}-settle-${site.tag || "x"}`.replace(/[^A-Za-z0-9-]+/g, "-") })}
 Final reply: ok, and the remaining paths in "detail".`;
-export const settle = async (site, runFormat) => {
+export const settle = async (site: SettleSite, runFormat: boolean) => {
   const r = await call("sonnet", settlePrompt(site, runFormat), {
     label: `settle ${site.label}`,
     phase: site.phase || "Implement",
@@ -67,9 +134,13 @@ export const settle = async (site, runFormat) => {
  * (MAX_RESTARTS). A fixer that reaches the limit, or dies, keeps its edits: the decision agent
  * chooses what happens to them.
  */
-export async function runFixer(ctx, findings, decisions) {
-  const answers = [];
-  let last = null;
+export async function runFixer(
+  ctx: FixSite,
+  findings: ReviewFinding[],
+  decisions: unknown[] | null,
+): Promise<FixerOutcome> {
+  const answers: unknown[] = [];
+  let last: FixReply | null = null;
   for (let attempt = 0; attempt <= MAX_RESTARTS; attempt++) {
     const fx = await heavy(() =>
       call("sonnet", fixPrompt(ctx, findings, decisions, answers), {
@@ -171,15 +242,15 @@ export async function runFixer(ctx, findings, decisions) {
   };
 }
 
-export async function fixPass(ctx, findings) {
-  const content = (id) => {
+export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
+  const content = (id: string) => {
     const f = findings.find((x) => x.id === id);
     return f ? f.content : "";
   };
-  const isSuggestion = (id) => (findings.find((x) => x.id === id) || {}).kind === "suggestion";
+  const isSuggestion = (id: string) => findings.find((x) => x.id === id)?.kind === "suggestion";
   // a suggestion that is declined or not answered is listed with the suggestions, never as unresolved
-  const open = (id, reason) => {
-    const f = findings.find((x) => x.id === id) || {};
+  const open = (id: string, reason: string) => {
+    const f: Partial<ReviewFinding> = findings.find((x) => x.id === id) || {};
     if (isSuggestion(id))
       report.suggestions.push({
         stage: ctx.label,
@@ -192,7 +263,7 @@ export async function fixPass(ctx, findings) {
       });
     else report.unresolved.push({ stage: ctx.label, id, content: content(id), reason });
   };
-  let fx = await runFixer(ctx, findings, null);
+  const fx = await runFixer(ctx, findings, null);
   if (fx.skipped) {
     for (const f of findings) open(f.id, `the fixer stopped (${fx.note})`);
     return { resolutions: [], fx: null };
@@ -214,7 +285,7 @@ export async function fixPass(ctx, findings) {
   }
   const escalated = all.filter((r) => r.resolution === "escalated");
   if (escalated.length) {
-    const decisions = [];
+    const decisions: unknown[] = [];
     for (const e of escalated) {
       const f = findings.find((x) => x.id === e.id);
       const d = await decide({
@@ -242,7 +313,7 @@ export async function fixPass(ctx, findings) {
     }
     const f2 = await runFixer(
       ctx,
-      escalated.map((e) => findings.find((x) => x.id === e.id)).filter(Boolean),
+      escalated.map((e) => findings.find((x) => x.id === e.id)).filter((f) => f !== undefined),
       decisions,
     );
     if (!f2.skipped) {
@@ -262,7 +333,7 @@ export async function fixPass(ctx, findings) {
     )
       open(f.id, fx.note || "no resolution returned");
   for (const r of resolutions) {
-    const f = findings.find((x) => x.id === r.id) || {};
+    const f: Partial<ReviewFinding> = findings.find((x) => x.id === r.id) || {};
     if (isSuggestion(r.id))
       report.suggestions.push({
         stage: ctx.label,

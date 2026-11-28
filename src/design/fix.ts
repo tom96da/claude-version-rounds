@@ -5,14 +5,24 @@ import { call } from "./asks.ts";
 import { DIR, FIXER_RULES, FLOW, GOAL } from "./config.ts";
 import { classifyPrompt, fixPrompt } from "./prompts.ts";
 import { FIX_SCHEMA } from "./schemas.ts";
+import type { DesignReply, DesignState, Finding } from "./state.ts";
 import { absorb, fail, live, roundOf } from "./state.ts";
+
+/** The fixer's answer to one finding id. */
+type Resolution = NonNullable<DesignReply["resolutions"]>[number];
 
 /**
  * One fixer call whose reply must classify every id. resolutions come from `resolutions` alone; ids
  * the reply leaves out go back to the same fixer once ("<label> classify"), and one still missing
  * stays unclassified.
  */
-export async function fixCall(st, label, prompt, items, reports) {
+export async function fixCall(
+  st: DesignState,
+  label: string,
+  prompt: string,
+  items: { id: string }[],
+  reports: string[],
+) {
   const reads = [
     `${FLOW}/roles/common.md`,
     `${FLOW}/roles/fixer.md`,
@@ -25,8 +35,8 @@ export async function fixCall(st, label, prompt, items, reports) {
   const out = await call(st.model, prompt, { ...opts, label });
   if (!out) fail(st, label);
   absorb(st, out);
-  const resolved = new Map();
-  const take = (o) => {
+  const resolved = new Map<string, Resolution>();
+  const take = (o: DesignReply | null) => {
     for (const r of (o && o.resolutions) || [])
       if (
         (r.resolution === "fixed" || r.resolution === "rejected") &&
@@ -52,12 +62,25 @@ export async function fixCall(st, label, prompt, items, reports) {
  * A finding goes to the fixer of the design it names. All findings of a tick for one design go to
  * one fixer call, so two agents never edit one design at once.
  */
-export const unrouted = [];
-export async function fixAll(results, tick) {
-  const byLetter = new Map();
-  const entry = (st) => {
-    if (!byLetter.has(st.letter)) byLetter.set(st.letter, { st, reports: new Set(), findings: [] });
-    return byLetter.get(st.letter);
+export const unrouted: (Finding & { report: string })[] = [];
+/** The findings of one review run and the report they are in. */
+export interface ReviewResult {
+  /** The report file of the review. */
+  report: string;
+  /** The findings, with their ids. */
+  findings: Finding[];
+  /** The design whose own review left claims unmeasured. */
+  own: DesignState | null;
+}
+export async function fixAll(results: ReviewResult[], tick: number) {
+  const byLetter = new Map<
+    string,
+    { st: DesignState; reports: Set<string>; findings: Finding[] }
+  >();
+  const entry = (st: DesignState) => {
+    let e = byLetter.get(st.letter);
+    if (!e) byLetter.set(st.letter, (e = { st, reports: new Set(), findings: [] }));
+    return e;
   };
   for (const res of results) {
     for (const f of res.findings) {

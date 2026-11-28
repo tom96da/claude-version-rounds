@@ -2,24 +2,60 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { SCORE_MIN, SECOND_OPUS_AT, isHeavy } from "../core/findings.ts";
+import type { Model } from "../core/limit.ts";
 import { call } from "./call.ts";
 import { CONFIRM_ROUNDS, DIR, UNIT_ROUNDS } from "./config.ts";
 import { decide } from "./decide.ts";
 import { fixPass } from "./fix.ts";
+import type { FixSite, Resolution, ReviewFinding } from "./fix.ts";
 import { readList, readingText } from "./reading.ts";
 import { twoFailures } from "./recovery.ts";
 import { REVIEW_SCHEMA } from "./schemas.ts";
 import { byKeys, report } from "./state.ts";
 
-export const reviewRole = (ctx, model) =>
+/** A place whose changes are reviewed and fixed. */
+export interface StageContext extends FixSite {
+  /** A commit, a PR, the whole version, or the join or rebase after which it runs. */
+  kind: string;
+  /** What is reviewed, in words. */
+  diff: string;
+  /** The model of the first round. */
+  first: Model;
+  /** What is known and diagnosed already. */
+  known?: unknown;
+  /** The bench table measured before the review. */
+  benchState?: { file: string } | null;
+  /** The paths outside the unit's files that the implementer declared. */
+  declared?: unknown[];
+  /** Runs the checks after a fix pass and returns their findings. */
+  checkAfter?: () => Promise<ReviewFinding[]>;
+}
+
+/** The result of one review round. */
+interface RoundResult {
+  /** The round found nothing. */
+  empty: boolean;
+  /** A heavy finding changed production code, so another round follows. */
+  trigger: boolean;
+  /** The heavy findings. */
+  heavy: ReviewFinding[];
+  /** The count of findings. */
+  found: number;
+  /** The findings of the checks after the fix pass. */
+  extra?: ReviewFinding[];
+  /** The findings with the fixer's resolution, for the next round. */
+  previous?: (ReviewFinding & { resolution?: string; resolutionEvidence?: string })[];
+}
+
+export const reviewRole = (ctx: StageContext, model: Model) =>
   ctx.kind === "whole" && model === "fable" ? "wholeReviewer" : "reviewer";
 
 // ---------- the review stage ----------
 export const reviewPrompt = (
-  ctx,
-  round,
-  model,
-  previous,
+  ctx: StageContext,
+  round: number,
+  model: Model,
+  previous: RoundResult["previous"] | null,
 ) => `Work in the worktree ${ctx.wt}. You review ${ctx.diff}, round ${round}, as a ${model} reviewer. You are read-only. Run git diff and git log yourself.
 ${readingText(readList(reviewRole(ctx, model), ctx.fb), ctx.fb)}
 The design: ${ctx.design || DIR + "/00-PLAN.md"}. ${ctx.known ? "Known and already diagnosed (do not look for the cause again): " + JSON.stringify(ctx.known) : ""}
@@ -36,7 +72,7 @@ export const accDeviations = () =>
     .filter((d) => d.accepted)
     .map((d) => ({ unit: d.unit, what: d.what, section: d.section }))
     .sort(byKeys("unit", "what"));
-export const accepted = (res, id) =>
+export const accepted = (res: Resolution[], id: string) =>
   res.find((r) => r.id === id && r.resolution === "fixed" && r.productionChanged);
 
 /**
@@ -44,7 +80,11 @@ export const accepted = (res, id) =>
  * that no measurement answers goes to the decision agent. When the answer says that the code has to
  * change, the claim becomes a finding (score 6) for the fix pass of the same round.
  */
-export const askClaim = async (ctx, claim, id) => {
+export const askClaim = async (
+  ctx: Pick<FixSite, "label" | "design" | "fb">,
+  claim: string,
+  id: string,
+): Promise<ReviewFinding | null> => {
   const d = await decide({
     unit: ctx.label,
     design: ctx.design,
@@ -78,11 +118,16 @@ export const askClaim = async (ctx, claim, id) => {
  * code. A PR gets an Opus review (a second one at SECOND_OPUS_AT heavy findings), the whole version
  * a Fable review, then Sonnet confirms.
  */
-export async function reviewStage(ctx) {
+export async function reviewStage(ctx: StageContext) {
   let passes = 0;
-  const open = (f, reason) =>
+  const open = (f: ReviewFinding, reason: string) =>
     report.unresolved.push({ stage: ctx.label, id: f.id, content: f.content, reason });
-  const round = async (model, n, previous, extra = []) => {
+  const round = async (
+    model: Model,
+    n: number,
+    previous: RoundResult["previous"] | null,
+    extra: ReviewFinding[] = [],
+  ): Promise<RoundResult> => {
     const rev = await call(model, reviewPrompt(ctx, n, model, previous), {
       reads: readList(reviewRole(ctx, model), ctx.fb),
       label: `review ${ctx.label} ${model} ${n}`,
@@ -107,12 +152,12 @@ export async function reviewStage(ctx) {
       });
       return { empty: true, trigger: false, heavy: [], found: 0, extra };
     }
-    const claimFindings = [];
+    const claimFindings: ReviewFinding[] = [];
     for (const [i, claim] of rev.unmeasured.entries()) {
       const f = await askClaim(ctx, claim, `${ctx.label}/${model}${n}/claim${i + 1}`);
       if (f) claimFindings.push(f);
     }
-    const pre = (f) => ({ ...f, id: `${ctx.label}/${model}${n}/${f.id}` });
+    const pre = (f: ReviewFinding) => ({ ...f, id: `${ctx.label}/${model}${n}/${f.id}` });
     const production = [...rev.production.map(pre), ...claimFindings, ...extra];
     const findings = [...production, ...rev.other.map(pre)];
     const heavyF = production.filter(isHeavy);
@@ -128,22 +173,22 @@ export async function reviewStage(ctx) {
       heavy: heavyF,
       found: findings.length,
       previous: findings.map((f) => {
-        const r = resolutions.find((x) => x.id === f.id) || {};
+        const r: Partial<Resolution> = resolutions.find((x) => x.id === f.id) || {};
         return { ...f, resolution: r.resolution, resolutionEvidence: r.evidence };
       }),
     };
   };
-  let r;
+  let r: RoundResult | undefined;
   let heavyFirst = 0;
   if (ctx.first === "sonnet") {
-    let previous = null;
+    let previous: RoundResult["previous"] | null = null;
     for (let n = 1; n <= UNIT_ROUNDS; n++) {
       r = await round("sonnet", n, previous);
       if (n === 1) heavyFirst = r.heavy.length;
       if (!r.trigger) return { heavyFirst, passes };
       previous = r.previous;
     }
-    for (const f of r.heavy)
+    for (const f of r?.heavy ?? [])
       open(f, `after ${UNIT_ROUNDS} rounds the fixes of the last round were not reviewed`);
     return { heavyFirst, passes };
   }

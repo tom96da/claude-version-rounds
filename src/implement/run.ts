@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { Model } from "../core/limit.ts";
-import type { RunOptions } from "../core/run.ts";
+import type { RunOptions, WithSchema } from "../core/run.ts";
 import { run as runAgent } from "../core/run.ts";
 
 /**
  * The phase of a call is the phase of its role; a runner call keeps the phase of the place that
  * called it.
  */
-export const PHASE_OF = {
+export const PHASE_OF: Record<string, string> = {
   impl: "Implement",
   review: "Review",
   audit: "Review",
@@ -33,7 +33,7 @@ export const PHASE_OF = {
   leaveout: "Recover",
   worktree: "Setup",
 };
-export const phaseOf = (opts) =>
+export const phaseOf = (opts: RunOptions) =>
   opts.label === "commit list"
     ? opts.phase
     : PHASE_OF[String(opts.label).split(" ")[0]] || opts.phase;
@@ -45,5 +45,8 @@ export const phaseOf = (opts) =>
  * @param opts - the options of the call
  * @returns the reply of the agent, or null when neither call gave one
  */
-export const run = (model: Model, prompt: string, opts: RunOptions) =>
-  runAgent(model, prompt, opts, phaseOf);
+export const run = <const S extends object>(
+  model: Model,
+  prompt: string,
+  opts: WithSchema<RunOptions, S>,
+) => runAgent(model, prompt, opts, phaseOf);

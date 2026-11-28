@@ -1,13 +1,18 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import type { FromSchema } from "../core/schema.ts";
 import { call } from "./asks.ts";
 import { DIR, FLOW, GOAL, RECONCILER_MODEL, RECONCILER_RULES, REPO, U } from "./config.ts";
+import { args } from "./input.ts";
 import { RECONCILE_SCHEMA } from "./schemas.ts";
 import { live } from "./state.ts";
 
-export const sharedQ = [];
-export const reconcileReport = { ran: false, failed: false, items: [] };
+/** An item more than one design defines or needs. */
+export type SharedItem = FromSchema<typeof RECONCILE_SCHEMA>["items"][number];
+/** The shared items waiting for a decision. */
+export const sharedQ: SharedItem[] = [];
+export const reconcileReport = { ran: false, failed: false, items: [] as SharedItem[] };
 export const reconcile = async () => {
   const designs = live().filter((s) => s.letter !== U);
   if (designs.length < 2) return;

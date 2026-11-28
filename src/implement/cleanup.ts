@@ -3,21 +3,23 @@
 
 import { OUT, REPO, ROOT, P, TOOL } from "./config.ts";
 import { unitCommit } from "./core/runner.ts";
+import type { ToolOutput } from "./core/runner.ts";
+import { args } from "./input.ts";
 import { lanes, targetOf, wtOf } from "./plan.ts";
-import { recover } from "./recovery.ts";
+import { errText, recover, rewindOf } from "./recovery.ts";
 import { run } from "./run.ts";
 import { CLEAN_SCHEMA, GATHER_SCHEMA } from "./schemas.ts";
 import { madeLines, report, records, audits } from "./state.ts";
 
 export const gatherPrompt = (
-  names,
-  into,
+  names: string[],
+  into: string,
 ) => `Work in ${REPO}. Read only, change nothing. For each lane in ${JSON.stringify(names)} (worktree ${ROOT}/wt/<lane>, branch lane/${args.version}/<lane>) return the output of \`git -C <worktree> status --porcelain\` as "status" (empty text when it prints nothing) and the output of \`git cherry ${into} lane/${args.version}/<lane>\` as "cherry". Never touch ${REPO} itself or any remote.
 Final reply: the schema.`;
 
 /** Every command is given with literal paths, so the agent removes only what the script names. */
-export const removePrompt = (names, final) => {
-  const cmds = [];
+export const removePrompt = (names: string[], final: boolean) => {
+  const cmds: string[] = [];
   for (const l of names)
     cmds.push(
       `git worktree remove --force ${wtOf(l)}`,
@@ -46,8 +48,8 @@ Final reply: the schema.`;
  * evidence is known. A worktree goes only when it is clean and git cherry shows no commit that the
  * PR branches lack.
  */
-export async function cleanupLanes(names, into, final) {
-  const removable = [];
+export async function cleanupLanes(names: string[], into: string, final: boolean) {
+  const removable: string[] = [];
   if (names.length) {
     const g = await run("haiku", gatherPrompt(names, into), {
       label: "cleanup evidence",
@@ -89,7 +91,12 @@ export async function cleanupLanes(names, into, final) {
  * When a lane ends, its whole build output goes. The script runs no command, so an agent runs it,
  * as with unit-commit.mjs.
  */
-export const cleanStep = async (tag, unitId, lane, mode?) => {
+export const cleanStep = async (
+  tag: string,
+  unitId: string | null,
+  lane: string,
+  mode?: string,
+) => {
   const own = [...audits].filter((n) => unitId && n.startsWith(`audit-${unitId}-`));
   const input = {
     root: ROOT,
@@ -106,7 +113,7 @@ export const cleanStep = async (tag, unitId, lane, mode?) => {
       branch: `lane/${args.version}/${n}`,
     })),
   };
-  const log = (v, at) => {
+  const log = (v: ToolOutput, at: string) => {
     for (const n of own)
       if ((v.removed || []).some((x) => x.startsWith(`${wtOf(n)} and `))) audits.delete(n);
     const entry = {
@@ -136,8 +143,8 @@ export const cleanStep = async (tag, unitId, lane, mode?) => {
         what: v.message,
       });
     } catch (e) {
-      if (e && e.rewind) throw e;
-      v = { ...v, message: `${v.message}; ${e && e.message ? e.message : e}` };
+      if (rewindOf(e)) throw e;
+      v = { ...v, message: `${v.message}; ${errText(e)}` };
     }
     if (r) {
       v = await unitCommit(`clean ${tag} again`, "Implement", "", input, "clean-unit.mjs");

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import type { Model } from "../core/limit.ts";
 import { adviceLog } from "./advice.ts";
 import { call } from "./asks.ts";
 import {
@@ -14,6 +15,7 @@ import {
 } from "./config.ts";
 import { decideAll, decisions, impossible, reportAfterwards } from "./decide.ts";
 import { fixAll, unrouted } from "./fix.ts";
+import { args } from "./input.ts";
 import { handoutPass, settle, wholeUnmeasured } from "./measure.ts";
 import { writerPrompt } from "./prompts.ts";
 import { readFailures } from "./reading.ts";
@@ -32,6 +34,7 @@ import {
   states,
   handout,
 } from "./state.ts";
+import type { DesignState } from "./state.ts";
 import { checkUnits, unitsTried, writeUnits } from "./units.ts";
 
 /** Runs the round and returns its report. */
@@ -71,7 +74,7 @@ export async function main() {
           return st;
         }),
       )
-    ).filter(Boolean),
+    ).filter((s) => s !== null),
   );
   const writing = states.filter((s) => s.written);
 
@@ -84,7 +87,7 @@ export async function main() {
     if (unitsTried && live().every((s) => idle(s, tick))) break;
     lastTick = tick;
     phase("Review");
-    const due = [];
+    const due: { st: DesignState; r: number; model: Model }[] = [];
     for (const st of live()) {
       const r = roundOf(st, tick);
       if (r > MAX_ROUNDS) continue;
@@ -98,7 +101,10 @@ export async function main() {
       ...(fableGroup.length ? [() => reviewWhole(fableGroup, tick)] : []),
     ]);
     phase("Fix");
-    await fixAll(results.filter(Boolean), tick);
+    await fixAll(
+      results.filter((x) => x !== null),
+      tick,
+    );
     await settle(tick);
     // U is written once every other design has had its Fable round and its fixes; U's round 1 is the next tick.
     if (tick === WHOLE_ROUND) {
@@ -112,7 +118,7 @@ export async function main() {
   await handoutPass();
   const unitsCheck = await checkUnits();
 
-  const settled = (s) => !s.unsettled && !leftOf(s).length;
+  const settled = (s: DesignState) => !s.unsettled && !leftOf(s).length;
   return {
     version: args.version,
     // The only list for the owner to act on: features found technically impossible, with the basis

@@ -24,7 +24,17 @@ export interface Answer {
 }
 
 /** The outcomes that end a question. */
-export const ENDED = ["decided", "impossible"];
+export const ENDED = ["decided", "impossible"] as const;
+
+/**
+ * Whether an outcome ends a question.
+ *
+ * @param outcome - the outcome of an answer
+ * @returns true for decided and impossible
+ */
+export function ended(outcome: unknown) {
+  return (ENDED as readonly unknown[]).includes(outcome);
+}
 
 /**
  * The form of a question that identifies it: trimmed, its white space folded and in lower case.
@@ -58,7 +68,7 @@ export function hasBasis(d: Answer) {
  * @returns the problem, or an empty string when the form holds
  */
 export function formProblem(d: Answer | null, needsApproval: boolean) {
-  if (!d || !ENDED.includes(String(d.outcome))) return "";
+  if (!d || !ended(d.outcome)) return "";
   if (
     (d.questionKind === "approval" || needsApproval) &&
     !["yes", "no"].includes(String(d.approval))
@@ -85,7 +95,7 @@ export function reportReasons(provisional: boolean, d: Answer) {
   ];
 }
 
-const STR = { type: "string" };
+const STR = { type: "string" } as const;
 
 /**
  * The fields of a decision answer that both rounds ask for. A basis is a quoted passage (file,
@@ -141,7 +151,7 @@ export const DECIDE_FIELDS = {
       required: ["id", "what", "decides"],
     },
   },
-};
+} as const;
 
 /**
  * The schema of the last round of a question, which can only decide.
@@ -149,6 +159,11 @@ export const DECIDE_FIELDS = {
  * @param schema - the schema of a decision answer
  * @returns the schema whose outcome ends the question
  */
-export function decideLast(schema: ObjectSchema): ObjectSchema {
-  return { ...schema, properties: { ...schema.properties, outcome: { enum: ENDED } } };
+export function decideLast<S extends ObjectSchema>(schema: S) {
+  return {
+    ...schema,
+    properties: { ...schema.properties, outcome: { enum: ENDED } },
+  } as Omit<S, "properties"> & {
+    properties: Omit<S["properties"], "outcome"> & { outcome: { enum: typeof ENDED } };
+  };
 }

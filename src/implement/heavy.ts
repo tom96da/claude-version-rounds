@@ -10,7 +10,7 @@ import { MAX_HEAVY, PINNED } from "./config.ts";
  */
 export let heavyActive = 0;
 export let aloneActive = false;
-export const heavyQueue = [];
+export const heavyQueue: { alone: boolean; go: () => void }[] = [];
 export const heavyPump = () => {
   while (heavyQueue.length) {
     const q = heavyQueue[0];
@@ -22,8 +22,8 @@ export const heavyPump = () => {
     } else break;
   }
 };
-export const heavyRun = async (alone, fn) => {
-  await new Promise((go) => {
+export const heavyRun = async <T>(alone: boolean, fn: () => Promise<T>) => {
+  await new Promise<void>((go) => {
     heavyQueue.push({ alone, go });
     heavyPump();
   });
@@ -35,8 +35,9 @@ export const heavyRun = async (alone, fn) => {
     heavyPump();
   }
 };
-export const heavy = (fn) => heavyRun(false, fn);
-export const alone = (fn) => heavyRun(true, fn);
+export const heavy = <T>(fn: () => Promise<T>) => heavyRun(false, fn);
+export const alone = <T>(fn: () => Promise<T>) => heavyRun(true, fn);
 /** One bench measures at a time; it is a heavy job too, since it builds */
 export const benchSlot = limit(1);
-export const benchExec = (fn) => (PINNED ? benchSlot(() => heavy(fn)) : alone(fn));
+export const benchExec = <T>(fn: () => Promise<T>) =>
+  PINNED ? benchSlot(() => heavy(fn)) : alone(fn);

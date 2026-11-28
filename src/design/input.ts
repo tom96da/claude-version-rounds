@@ -1,0 +1,68 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+/** One design of the round, or the units, as designs.json gives it. */
+export interface DesignSpec {
+  /** The letter of the design. */
+  letter: string;
+  /** The design file, relative to outDir. */
+  file: string;
+  /** The model of its writer. */
+  model: "opus" | "fable" | "sonnet" | "haiku";
+  /** What the design covers. */
+  scope: string;
+  /** Its chapter in the goal file. */
+  chapter?: string;
+}
+
+/** The project rules each role reads, by role. */
+export interface DesignRules {
+  /** The files every agent reads. */
+  common?: string[];
+  /** The project rules of each role. */
+  roles: Partial<Record<string, string[]>>;
+}
+
+/** The input of the design round: designs.json merged with the project rules. */
+export interface DesignArgs {
+  /** The version the round designs. */
+  version: string;
+  /** The decisions the designs take as final. */
+  decisions?: string;
+  /** The criteria the reviewers apply. */
+  criteria?: string;
+  /** The project, absolute. */
+  root: string;
+  /** The artifacts of the round, relative to root. */
+  outDir: string;
+  /** This workflow, relative to root. */
+  flowDir: string;
+  /** The tools both rounds share, relative to root. */
+  toolsDir: string;
+  /** The goal file of the round. */
+  goal: string;
+  /** The kinds of fact a designer may ask the adviser for. */
+  askKinds: string[];
+  /** The designs. */
+  designs: DesignSpec[];
+  /** The units of the implementation round. */
+  units: DesignSpec;
+  /** The project rules of the roles. */
+  rules: DesignRules;
+  /** The environments a measurer runs in. */
+  environments?: string[];
+  /** The designs exist, so no writer runs. */
+  skipWrite?: boolean;
+  /** No measurement runs. */
+  skipMeasure?: boolean;
+  /** The model of the reconciler. */
+  reconcilerModel?: string;
+  /** The upper bound of the measurement loop. */
+  measureLoopMax?: number;
+}
+
+/** The input of the Workflow call, checked by config.ts. */
+const input = args as DesignArgs;
+
+/** The export takes the name of the global, so a module that imports it reads the typed input. */
+export { input as args };
