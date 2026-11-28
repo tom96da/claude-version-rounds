@@ -1,82 +1,77 @@
 {
-  "common": ["tmp/rules/common.md", "handbook/MODULES.md"],
+  "common": ["rules/common.md", "docs/modules.md"],
   "roles": {
-    "decider": ["tmp/rules/decider.md", "handbook/ARCHITECTURE.md"],
-    "writer": ["tmp/rules/writer.md", "handbook/ARCHITECTURE.md", "handbook/TESTING.md"],
+    "decider": ["rules/decider.md", "docs/architecture.md"],
+    "writer": ["rules/writer.md", "docs/architecture.md", "docs/testing.md"],
     "reviewer": [
-      "tmp/rules/review.md",
-      "tmp/rules/reviewer.md",
-      "tmp/REVIEW-CRITERIA.md",
-      "tmp/STYLE-RULES.md",
-      "tmp/TEST-RULES.md",
-      "handbook/ARCHITECTURE.md",
-      "handbook/STYLE.md",
-      "handbook/TESTING.md"
+      "rules/review.md",
+      "rules/reviewer.md",
+      "rules/criteria.md",
+      "rules/style.md",
+      "rules/tests.md",
+      "docs/architecture.md",
+      "docs/style.md",
+      "docs/testing.md"
     ],
     "wholeReviewer": [
-      "tmp/rules/review.md",
-      "tmp/rules/whole-reviewer.md",
-      "tmp/REVIEW-CRITERIA.md",
-      "handbook/ARCHITECTURE.md"
+      "rules/review.md",
+      "rules/whole-reviewer.md",
+      "rules/criteria.md",
+      "docs/architecture.md"
     ],
-    "fixer": ["tmp/rules/writer.md", "handbook/ARCHITECTURE.md"],
-    "measurer": ["tmp/rules/measurer.md", "handbook/MANUAL_GUI_CHECK.md"],
-    "adviser": ["tmp/rules/adviser.md", "handbook/ARCHITECTURE.md", "handbook/STRUCTURE.md"],
-    "unitsWriter": ["tmp/rules/units-writer.md", "handbook/GIT.md", "tmp/STYLE-RULES.md"]
+    "fixer": ["rules/writer.md", "docs/architecture.md"],
+    "measurer": ["rules/measurer.md", "docs/manual-check.md"],
+    "adviser": ["rules/adviser.md", "docs/architecture.md", "docs/structure.md"],
+    "unitsWriter": ["rules/units-writer.md", "docs/git.md", "rules/style.md"]
   },
   "implCommon": ["<outDir>/FEEDBACK.md"],
   "implRoles": {
     "implementer": [
-      "tmp/rules/implementer.md",
-      "tmp/rules/adviser.md",
-      "handbook/TESTING.md",
-      "handbook/STYLE.md",
-      "tmp/STYLE-RULES.md",
-      "tmp/TEST-RULES.md",
-      "tmp/HANDOFF.md"
+      "rules/implementer.md",
+      "rules/adviser.md",
+      "docs/testing.md",
+      "docs/style.md",
+      "rules/style.md",
+      "rules/tests.md",
+      "rules/notes.md"
     ],
     "reviewer": [
-      "tmp/rules/review.md",
-      "tmp/rules/reviewer.md",
-      "tmp/REVIEW-CRITERIA.md",
-      "tmp/STYLE-RULES.md",
-      "tmp/TEST-RULES.md",
-      "tmp/rules/implementer.md",
-      "handbook/GIT.md",
-      "handbook/ARCHITECTURE.md",
-      "handbook/STYLE.md",
-      "handbook/TESTING.md",
-      "tmp/HANDOFF.md"
+      "rules/review.md",
+      "rules/reviewer.md",
+      "rules/criteria.md",
+      "rules/style.md",
+      "rules/tests.md",
+      "rules/implementer.md",
+      "docs/git.md",
+      "docs/architecture.md",
+      "docs/style.md",
+      "docs/testing.md",
+      "rules/notes.md"
     ],
     "wholeReviewer": [
-      "tmp/rules/review.md",
-      "tmp/rules/reviewer.md",
-      "tmp/rules/whole-reviewer.md",
-      "tmp/REVIEW-CRITERIA.md",
-      "handbook/ARCHITECTURE.md"
+      "rules/review.md",
+      "rules/reviewer.md",
+      "rules/whole-reviewer.md",
+      "rules/criteria.md",
+      "docs/architecture.md"
     ],
     "fixer": [
-      "tmp/rules/implementer.md",
-      "tmp/rules/adviser.md",
-      "tmp/rules/fixer.md",
-      "handbook/TESTING.md",
-      "handbook/STYLE.md",
-      "tmp/STYLE-RULES.md",
-      "tmp/TEST-RULES.md",
-      "tmp/REVIEW-CRITERIA.md",
-      "tmp/HANDOFF.md"
+      "rules/implementer.md",
+      "rules/adviser.md",
+      "rules/fixer.md",
+      "docs/testing.md",
+      "docs/style.md",
+      "rules/style.md",
+      "rules/tests.md",
+      "rules/criteria.md",
+      "rules/notes.md"
     ],
-    "decider": ["tmp/rules/decider.md", "handbook/ARCHITECTURE.md", "handbook/STRUCTURE.md"],
-    "adviser": ["tmp/rules/adviser.md", "handbook/ARCHITECTURE.md", "handbook/STRUCTURE.md"],
-    "diagnoser": ["tmp/rules/review.md", "handbook/TESTING.md"],
-    "measurer": ["tmp/rules/measurer.md", "handbook/MANUAL_GUI_CHECK.md"],
-    "integrator": ["tmp/rules/integrator.md"],
-    "recovery": ["tmp/rules/recovery.md", "handbook/ARCHITECTURE.md", "handbook/STRUCTURE.md"],
-    "committer": [
-      "tmp/rules/committer.md",
-      "handbook/GIT.md",
-      "tmp/STYLE-RULES.md",
-      "tmp/HANDOFF.md"
-    ]
+    "decider": ["rules/decider.md", "docs/architecture.md", "docs/structure.md"],
+    "adviser": ["rules/adviser.md", "docs/architecture.md", "docs/structure.md"],
+    "diagnoser": ["rules/review.md", "docs/testing.md"],
+    "measurer": ["rules/measurer.md", "docs/manual-check.md"],
+    "integrator": ["rules/integrator.md"],
+    "recovery": ["rules/recovery.md", "docs/architecture.md", "docs/structure.md"],
+    "committer": ["rules/committer.md", "docs/git.md", "rules/style.md", "rules/notes.md"]
   }
 }

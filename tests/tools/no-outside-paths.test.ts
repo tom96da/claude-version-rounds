@@ -4,8 +4,8 @@
 // The workflows run from their own directory and the places of their input, so no file names a
 // fixed place of the project. The skills, the generic role files, the scripts and the tools name
 // no term of one project, since a project's rules fill the slots and its project file gives the
-// values and the tools that run. fixtures/ holds copies of real inputs, which are data and never
-// read as a place.
+// values and the tools that run. The fixtures of the mocks are made-up inputs, so they name no term
+// of this project either.
 
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -14,7 +14,7 @@ import { expect, test } from "vitest";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const SELF = import.meta.filename;
-const SKIP = new Set(["node_modules", "fixtures", ".git"]);
+const SKIP = new Set(["node_modules", ".git"]);
 const FIXED_PLACES = [
   /\/workspaces\//,
   // a project path under tmp/ (not the system /tmp/), written plainly or after a root such as
@@ -52,6 +52,7 @@ const hits = async (files: string[], patterns: RegExp[]) => {
   return out;
 };
 const script = (f: string) => /\.(m?js|sh)$/.test(f);
+const fixture = (f: string) => path.relative(ROOT, f).split(path.sep).includes("fixtures");
 const generic = (f: string) =>
   /(^|\/)(SKILL\.md|roles\/[^/]+\.md|GOAL\.template\.md)$/.test(path.relative(ROOT, f));
 
@@ -70,4 +71,10 @@ test("the scripts and the tools of the workflows name no term of this project", 
   // the bundles, the tools and the scripts of the skills
   expect(files.length).toBeGreaterThanOrEqual(9);
   expect(await hits(files, [PROJECT_TERMS, SCRIPT_TERMS])).toEqual([]);
+});
+
+test("the fixtures of the mocks name no term of this project", async () => {
+  const files = (await walk(ROOT)).filter(fixture);
+  expect(files.length).toBeGreaterThan(5);
+  expect(await hits(files, [PROJECT_TERMS])).toEqual([]);
 });

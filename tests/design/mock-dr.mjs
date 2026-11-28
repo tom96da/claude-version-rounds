@@ -25,7 +25,7 @@ const DECIDED = {
 };
 const H = (score, content = "a heavy finding", extra = {}) => ({
   content,
-  evidence: "mods/app/harness.src:10",
+  evidence: "src/a.src:10",
   score,
   scoreReason: "r",
   ...extra,
@@ -40,7 +40,7 @@ const SCENARIOS = {
   places: [
     {
       on: "^write A ",
-      reply: { openQuestions: [{ title: "Does the harness wait for a frame?" }] },
+      reply: { openQuestions: [{ title: "Does the module wait for a frame?" }] },
     },
   ],
   heavyA: [{ on: "^review A r1 ", reply: { production: [H(7)] } }],
@@ -58,7 +58,7 @@ const SCENARIOS = {
       nth: 1,
       reply: {
         production: [
-          H(7, "C-pin-new-ops.md lands its tests before the operation of A", { design: "C" }),
+          H(7, "C-example.md lands its tests before the operation of A", { design: "C" }),
         ],
       },
     },
@@ -74,7 +74,7 @@ const SCENARIOS = {
     {
       on: "^review A ",
       nth: [1, 2],
-      reply: { production: [H(7, "the promise of mouse_down is ambiguous")] },
+      reply: { production: [H(7, "the promise of the first operation is ambiguous")] },
     },
     {
       on: "^fix A r",
@@ -82,7 +82,7 @@ const SCENARIOS = {
         resolutions: idsIn(prompt).map((id) => ({
           id,
           resolution: "rejected",
-          evidence: "mods/app/harness/pointer.src:42",
+          evidence: "src/a/b.src:42",
         })),
       }),
     },
@@ -120,7 +120,7 @@ const SCENARIOS = {
   disputedRejection: [
     {
       on: "^review A r1 ",
-      reply: { production: [H(7, "the promise of mouse_down is ambiguous")] },
+      reply: { production: [H(7, "the promise of the first operation is ambiguous")] },
     },
     {
       on: "^fix A r1$",
@@ -130,14 +130,16 @@ const SCENARIOS = {
       on: "^review A r3 opus",
       reply: {
         previous: [{ id: "Ar1-1", state: "rejection-disputed" }],
-        production: [H(7, "the promise of mouse_down is ambiguous (rejection disputed)")],
+        production: [H(7, "the promise of the first operation is ambiguous (rejection disputed)")],
       },
     },
   ],
   crossWhole: [
     {
       on: "^whole review fable$",
-      reply: { production: [H(7, "B and C decide the hover order differently", { design: "B" })] },
+      reply: {
+        production: [H(7, "B and C decide the order of the events differently", { design: "B" })],
+      },
     },
   ],
   capLeft: [
@@ -178,7 +180,7 @@ const SCENARIOS = {
       reply: {
         openQuestions: [
           { title: "Which event comes first, focus or click?", recommendation: "focus" },
-          { title: "Does the harness wait for a frame?" },
+          { title: "Does the module wait for a frame?" },
         ],
       },
     },
@@ -206,7 +208,7 @@ const SCENARIOS = {
   ledgerByRunner: [
     {
       on: "^write A ",
-      reply: { openQuestions: [{ title: "Does the harness wait for a frame?" }] },
+      reply: { openQuestions: [{ title: "Does the module wait for a frame?" }] },
     },
     { on: "^decide A 1( fable)?$", reply: { ...DECIDED, provisional: true } },
   ],
@@ -214,7 +216,7 @@ const SCENARIOS = {
   decideNoAnswer: [
     {
       on: "^write A ",
-      reply: { openQuestions: [{ title: "Does the harness wait for a frame?" }] },
+      reply: { openQuestions: [{ title: "Does the module wait for a frame?" }] },
     },
     { on: "^decide A 1", reply: null },
   ],
@@ -337,7 +339,7 @@ const SCENARIOS = {
           resolution: "fixed",
           evidence: "section 2",
         })),
-        openQuestions: [{ title: "Is P3 or P5 the owner of hover?" }],
+        openQuestions: [{ title: "Is P2 or P3 the owner of the event order?" }],
       }),
     },
   ],
@@ -425,7 +427,7 @@ const SCENARIOS = {
         asks: [
           {
             kind: "code reading",
-            question: "Where does the harness set the pointer?",
+            question: "Where does the module set the position?",
             context: "Ar1-1",
           },
         ],

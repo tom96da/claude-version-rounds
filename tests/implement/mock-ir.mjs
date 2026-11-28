@@ -135,7 +135,7 @@ const oneLaneTable = () => ({
   })),
   units: [1, 2, 3, 4, 5, 6].map((i) => ({
     id: `L-${i}`,
-    design: "A-harness-ops.md",
+    design: "A-example.md",
     section: "10",
     model: "sonnet",
     lane: "L",
@@ -150,7 +150,7 @@ const oneLaneTable = () => ({
 // the units of the plan tables: a unit of the fixture design, its own file and no needs unless given
 const pu = (id, lane, extra = {}) => ({
   id,
-  design: "A-harness-ops.md",
+  design: "A-example.md",
   section: "10",
   model: "sonnet",
   lane,
@@ -245,7 +245,7 @@ const oneForkTable = () => ({
   ],
   units: [1, 2, 3, 4, 5, 6].map((i) => ({
     id: `L-${i}`,
-    design: "A-harness-ops.md",
+    design: "A-example.md",
     section: "10",
     model: "sonnet",
     lane: "L",
@@ -425,14 +425,14 @@ const ROOTD = `${PFX}${t.version.replace(/\./g, "")}`;
 const OUTSIDE = `${PFX}outside`;
 const FAKE = {
   gone: [
-    "debug/deps/app_main-1a2b",
-    "debug/examples/click_counter",
-    "debug/incremental/app_main-x/s-1/dep-graph.bin",
+    "debug/deps/app_bin-1a2b",
+    "debug/examples/example_one",
+    "debug/incremental/app_bin-x/s-1/dep-graph.bin",
   ],
   stay: [
-    "debug/deps/libapp_core-1a2b.lib",
-    "debug/deps/app_main-1a2b.d",
-    "debug/examples/click_counter.d",
+    "debug/deps/libapp_lib-1a2b.lib",
+    "debug/deps/app_bin-1a2b.d",
+    "debug/examples/example_one.d",
     "debug/build/foo-1/out/tool",
     "debug/app",
     "debug/deps/notes",
@@ -445,7 +445,7 @@ if (ONE && ["oneLaneClean", "oneLaneNone", "oneLaneMinFree"].includes(scenario))
   for (const f of [...FAKE.gone, ...FAKE.stay])
     execSync(`mkdir -p $(dirname ${ROOTD}/target-L/${f}) && echo bin > ${ROOTD}/target-L/${f}`);
   execSync(
-    `cd ${ROOTD}/target-L/debug && chmod +x deps/app_main-1a2b examples/click_counter build/foo-1/out/tool app && chmod -x deps/notes`,
+    `cd ${ROOTD}/target-L/debug && chmod +x deps/app_bin-1a2b examples/example_one build/foo-1/out/tool app && chmod -x deps/notes`,
   );
   // hostile entries: a link to an outside executable in deps/, and an incremental directory that links outside
   execSync(
@@ -3323,7 +3323,7 @@ if (
     !out.unresolved.some(
       (u) =>
         u.stage === "whole" &&
-        /could not be detached at feature\/node-semantics: the worktree is in use/.test(u.reason),
+        /could not be detached at feature\/part-4: the worktree is in use/.test(u.reason),
     ))
 )
   bad("WHOLE STAGE WITHOUT ITS WORKTREE " + JSON.stringify(out.unresolved));
