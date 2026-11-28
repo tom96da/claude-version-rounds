@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { inRoot, setReadCheck, readLimits, setLedger, setLimits } from "#core";
+import { inRoot, setFeedback, setReadCheck, readLimits, setLedger, setLimits } from "#core";
 
 import { args } from "./input.ts";
 
@@ -33,6 +33,7 @@ export const LEDGER = `${DIR}/DECISIONS.md`;
 export const UNITS_JSON = `${DIR}/units.json`;
 setReadCheck(REPO, `${TOOLS}/check-reads.mjs`);
 setLedger({ tool: `${TOOLS}/verify-basis.mjs`, root: REPO, file: LEDGER });
+setFeedback(REPO, DIR);
 
 for (const d of args.designs)
   if (typeof d.chapter !== "string" || !d.chapter)

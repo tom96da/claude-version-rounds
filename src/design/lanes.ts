@@ -1,11 +1,11 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { copyFor } from "#core";
 import type { Model } from "#core";
 
 import { MAX_ROUNDS, OPUS_ROUND, U, WHOLE_ROUND } from "./config.ts";
 import { applyDecisions, decideFor, settle } from "./decide.ts";
-import { copyFor } from "./feedback.ts";
 import { fixInbox, route } from "./fix.ts";
 import { reviewOne, reviewWhole } from "./review.ts";
 import type { DesignState } from "./state.ts";

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { appendLedger, call, run } from "#core";
+import { appendLedger, call, copyFor, run } from "#core";
 import type { FromSchema } from "#core";
 
 import { checkLoop, nextCheckSeq } from "./checks.ts";
@@ -25,7 +25,7 @@ import {
 import { readList, readingText } from "./reading.ts";
 import { guard, recover } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
-import { copyFeedback, unitCommit } from "./runner.ts";
+import { unitCommit } from "./runner.ts";
 import { GIT_SCHEMA, INTEGRATE_SCHEMA } from "./schemas.ts";
 import {
   baseOf,
@@ -515,7 +515,7 @@ export async function integrate(pr: Pr, index: number) {
     });
     return "empty";
   }
-  await copyFeedback(pr.id, "Integrate");
+  await copyFor(pr.id, "Integrate");
   const design = [...new Set(pr.units.map((id) => unitById[id].design))].join(", ");
   let conflicts: IntegrateReply["conflicts"] = [];
   if (!ONE_LANE) {

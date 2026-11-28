@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { readFailures, readUnchecked } from "#core";
+import { copyFor, feedbackFailures, readFailures, readUnchecked } from "#core";
 
 import { adviceLog } from "./advice.ts";
 import { call } from "./asks.ts";
@@ -23,7 +23,6 @@ import {
   reportAfterwards,
   settle,
 } from "./decide.ts";
-import { copyFor, feedbackFailures } from "./feedback.ts";
 import { fixInbox, unrouted } from "./fix.ts";
 import { args } from "./input.ts";
 import type { DesignSpec } from "./input.ts";

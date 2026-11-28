@@ -1,11 +1,10 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { ADVICE_SCHEMA, advise as askAdviser, call, oneFile, run } from "#core";
+import { ADVICE_SCHEMA, advise as askAdviser, call, feedbackOf, oneFile, run } from "#core";
 import type { Advice } from "#core";
 
 import { ADVISER_RULES, DIR, FLOW, GOAL, REPO, chapterText } from "./config.ts";
-import { feedbackOf } from "./feedback.ts";
 import { args } from "./input.ts";
 
 /** One adviser call, for the final report. */
@@ -13,7 +12,7 @@ export interface AdviceEntry extends Advice {
   /** Who asked. */
   who: string;
   /** The design it was for. */
-  design: string | undefined;
+  design: string;
   /** The kind of fact asked for. */
   kind: string;
   /** The model of the adviser. */
@@ -47,7 +46,7 @@ Final reply: ok.`,
  * Serves one ask with the adviser, which edits no file. Every call is recorded for the final report
  * and appended to ADVICE.md, so that the questions can be analysed later.
  *
- * @param letter - the design the ask is for
+ * @param letter - the design the ask is for, or "whole"
  * @param who - who asks
  * @param kind - the kind of fact asked for
  * @param question - the question
@@ -55,13 +54,13 @@ Final reply: ok.`,
  * @returns the advice, or null when the adviser gave no answer
  */
 export const advise = (
-  letter: string | undefined,
+  letter: string,
   who: string,
   kind: string,
   question: string,
   context: string,
 ) => {
-  const n = (adviceSeq[String(letter)] = (adviceSeq[String(letter)] || 0) + 1);
+  const n = (adviceSeq[letter] = (adviceSeq[letter] || 0) + 1);
   return askAdviser({
     asker: who,
     question,
@@ -80,7 +79,7 @@ Final reply: the schema.`,
           role: "adviser",
           schema: ADVICE_SCHEMA,
           agentType: "Explore",
-          scope: String(letter),
+          scope: letter,
           reads: [
             `${FLOW}/roles/common.md`,
             `${FLOW}/roles/adviser.md`,

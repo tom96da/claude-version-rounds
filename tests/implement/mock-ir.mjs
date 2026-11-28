@@ -112,6 +112,7 @@ const SCENARIOS = [
   "oneLaneFork",
   "rebaseStarted",
   "decideAdviceMeasure",
+  "feedbackFails",
 ];
 const scenario = process.argv[2] || "clean";
 if (scenario === "list") {
@@ -803,6 +804,9 @@ const agent0 = async (prompt, opts) => {
     if (scenario === "planMoveEnded" && l === "consult P-2 again") globalThis.__p2asked = 1;
     if (scenario === "rebaseStarted" && l === "impl B-1")
       await poll(() => prompts.some((p) => p.l === "integrate PR1"));
+    // feedbackFails: the feedback copy of A-1 is not made
+    if (scenario === "feedbackFails" && l === "feedback A-1")
+      return { ok: false, note: "No space left on device" };
     if (l.startsWith("feedback ")) return { ok: true, note: "" };
     // the mock stands in for check-reads.mjs (it has its own test): a read is short when linesRead is not totalLines
     // the reading check of the implementer of A-1 gives no answer once, or neither does its retry
@@ -2326,6 +2330,13 @@ if (
     ))
 )
   bad("NO ANSWER AFTER THE RETRY NOT HANDLED " + labels.filter((x) => x.includes("A-1")));
+// a feedback copy that was not made is reported in feedbackFailures, and nowhere else
+if (
+  scenario === "feedbackFails" &&
+  (!(out.feedbackFailures || []).some((f) => f.key === "A-1" && /No space/.test(f.reason)) ||
+    out.unresolved.some((u) => u.id === "(feedback)"))
+)
+  bad("FEEDBACK FAILURE NOT REPORTED " + JSON.stringify(out.feedbackFailures));
 // the places come from the input: no prompt names another project path
 if (scenario === "places") {
   const all = prompts.map((p) => p.prompt).join("\n");

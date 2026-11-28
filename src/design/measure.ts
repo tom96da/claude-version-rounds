@@ -128,6 +128,7 @@ Final reply: the schema.`,
       {
         label: "handout",
         role: "measurer",
+        letter: "whole",
         schema: {
           type: "object",
           properties: { file: { type: "string" } },

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { inRoot, setReadCheck, readLimits, setLedger, setLimits } from "#core";
+import { inRoot, setFeedback, setReadCheck, readLimits, setLedger, setLimits } from "#core";
 
 import { args } from "./input.ts";
 
@@ -26,6 +26,7 @@ export const TOOLS = inRoot(REPO, args.toolsDir);
 export const LEDGER = args.ledger ? inRoot(REPO, args.ledger) : `${DIR}/DECISIONS.md`;
 setReadCheck(REPO, `${TOOLS}/check-reads.mjs`);
 setLedger({ tool: `${TOOLS}/verify-basis.mjs`, root: REPO, file: LEDGER });
+setFeedback(REPO, DIR);
 
 /**
  * The chapter of each design in the goal file. units.json carries the designs of designs.json

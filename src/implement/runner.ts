@@ -1,24 +1,12 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { copyFeedback as copyShared, runTool, stdin } from "#core";
+import { runTool, stdin } from "#core";
 import type { FromSchema } from "#core";
 
-import { DIR, REPO, FLOW } from "./config.ts";
+import { FLOW } from "./config.ts";
 import { CLEAN_TOOL_SCHEMA, UNIT_TOOL_SCHEMA } from "./schemas.ts";
-import { report } from "./state.ts";
 
-/**
- * A runner copies FEEDBACK.md to the feedback copy of a unit, a PR stage or the whole review at its
- * start; a copy that was not made is reported.
- *
- * @param key - the unit, the stage or "whole"
- * @param phase - the phase of the caller
- */
-export async function copyFeedback(key: string, phase: string) {
-  const why = await copyShared(REPO, DIR, key, phase);
-  if (why) report.unresolved.push({ stage: key, id: "(feedback)", content: "", reason: why });
-}
 /** What unit-commit.mjs prints. */
 export type UnitToolOutput = FromSchema<typeof UNIT_TOOL_SCHEMA>;
 /** What clean-unit.mjs prints. */

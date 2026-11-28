@@ -1,10 +1,10 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { feedbackCopy, inRoot } from "#core";
+import { feedbackOf, inRoot } from "#core";
 import type { ReadEntry } from "#core";
 
-import { DIR, FLOW, GOAL, LEDGER, REPO, chapterOf } from "./config.ts";
+import { FLOW, GOAL, LEDGER, REPO, chapterOf } from "./config.ts";
 import { args } from "./input.ts";
 import { plan } from "./plan.ts";
 
@@ -20,10 +20,6 @@ export const chaptersOf = (key: string | undefined) => {
   ];
 };
 export const FEEDBACK_ENTRY = "<outDir>/FEEDBACK.md";
-export const fbOf = (key: string | undefined) => {
-  if (!key) throw new Error("no feedback copy is named for this agent");
-  return feedbackCopy(DIR, key);
-};
 export const ROLE_FILE: Record<string, string> = { wholeReviewer: "whole-reviewer" };
 /**
  * The fixer writes code under the implementer's rules and the whole reviewer reviews under the
@@ -50,7 +46,7 @@ export const readList = (role: string, fb: string | undefined): ReadEntry[] =>
         .map((p) => inRoot(REPO, p.replaceAll("<outDir>", args.outDir))),
       ...(["decider", "integrator", "recovery"].includes(role) ? [LEDGER] : []),
       GOAL,
-      fbOf(fb),
+      feedbackOf(fb),
       ...(role === "implementer" && fb !== undefined && notices[fb] ? [notices[fb]] : []),
     ]),
   ].map((file) => ({ file }));

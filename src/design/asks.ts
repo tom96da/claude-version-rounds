@@ -1,20 +1,19 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { askLoop, READS, call as checkedCall, count, list } from "#core";
+import { READS, askLoop, call as checkedCall, count, feedbackOf, list } from "#core";
 import type { CallOptions, Model, ObjectSchema, WithReads, WithSchema, FromSchema } from "#core";
 
 import { advise } from "./advice.ts";
 import { ASK_KINDS, LIMITS } from "./config.ts";
-import { feedbackOf } from "./feedback.ts";
 
 /** The instruction to a designer that may return "asks". */
 const ASK_TEXT = `\nWhen you are stuck on a fact that can be read but you could not find it, put it in "asks" (the kind, one of ${ASK_KINDS.map((k) => `"${k}"`).join(", ")}, the question and the context) and stop: an adviser reads it and you are started again with its advice.`;
 
 /** The options of a designer's call. */
 export interface DesignCallOptions extends Omit<CallOptions, "scope"> {
-  /** The letter of the design; a call without one is recorded under the key "undefined". */
-  letter?: string;
+  /** The letter of the design, or "whole" for a call for the whole set. */
+  letter: string;
   /** Whether the designer may return "asks". */
   asks?: boolean;
 }
@@ -41,7 +40,7 @@ export const call = async <const S extends ObjectSchema>(
     checkedCall(
       model,
       `${text}\nFollow the active entries of the owner's feedback in ${fb}.`,
-      { ...opts, reads, label, scope: String(opts.letter) },
+      { ...opts, reads, label, scope: opts.letter },
       opts.asks ? ASK_TEXT : "",
     );
   type Reply = FromSchema<WithReads<S, typeof READS>>;

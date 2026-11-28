@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { appendLedger, askLoop, call, oneFile, run } from "#core";
+import { appendLedger, askLoop, call, copyFor, oneFile, run } from "#core";
 import type { FromSchema } from "#core";
 
 import { baselineText, benchAfterFold, benchMeasure } from "./bench.ts";
@@ -41,7 +41,7 @@ import {
   consultAndCarry,
 } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
-import { copyFeedback, unitCommit } from "./runner.ts";
+import { unitCommit } from "./runner.ts";
 import {
   AUDIT_SCHEMA,
   COMMIT_SCHEMA,
@@ -222,7 +222,7 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
     report.blocked.push({ unit: u.id, because: bad.unit });
     return finish({ unit: u.id, failed: true, blockedBy: bad.unit });
   }
-  await copyFeedback(u.id, "Implement");
+  await copyFor(u.id, "Implement");
   const deps = dependentsOf(u.id).filter((d) => !(args.done && args.done[d.unit]));
   if (unplaced.length) {
     const what = `${u.id} was deferred after the skip of ${[...new Set(unplaced.map((x) => x.from))].join(", ")} with no unit to go behind, and its lane has reached it`;

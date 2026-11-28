@@ -1,7 +1,15 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { UNITS_TOOL_SCHEMA, readFailures, readUnchecked, run, runTool } from "#core";
+import {
+  UNITS_TOOL_SCHEMA,
+  copyFor,
+  feedbackFailures,
+  readFailures,
+  readUnchecked,
+  run,
+  runTool,
+} from "#core";
 
 import { checkLoop, nextCheckSeq } from "./checks.ts";
 import { cleanupLanes } from "./cleanup.ts";
@@ -13,7 +21,7 @@ import { ONE_LANE, lanes, plan, planWarnings } from "./plan.ts";
 import { errText, guardAtStart } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import type { UnitToolOutput } from "./runner.ts";
-import { copyFeedback, unitCommit } from "./runner.ts";
+import { unitCommit } from "./runner.ts";
 import { GIT_SCHEMA, LOG_SCHEMA } from "./schemas.ts";
 import { bump, madeLines, prStarted, records, report, until } from "./state.ts";
 
@@ -160,7 +168,7 @@ export async function main() {
   }
   if (lastPr && headCheck.ok) {
     const stage = stageOf();
-    await copyFeedback("whole", "Whole review");
+    await copyFor("whole", "Whole review");
     try {
       await reviewStage({
         checkAfter: async () =>
@@ -337,6 +345,8 @@ export async function main() {
     unstableSteps: report.unstable,
     stepWarnings: report.stepWarnings,
     kept: report.kept,
+    // the feedback copies that were not made; their agents read an older copy or none
+    feedbackFailures,
     readFailures: readFailures.map((x) => ({ label: x.label, reasons: x.reasons })),
     readUnchecked: readUnchecked.map((x) => x.label),
   };
