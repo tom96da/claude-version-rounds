@@ -13,6 +13,10 @@ for (const file of SCRIPTS) {
   const errors = [];
   if (!src.startsWith("export const meta = {"))
     errors.push('does not start with "export const meta = {"');
+  // with its strings and comments taken out, a pure literal meta holds no call, spread or template
+  const meta = src.slice(0, src.indexOf("\n};") + 3);
+  const bare = meta.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\/.*$/gm, "");
+  if (/[(`]|\.\.\./.test(bare)) errors.push("has a meta that is no pure literal");
   const others = src.split("\n").filter((l, i) => i > 0 && /^\s*(import|export)\b/.test(l));
   if (others.length) errors.push(`holds another import or export: ${others[0]}`);
   try {

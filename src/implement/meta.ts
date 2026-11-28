@@ -5,6 +5,19 @@ export const meta = {
   name: "implement",
   description:
     "Implementation round of one version: units in parallel lanes with a Sonnet review loop per commit, a PR chain with whole-repo checks, an Opus review per PR, one Fable whole review, a decision agent for open questions, cleanup. Pushes nothing.",
-  // one phase per role, so that /workflows shows how many agents of each role run
-  phases: ["Setup", "Implement", "Review", "Fix", "Check", "Commit", "Integrate", "Measure", "Decide", "Advise", "Recover", "Whole review", "Cleanup"].map((title) => ({ title })),
+  phases: [
+    { title: "Setup" },
+    { title: "Implement" },
+    { title: "Review" },
+    { title: "Fix" },
+    { title: "Check" },
+    { title: "Commit" },
+    { title: "Integrate" },
+    { title: "Measure" },
+    { title: "Decide" },
+    { title: "Advise" },
+    { title: "Recover" },
+    { title: "Whole review" },
+    { title: "Cleanup" },
+  ],
 };

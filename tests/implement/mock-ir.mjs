@@ -2891,7 +2891,7 @@ if (ONE) {
     bad("RECORD NOT RECOVERED");
 }
 // every scenario: the phase of a call is the phase of its role, and is one of meta.phases
-const PHASES = JSON.parse("[" + /phases: \[(.*?)\]\.map/.exec(src)[1] + "]");
+const PHASES = [...src.matchAll(/\{ title: "([^"]+)" \}/g)].map((x) => x[1]);
 const PHASE_WANT = {
   impl: "Implement",
   review: "Review",
