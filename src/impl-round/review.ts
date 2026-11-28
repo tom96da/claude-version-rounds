@@ -1,0 +1,175 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import { CONFIRM_ROUNDS, DIR, SCORE_MIN, SECOND_OPUS_AT, UNIT_ROUNDS } from "./config.ts";
+import { call } from "./core/call.ts";
+import { readList, readingText } from "./core/reads.ts";
+import { decide } from "./decide.ts";
+import { fixPass } from "./fix.ts";
+import { twoFailures } from "./recovery.ts";
+import { REVIEW_SCHEMA } from "./schemas.ts";
+import { byKeys, report } from "./state.ts";
+
+export const reviewRole = (ctx, model) =>
+  ctx.kind === "whole" && model === "fable" ? "wholeReviewer" : "reviewer";
+
+// ---------- the review stage ----------
+export const reviewPrompt = (
+  ctx,
+  round,
+  model,
+  previous,
+) => `Work in the worktree ${ctx.wt}. You review ${ctx.diff}, round ${round}, as a ${model} reviewer. You are read-only. Run git diff and git log yourself.
+${readingText(readList(reviewRole(ctx, model), ctx.fb), ctx.fb)}
+The design: ${ctx.design || DIR + "/00-PLAN.md"}. ${ctx.known ? "Known and already diagnosed (do not look for the cause again): " + JSON.stringify(ctx.known) : ""}
+${ctx.benchState ? "Reference data: the bench table " + ctx.benchState.file + " (medians before and after, measured before this review). It is data, not a finding by itself; use it where the numbers point at a slower or a faster way." : ""}
+${ctx.kind === "commit" ? "Review only the head commit of the lane (git show HEAD); every finding names it as its commit." : ""}
+${ctx.kind === "pr" ? "Every finding names a commit of this PR branch (git log " + ctx.base + "..HEAD)." : ""}
+${accDeviations().length ? "Departures from the design that the decision agent accepted (never ask to undo them): " + JSON.stringify(accDeviations()) : ""}
+${ctx.declared && ctx.declared.length ? "The implementer declared these paths outside the unit's files, with the reason: " + JSON.stringify(ctx.declared) : ""}
+${previous ? "Findings of the round before with the resolution of the fixer and its evidence (resolutionEvidence): " + JSON.stringify(previous) + '\nFor every one of them return its state in "previous": fixed, not-fixed, rejection-ok (the evidence of the rejection convinces you) or rejection-disputed. A finding that is not fixed and a rejection that does not convince also go into the lists below as new findings.' : ""}
+Final reply: the schema.`;
+
+export const accDeviations = () =>
+  report.designDeviations
+    .filter((d) => d.accepted)
+    .map((d) => ({ unit: d.unit, what: d.what, section: d.section }))
+    .sort(byKeys("unit", "what"));
+export const accepted = (res, id) =>
+  res.find((r) => r.id === id && r.resolution === "fixed" && r.productionChanged);
+
+/**
+ * A claim of a reviewer about the reference behaviour (REFERENCE BEHAVIOUR of the decider's rules)
+ * that no measurement answers goes to the decision agent. When the answer says that the code has to
+ * change, the claim becomes a finding (score 6) for the fix pass of the same round.
+ */
+export const askClaim = async (ctx, claim, id) => {
+  const d = await decide({
+    unit: ctx.label,
+    design: ctx.design,
+    fb: ctx.fb,
+    claim: true,
+    question: `A reviewer claims something about REFERENCE BEHAVIOUR (your rules name it) that no measurement answers: ${claim}. Decide what the code has to do.`,
+    context: "",
+  });
+  report.decisions.push({
+    stage: ctx.label,
+    id: "(claim)",
+    content: claim,
+    decision: d.decision,
+    basis: d.basis,
+    provisional: d.provisional,
+  });
+  if (!d.codeChange || !d.codeChange.trim()) return null;
+  return {
+    id,
+    content: `The decision agent decided that the code has to change to follow the behaviour of the claim "${claim}": ${d.codeChange}`,
+    evidence: d.basis,
+    commit:
+      "(none named: take the commit of this change that touches the code, or the head commit)",
+    score: SCORE_MIN,
+    scoreReason: "the decision agent decided that the code has to follow the behaviour",
+  };
+};
+
+/**
+ * A commit is reviewed by Sonnet and the round repeats while a heavy finding changed production
+ * code. A PR gets an Opus review (a second one at SECOND_OPUS_AT heavy findings), the whole version
+ * a Fable review, then Sonnet confirms.
+ */
+export async function reviewStage(ctx) {
+  let passes = 0;
+  const open = (f, reason) =>
+    report.unresolved.push({ stage: ctx.label, id: f.id, content: f.content, reason });
+  const round = async (model, n, previous, extra = []) => {
+    const rev = await call(model, reviewPrompt(ctx, n, model, previous), {
+      reads: readList(reviewRole(ctx, model), ctx.fb),
+      label: `review ${ctx.label} ${model} ${n}`,
+      phase: ctx.phase,
+      schema: REVIEW_SCHEMA,
+      agentType: "Explore",
+    });
+    if (!rev) {
+      report.unresolved.push({
+        stage: ctx.label,
+        id: "(review)",
+        content: "",
+        reason: `the ${model} reviewer of round ${n} gave no answer`,
+      });
+      await twoFailures({
+        unit: ctx.fb,
+        lane: ctx.lane,
+        wt: ctx.wt,
+        phase: ctx.phase,
+        design: ctx.design,
+        what: `the ${model} reviewer of round ${n} of ${ctx.label} gave no answer after its retry`,
+      });
+      return { empty: true, trigger: false, heavy: [], found: 0, extra };
+    }
+    const claimFindings = [];
+    for (const [i, claim] of rev.unmeasured.entries()) {
+      const f = await askClaim(ctx, claim, `${ctx.label}/${model}${n}/claim${i + 1}`);
+      if (f) claimFindings.push(f);
+    }
+    const pre = (f) => ({ ...f, id: `${ctx.label}/${model}${n}/${f.id}` });
+    const production = [...rev.production.map(pre), ...claimFindings, ...extra];
+    const findings = [...production, ...rev.other.map(pre)];
+    const heavyF = production.filter((f) => f.kind !== "suggestion" && f.score >= SCORE_MIN);
+    if (!findings.length) return { empty: true, trigger: false, heavy: [], found: 0 };
+    passes++;
+    const { resolutions } = await fixPass({ ...ctx, tag: `${model}${n}` }, findings);
+    const trigger = heavyF.some((f) => accepted(resolutions, f.id));
+    const next = ctx.checkAfter ? await ctx.checkAfter() : [];
+    return {
+      extra: next,
+      empty: false,
+      trigger,
+      heavy: heavyF,
+      found: findings.length,
+      previous: findings.map((f) => {
+        const r = resolutions.find((x) => x.id === f.id) || {};
+        return { ...f, resolution: r.resolution, resolutionEvidence: r.evidence };
+      }),
+    };
+  };
+  let r;
+  let heavyFirst = 0;
+  if (ctx.first === "sonnet") {
+    let previous = null;
+    for (let n = 1; n <= UNIT_ROUNDS; n++) {
+      r = await round("sonnet", n, previous);
+      if (n === 1) heavyFirst = r.heavy.length;
+      if (!r.trigger) return { heavyFirst, passes };
+      previous = r.previous;
+    }
+    for (const f of r.heavy)
+      open(f, `after ${UNIT_ROUNDS} rounds the fixes of the last round were not reviewed`);
+    return { heavyFirst, passes };
+  }
+  r = await round(ctx.first, 1, null);
+  heavyFirst = r.heavy.length;
+  // the findings of the last check, when no round is left to fix them, get one more fix pass
+  const done = async () => {
+    if (r && r.extra && r.extra.length) await fixPass({ ...ctx, tag: "checkend" }, r.extra);
+    return { heavyFirst, passes };
+  };
+  if (r.empty) return done();
+  let previous = r.previous;
+  let extra = r.extra || [];
+  if (ctx.first === "opus" && r.heavy.length >= SECOND_OPUS_AT) {
+    r = await round("opus", 2, previous, extra);
+    if (!r.empty) {
+      previous = r.previous;
+      extra = r.extra || [];
+    }
+  }
+  for (let n = 1; n <= CONFIRM_ROUNDS; n++) {
+    r = await round("sonnet", n, previous, extra);
+    if (!r.trigger) return done();
+    previous = r.previous;
+    extra = r.extra || [];
+  }
+  for (const f of r.heavy)
+    open(f, `after ${CONFIRM_ROUNDS} confirm rounds the fixes of the last round were not reviewed`);
+  return done();
+}

@@ -1,0 +1,5 @@
+{
+  "maxDepth": 4,
+  "dirs": ["incremental"],
+  "executablesIn": ["deps", "examples"]
+}

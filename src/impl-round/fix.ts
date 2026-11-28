@@ -1,0 +1,316 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import { ENV, MAX_RESTARTS, P } from "./config.ts";
+import { consult } from "./consult.ts";
+import { advise } from "./core/advice.ts";
+import { call } from "./core/call.ts";
+import { readList, readingText } from "./core/reads.ts";
+import { decide } from "./decide.ts";
+import { heavy } from "./heavy.ts";
+import { leaveOutPart, rescue, twoFailures } from "./recovery.ts";
+import { CHOICES, FIX_SCHEMA, GIT_SCHEMA } from "./schemas.ts";
+import { report } from "./state.ts";
+
+// ---------- the fix pass, fixups and the fold ----------
+export const fixPrompt = (
+  ctx,
+  findings,
+  decisions,
+  answers,
+) => `Work in the worktree ${ctx.wt}. ${ctx.where}
+${readingText(readList("fixer", ctx.fb), ctx.fb)}
+You fix the findings of a review. ${ENV(ctx.target)}.
+${decisions ? "Decisions for the escalated findings: " + JSON.stringify(decisions) : ""}
+${answers && answers.length ? "Decisions and advice already given for your questions: " + JSON.stringify(answers) : ""}
+Findings: ${JSON.stringify(findings)}
+Final reply: the schema.`;
+
+export const foldText = (ctx) =>
+  `The fold: the backup branch backup-${ctx.backupTag}, the base ${ctx.base}. ${ctx.foldNote || ""}`;
+
+export const fixupPrompt = (
+  ctx,
+  changes,
+) => `Work in the worktree ${ctx.wt}. You are the committer. ${readingText(readList("committer", ctx.fb), ctx.fb)}
+The job: the fixups of a fix pass in the range ${ctx.base}..HEAD, then the fold. The changes of the fixer, by the commit they belong to: ${JSON.stringify(changes)}.
+${foldText(ctx)}
+Final reply: ok, a note, and in detail the new sha of every commit that was changed.`;
+
+export const settlePrompt = (
+  site,
+  runFormat,
+) => `Work in the worktree ${site.wt}. You are the committer. ${readingText(readList("committer", site.fb), site.fb)}
+The job: settling the uncommitted changes in the range ${site.base}..HEAD${runFormat ? `, after the formatters ${P.formatCommands.join(" and ")}` : ""}.
+${foldText({ ...site, backupTag: `${(site.wt || "").split("/").pop()}-${site.label}-settle-${site.tag || "x"}`.replace(/[^A-Za-z0-9-]+/g, "-") })}
+Final reply: ok, and the remaining paths in "detail".`;
+export const settle = async (site, runFormat) => {
+  const r = await call("sonnet", settlePrompt(site, runFormat), {
+    label: `settle ${site.label}`,
+    phase: site.phase || "Implement",
+    schema: GIT_SCHEMA,
+    reads: readList("committer", site.fb),
+  });
+  if (!r)
+    await twoFailures({
+      unit: site.fb,
+      lane: site.lane,
+      wt: site.wt,
+      phase: site.phase,
+      what: `the settling of ${site.label} gave no answer after its retry`,
+    });
+  return r;
+};
+
+/**
+ * Questions go to the decision agent and advice requests to the adviser; both restart the fixer
+ * (MAX_RESTARTS). A fixer that reaches the limit, or dies, keeps its edits: the decision agent
+ * chooses what happens to them.
+ */
+export async function runFixer(ctx, findings, decisions) {
+  const answers = [];
+  let last = null;
+  for (let attempt = 0; attempt <= MAX_RESTARTS; attempt++) {
+    const fx = await heavy(() =>
+      call("sonnet", fixPrompt(ctx, findings, decisions, answers), {
+        reads: readList("fixer", ctx.fb),
+        label: `fix ${ctx.label} ${ctx.tag || ""}${decisions ? " escalated" : ""} ${attempt}`,
+        phase: ctx.phase,
+        schema: FIX_SCHEMA,
+      }),
+    );
+    if (!fx) break;
+    last = fx;
+    for (const o of fx.outsideFiles) report.deviations.push({ stage: ctx.label, ...o });
+    for (const x of fx.suppressions || []) report.suppressions.push({ stage: ctx.label, ...x });
+    const asks = fx.adviceRequests || [];
+    if (!fx.questions.length && !asks.length) return fx;
+    for (const q of fx.questions) {
+      const d = await decide({ unit: ctx.label, design: ctx.design, fb: ctx.fb, ...q });
+      answers.push({
+        question: q.question,
+        decision: d.decision,
+        basis: d.basis,
+        provisional: d.provisional,
+      });
+    }
+    for (const a of asks) {
+      const ad = await advise(ctx.label, ctx.wt, a.kind, a.question, a.context, ctx.fb);
+      answers.push({
+        adviceFor: a.question,
+        advice: ad ? ad.advice : "the adviser gave no answer",
+        basis: ad ? ad.basis : "",
+      });
+    }
+  }
+  const left = last
+    ? [
+        ...last.questions.map((q) => q.question),
+        ...(last.adviceRequests || []).map((a) => a.question),
+      ]
+    : [];
+  const c = await consult({
+    unit: ctx.label,
+    fb: ctx.fb,
+    wt: ctx.wt,
+    base: ctx.base,
+    design: ctx.design,
+    choices: CHOICES,
+    skipMeans:
+      "the fix is not made; the fixer's edits are saved as a patch and taken out, and the findings stay open",
+    what: last
+      ? `the fixer reached its restart limit (${MAX_RESTARTS} restarts) with these open: ${JSON.stringify(left)}`
+      : "the fixer gave no answer after one retry",
+    tried: `answers and advice given: ${JSON.stringify(answers)}`,
+    evidence: `the findings: ${JSON.stringify(findings.map((f) => ({ id: f.id, content: f.content })))}${last ? "; the last resolutions: " + JSON.stringify(last.resolutions) : ""}`,
+  });
+  if (c.choice === "stop")
+    throw new Error(`stop: the decision agent stopped the lane at ${ctx.label}: ${c.reason}`);
+  if (c.choice === "skip") {
+    const sv = await rescue({
+      ...ctx,
+      event: last ? "restart limit" : "skip",
+      why: "A fixer stopped at its limit and the decision agent chose skip",
+    });
+    return {
+      skipped: true,
+      note:
+        sv && sv.ok
+          ? `its edits are saved in ${sv.note}`
+          : `its edits could not be saved: ${sv ? sv.note : "no answer"}`,
+    };
+  }
+  if (c.choice === "partial") await leaveOutPart(ctx, c.leaveOut);
+  for (const q of left)
+    report.unresolved.push({
+      stage: ctx.label,
+      id: "(open at the limit)",
+      content: q,
+      reason: `the fixer stopped at its limit; the decision agent chose ${c.choice}`,
+    });
+  if (last) return last;
+  // no reply to work from: the edits go into the commits that touched their paths last
+  await settle(
+    {
+      wt: ctx.wt,
+      base: ctx.base,
+      label: ctx.label,
+      phase: ctx.phase,
+      tag: "kept",
+      fb: ctx.fb,
+      lane: ctx.lane,
+    },
+    true,
+  );
+  return {
+    resolutions: [],
+    changesByCommit: [],
+    outsideFiles: [],
+    questions: [],
+    note: `the fixer stopped; the decision agent chose ${c.choice} and its edits were folded`,
+  };
+}
+
+export async function fixPass(ctx, findings) {
+  const content = (id) => {
+    const f = findings.find((x) => x.id === id);
+    return f ? f.content : "";
+  };
+  const isSuggestion = (id) => (findings.find((x) => x.id === id) || {}).kind === "suggestion";
+  // a suggestion that is declined or not answered is listed with the suggestions, never as unresolved
+  const open = (id, reason) => {
+    const f = findings.find((x) => x.id === id) || {};
+    if (isSuggestion(id))
+      report.suggestions.push({
+        stage: ctx.label,
+        id,
+        content: f.content,
+        effect: f.effect || "",
+        evidence: f.evidence,
+        state: "not adopted",
+        note: reason,
+      });
+    else report.unresolved.push({ stage: ctx.label, id, content: content(id), reason });
+  };
+  let fx = await runFixer(ctx, findings, null);
+  if (fx.skipped) {
+    for (const f of findings) open(f.id, `the fixer stopped (${fx.note})`);
+    return { resolutions: [], fx: null };
+  }
+  let resolutions = fx.resolutions.filter((r) => r.resolution !== "escalated");
+  let all = fx.resolutions;
+  let changes = fx.changesByCommit;
+  // a finding without a resolution goes to the fixer once more
+  const missing = findings.filter((f) => !all.find((r) => r.id === f.id));
+  if (missing.length) {
+    const again = await runFixer(ctx, missing, null);
+    if (!again.skipped) {
+      resolutions = resolutions.concat(
+        again.resolutions.filter((r) => r.resolution !== "escalated"),
+      );
+      all = all.concat(again.resolutions);
+      changes = changes.concat(again.changesByCommit);
+    }
+  }
+  const escalated = all.filter((r) => r.resolution === "escalated");
+  if (escalated.length) {
+    const decisions = [];
+    for (const e of escalated) {
+      const f = findings.find((x) => x.id === e.id);
+      const d = await decide({
+        unit: ctx.label,
+        design: ctx.design,
+        fb: ctx.fb,
+        kind: "escalation",
+        question: `Finding ${e.id}: ${content(e.id)}. The fixer escalated it (${e.evidence}). Answer FIX or BACKLOG at the start of your decision.`,
+        context: f ? f.evidence : "",
+      });
+      decisions.push({
+        id: e.id,
+        decision: d.decision,
+        basis: d.basis,
+        provisional: d.provisional,
+      });
+      report.decisions.push({
+        stage: ctx.label,
+        id: e.id,
+        content: content(e.id),
+        decision: d.decision,
+        basis: d.basis,
+        provisional: d.provisional,
+      });
+    }
+    const f2 = await runFixer(
+      ctx,
+      escalated.map((e) => findings.find((x) => x.id === e.id)).filter(Boolean),
+      decisions,
+    );
+    if (!f2.skipped) {
+      for (const r of f2.resolutions) {
+        if (r.resolution === "escalated") open(r.id, `escalated a second time: ${r.evidence}`);
+        else resolutions.push(r);
+      }
+      changes = changes.concat(f2.changesByCommit);
+    } else {
+      for (const e of escalated) open(e.id, "the fixer failed on the escalated finding");
+    }
+  }
+  for (const f of findings)
+    if (
+      !resolutions.find((r) => r.id === f.id) &&
+      !report.unresolved.find((u) => u.stage === ctx.label && u.id === f.id)
+    )
+      open(f.id, fx.note || "no resolution returned");
+  for (const r of resolutions) {
+    const f = findings.find((x) => x.id === r.id) || {};
+    if (isSuggestion(r.id))
+      report.suggestions.push({
+        stage: ctx.label,
+        id: r.id,
+        content: f.content,
+        effect: f.effect || "",
+        evidence: f.evidence,
+        state: r.resolution === "fixed" ? "adopted" : "declined",
+        note: r.evidence,
+      });
+    else if (r.resolution === "rejected" || r.resolution === "declined")
+      report.rejected.push({
+        stage: ctx.label,
+        id: r.id,
+        content: content(r.id),
+        evidence: r.evidence,
+      });
+  }
+  if (changes.length) {
+    const g = await call(
+      "sonnet",
+      fixupPrompt(
+        {
+          ...ctx,
+          backupTag: `${(ctx.wt || "").split("/").pop()}-${ctx.label}-${ctx.tag || "x"}`.replace(
+            /[^A-Za-z0-9]+/g,
+            "-",
+          ),
+        },
+        changes,
+      ),
+      {
+        reads: readList("committer", ctx.fb),
+        label: `fixup ${ctx.label} ${ctx.tag || ""}`,
+        phase: ctx.phase,
+        schema: GIT_SCHEMA,
+      },
+    );
+    if (!g)
+      await twoFailures({
+        unit: ctx.fb,
+        lane: ctx.lane,
+        wt: ctx.wt,
+        phase: ctx.phase,
+        what: `the fixup and fold of ${ctx.label} gave no answer after its retry`,
+      });
+    if (!g || !g.ok) open("(fold)", `the fold failed: ${g ? g.note : "no answer"}`);
+    else if (ctx.afterFold) await ctx.afterFold(resolutions, ctx);
+  }
+  return { resolutions, fx };
+}

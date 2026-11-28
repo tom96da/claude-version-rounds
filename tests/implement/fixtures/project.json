@@ -1,0 +1,18 @@
+{
+  "runDirPrefix": "/tmp/wfmock-",
+  "buildEnv": "BUILD_DIR=<target> (the same environment on every call)",
+  "formatCommands": ["fmt-a --write", "fmt-b --all"],
+  "standards": { "what": "The standards", "dir": "std" },
+  "standardsCommitPaths": ["std/"],
+  "benchCpus": "4-5",
+  "restCpus": "0-3",
+  "benchOutputs": ["app", "app.bundle"],
+  "tools": {
+    "checks": "tools/checks.sh",
+    "worktreeSetup": "tools/setup.sh",
+    "benchBuild": "tools/bench-build.sh",
+    "benchRun": "tools/bench-run.sh",
+    "regenerable": "tools/regenerable.json"
+  },
+  "checkSteps": ["0", "1", "6", "9", "14"]
+}

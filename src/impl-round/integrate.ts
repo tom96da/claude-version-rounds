@@ -1,0 +1,604 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import { checkLoop, nextCheckSeq } from "./checks.ts";
+import { cleanupLanes } from "./cleanup.ts";
+import { BASE, P, UNIT_CHECK_ROUNDS } from "./config.ts";
+import { consult } from "./consult.ts";
+import { call } from "./core/call.ts";
+import { appendLedger } from "./core/decision/ledger.ts";
+import { oneDecision } from "./core/limit.ts";
+import { readList, readingText } from "./core/reads.ts";
+import { run } from "./core/run.ts";
+import { copyFeedback, unitCommit } from "./core/runner.ts";
+import { judged } from "./decide.ts";
+import { cleanStep } from "./lanes.ts";
+import {
+  ONE_LANE,
+  histOf,
+  lanes,
+  lineOf,
+  needClosure,
+  plan,
+  targetOf,
+  unitById,
+  wtOf,
+} from "./plan.ts";
+import { guard, recover } from "./recovery.ts";
+import { reviewStage } from "./review.ts";
+import { GIT_SCHEMA, INTEGRATE_SCHEMA } from "./schemas.ts";
+import {
+  baseOf,
+  bump,
+  inLane,
+  joined,
+  laneState,
+  madeLines,
+  prStarted,
+  recordedHead,
+  records,
+  report,
+  running,
+  unitsOf,
+  until,
+} from "./state.ts";
+
+/**
+ * ---------- the integrator: a join, a dependency on another lane and the PR chain ---------- the
+ * units of other lanes whose commits a line holds below its own, after a rebase onto one of them or
+ * onto a PR branch
+ */
+export const covered: Record<string, Set<any>> = {};
+export const coveredOf = (line) => (covered[line] = covered[line] || new Set());
+/**
+ * What a join or a rebase recorded, by the unit that started it: a rewind of that unit sets it back
+ */
+export const snaps = {};
+export let snapSeq = 0;
+export const snapshot = (id, lane) => {
+  if (snaps[id]) return;
+  const mine = (k) => k === lane || k.startsWith(`${lane}+`);
+  snaps[id] = {
+    seq: ++snapSeq,
+    shas: Object.fromEntries(
+      unitsOf(lane)
+        .filter((v) => records[v.id] && records[v.id].sha)
+        .map((v) => [v.id, records[v.id].sha]),
+    ),
+    covered: Object.fromEntries(
+      Object.entries(covered)
+        .filter(([k]) => mine(k))
+        .map(([k, s]) => [k, [...s]]),
+    ),
+    baseOf: Object.fromEntries(Object.entries(baseOf).filter(([k]) => mine(k))),
+  };
+};
+export const integratePrompt = (
+  job,
+  wt,
+  data,
+  fb,
+) => `Work in the worktree ${wt}. You are the integrator of the implementation round of ${args.version}. The job: ${job}.
+${readingText(readList("integrator", fb), fb)}
+${data}
+Final reply: the schema.`;
+/**
+ * Sonnet integrates; after a conflict whose two behaviours it could not keep, Opus does the job
+ * again before the question goes on. Every resolution goes to the decision record.
+ */
+export const integrator = async (label, job, wt, data, fb, lane) => {
+  const opts = {
+    label,
+    phase: "Integrate",
+    schema: INTEGRATE_SCHEMA,
+    reads: readList("integrator", fb),
+  };
+  let g = await call("sonnet", integratePrompt(job, wt, data, fb), opts);
+  await guard(label, lane, "Integrate");
+  if (g && !g.ok && String(g.unsolved || "").trim()) {
+    g = await call(
+      "opus",
+      `${integratePrompt(job, wt, data, fb)}\nA Sonnet integrator could not keep both behaviours of a conflict: ${g.unsolved}`,
+      { ...opts, label: `${label} opus` },
+    );
+    await guard(`${label} opus`, lane, "Integrate");
+  }
+  if (g && g.ok)
+    for (const c of g.conflicts || []) {
+      const q = { unit: fb, question: `Integration (${job}): a conflict in ${c.file}` };
+      const d = {
+        decision: `${c.resolution}${c.beyondMarkers ? ` (beyond the conflict markers: ${(c.paths || []).join(", ") || c.file})` : ""}`,
+        basis: "the resolution of the integrator",
+        citations: [],
+        measurements: [],
+      };
+      await oneDecision(async () =>
+        judged("integration", fb, q.question, d.decision, d, await appendLedger(q, d)),
+      );
+    }
+  return g;
+};
+export const newOf = (g, unit) => (g.commits.find((c) => c.unit === unit) || {}).new || "";
+/**
+ * The new commits of a line are recorded with unit-commit.mjs remap: exactly after the integrator,
+ * read from the log after the checks and a review folded them. A failed remap goes to the recovery
+ * role and is checked once more.
+ */
+export const remap = async (label, u, wt, input) => {
+  let v = await unitCommit(label, "Integrate", `remap ${wt}`, input);
+  if (!v.ok) {
+    await recover({
+      event: "failed unit record check",
+      unit: u.id,
+      lane: u.lane,
+      wt,
+      phase: "Integrate",
+      design: u.design,
+      what: `the record of the new commits (${label}) failed: ${v.errors.join("; ")}`,
+    });
+    v = await unitCommit(`${label} again`, "Integrate", `remap ${wt}`, input);
+  }
+  if (!v.ok)
+    return {
+      error: `the new commits (${label}) could not be recorded, so the lane stops: ${v.errors.join("; ")}`,
+    };
+  for (const x of v.units || []) if (records[x.unit]) records[x.unit].sha = x.new;
+  return { error: "", below: v.below };
+};
+/**
+ * After a join or a rebase: a resolution beyond the conflict markers is reviewed again, the
+ * script's checkLoop runs the unit checks on the new commits through the runner and the heavy-job
+ * queue (the integrator runs none), and the commits that a fold rewrote are recorded again.
+ */
+export const afterIntegration = async (u, tag, line, below, picked, g) => {
+  const beyond = (g.conflicts || []).filter((c) => c.beyondMarkers);
+  const design = [
+    ...new Set([u, ...picked.map((p) => unitById[p.unit])].map((v) => v.design)),
+  ].join(", ");
+  const site = {
+    id: `${u.id}-${tag}`,
+    fb: u.id,
+    lane: u.lane,
+    wt: wtOf(line),
+    target: targetOf(line),
+    base: below,
+    design,
+    phase: "Integrate",
+  };
+  if (beyond.length)
+    await reviewStage({
+      ...site,
+      kind: tag,
+      first: "sonnet",
+      label: site.id,
+      diff: `the commits ${below}..HEAD of this worktree after the ${tag}, above all the conflict resolutions beyond the markers: ${JSON.stringify(beyond)}`,
+      where: `The commits under review are ${below}..HEAD after the ${tag}.`,
+    });
+  const uc = await checkLoop(
+    { ...site, branch: `lane/${args.version}/${line}`, kind: "commit", rounds: UNIT_CHECK_ROUNDS },
+    [],
+    "fix",
+  );
+  for (const x of uc.red)
+    report.failures.push({
+      stage: `${site.id} checks`,
+      step: x.step,
+      what: x.command,
+      note: `the checks of the new commits after the ${tag} stay red`,
+    });
+  return (
+    await remap(`remap ${site.id} read`, u, wtOf(line), {
+      below,
+      units: picked.map((p) => ({ unit: p.unit, old: records[p.unit].sha })),
+    })
+  ).error;
+};
+/**
+ * The join: the first unit without a branch that needs a unit of a fork branch of its lane. The
+ * branch commits are cherry-picked into the lane in table order, and the child worktree's build
+ * output goes after the join.
+ */
+export const joinBranches = async (u) => {
+  const keys = [
+    ...new Set(
+      u.needs
+        .map((n) => unitById[n])
+        .filter((v) => v && v.lane === u.lane && v.branch !== undefined)
+        .map(lineOf),
+    ),
+  ].filter((k) => !joined.has(k));
+  if (!keys.length) return null;
+  const below = recordedHead(u.lane, u.id);
+  const picked = plan.units
+    .filter((v) => keys.includes(lineOf(v)) && records[v.id] && records[v.id].sha)
+    .map((v) => ({ unit: v.id, sha: records[v.id].sha }));
+  snapshot(u.id, u.lane);
+  if (picked.length) {
+    const wt = wtOf(u.lane);
+    const g = await integrator(
+      `integrate ${u.id} join`,
+      "the join of a fork",
+      wt,
+      `The lane: ${wt} (branch lane/${args.version}/${u.lane}), at ${below}. The fork branches: ${keys.join(", ")}. Their commits, in the order of the units table: ${JSON.stringify(picked)}.`,
+      u.id,
+      u.lane,
+    );
+    if (!g || !g.ok)
+      return {
+        what: `the join of ${keys.join(", ")} into the lane before ${u.id} failed: ${g ? g.unsolved || g.note : "no answer"}`,
+        at: below,
+      };
+    const r = await remap(`remap ${u.id} join`, u, wt, {
+      below,
+      units: picked.map((p) => ({ unit: p.unit, old: p.sha, new: newOf(g, p.unit) })),
+    });
+    if (r.error) return { stop: r.error };
+    for (const k of keys) joined.add(k);
+    const e = await afterIntegration(u, "join", u.lane, below, picked, g);
+    if (e) return { stop: e };
+  } else for (const k of keys) joined.add(k);
+  for (const k of keys) if (madeLines.has(k)) await cleanStep(`${k} join`, null, k, "all");
+  return null;
+};
+/**
+ * The units of other lanes that a unit needs and its line does not hold yet. The line's own commits
+ * are rebased onto the needed commit that holds all of them; when none does, onto the PR branch
+ * that holds them once its stage has run (the unit waits for it before it takes a unit slot);
+ * otherwise the decision agent decides.
+ */
+export const prOutcome = {};
+export const prIndexOf = (id) => plan.prs.findIndex((p) => p.units.includes(id));
+/**
+ * A commit of a PR whose stage started belongs to its PR branch: a rebase onto another lane replays
+ * only the commits of the line after it, so the new base must hold it
+ */
+export const inStartedPr = (id) => prStarted.has((plan.prs[prIndexOf(id)] || {}).id);
+export const keptOf = (u) =>
+  histOf[u.lane].filter(
+    (id) =>
+      unitById[id].lane === u.lane &&
+      inLane(unitById[id]) &&
+      records[id] &&
+      records[id].sha &&
+      inStartedPr(id),
+  );
+export const missingOf = (u, line) =>
+  [...needClosure(u)].filter(
+    (id) =>
+      unitById[id].lane !== u.lane &&
+      unitById[id].kind === "commit" &&
+      records[id] &&
+      records[id].sha &&
+      !coveredOf(line).has(id),
+  );
+export const fetchPlan = (u, line) => {
+  const miss = missingOf(u, line);
+  if (!miss.length) return null;
+  const all = [...miss, ...coveredOf(line), ...keptOf(u)];
+  const y = miss.find((id) => all.every((x) => x === id || needClosure(unitById[id]).has(x)));
+  if (y)
+    return {
+      onto: records[y].sha,
+      holds: [y, ...needClosure(unitById[y])],
+      what: `the commit of ${y}`,
+    };
+  const p = Math.max(...all.map(prIndexOf));
+  const own = prIndexOf(u.id) < 0 ? Infinity : prIndexOf(u.id);
+  if (p >= 0 && p < own)
+    return {
+      pr: p,
+      onto: plan.prs[p].branch,
+      holds: plan.prs.slice(0, p + 1).flatMap((x) => x.units),
+      what: `the PR branch ${plan.prs[p].branch}`,
+    };
+  return { none: miss };
+};
+export const waitsForPr = (u) => {
+  const f = fetchPlan(u, lineOf(u));
+  return !!f && f.pr !== undefined && !prOutcome[f.pr];
+};
+export const fetchLine = async (u, line) => {
+  const f = fetchPlan(u, line);
+  if (!f) return null;
+  const head = recordedHead(u.lane, u.id);
+  if (f.none || prOutcome[f.pr] === "failed")
+    return {
+      what: `${u.id} needs ${missingOf(u, line).join(", ")} of other lanes, and ${f.none ? "no commit of them holds all of them on one line" : `the PR ${plan.prs[f.pr].id} that would hold them was not built`}`,
+      at: head,
+    };
+  const ids =
+    u.branch === undefined
+      ? histOf[u.lane].filter((id) => inLane(unitById[id]))
+      : plan.units.filter((v) => lineOf(v) === line).map((v) => v.id);
+  const own = ids
+    .filter(
+      (id) => records[id] && records[id].sha && unitById[id].lane === u.lane && !inStartedPr(id),
+    )
+    .map((id) => ({ unit: id, sha: records[id].sha }));
+  snapshot(u.id, u.lane);
+  const wt = wtOf(line);
+  const from = own.length ? `${own[0].sha}^` : head;
+  const g = await integrator(
+    `integrate ${u.id} rebase`,
+    "a dependency on another lane",
+    wt,
+    `The line: ${wt} (branch lane/${args.version}/${line}). The new base: ${f.what}, ${f.onto}. The old base: ${from}. The commits of the line that are already there, in their order: ${JSON.stringify(own)}.`,
+    u.id,
+    u.lane,
+  );
+  if (!g || !g.ok)
+    return {
+      what: `the rebase of ${line} onto ${f.what} before ${u.id} failed: ${g ? g.unsolved || g.note : "no answer"}`,
+      at: head,
+    };
+  const r = await remap(`remap ${u.id} rebase`, u, wt, {
+    below: f.onto,
+    units: own.map((p) => ({ unit: p.unit, old: p.sha, new: newOf(g, p.unit) })),
+  });
+  if (r.error) return { stop: r.error };
+  baseOf[line] = r.below || f.onto;
+  for (const id of f.holds) coveredOf(line).add(id);
+  if (own.length) {
+    const e = await afterIntegration(u, "rebase", line, baseOf[line], own, g);
+    if (e) return { stop: e };
+  }
+  return null;
+};
+
+// ---------- 4. the integration chain ----------
+export let prevBranch = BASE;
+export const cleaned = new Set();
+
+/**
+ * Before the stage of a PR with several lanes: its lanes are held (no unit of them starts, the
+ * running ones finish), and the integrator rebases the PR's commits, lane segment by lane segment,
+ * onto the final tip of the PR below, each lane branch moving with its later commits; the new shas
+ * are recorded with remap. The stage runs in the worktree of the last segment, detached at the tip
+ * of the PR, so that its folds move no lane branch; the next PR chain rebases the later commits
+ * again.
+ */
+export const held = new Set();
+export let stageLane = ONE_LANE ? lanes[0] : null;
+/**
+ * The PR branches form one linear chain, and each is a pointer at the commit of the PR's last unit,
+ * made by unit-commit.mjs only after it checked the commits (no cherry-pick copy, no integration
+ * worktree). With one lane the PR stage runs in the lane worktree after the last unit of each PR,
+ * before the next unit starts; with several lanes it runs in the worktree of the lane of the PR's
+ * last commit, after the PR chain.
+ */
+export let STAGE_WT = ONE_LANE ? wtOf(lanes[0]) : null;
+export let STAGE_TARGET = ONE_LANE ? targetOf(lanes[0]) : null;
+export const chainPr = async (pr, segs) => {
+  const ls = segs.map((s) => s.lane);
+  for (const l of ls) held.add(l);
+  bump();
+  await until(() => !plan.units.some((v) => ls.includes(v.lane) && running.has(v.id)));
+  const last = ls[ls.length - 1];
+  const moved = segs.map((s) => {
+    const h = histOf[s.lane].filter((id) => inLane(unitById[id]) && records[id] && records[id].sha);
+    return {
+      lane: s.lane,
+      worktree: wtOf(s.lane),
+      branch: `lane/${args.version}/${s.lane}`,
+      commits: h.slice(h.indexOf(s.ids[0])).map((id) => ({ unit: id, sha: records[id].sha })),
+      last: s.ids[s.ids.length - 1],
+    };
+  });
+  const g = await integrator(
+    `integrate ${pr.id}`,
+    "the PR chain",
+    wtOf(last),
+    `The PR ${pr.id}, onto the final tip of the PR below, ${prevBranch}. Its lane segments in order (each with the lane, its worktree, its branch, the commits from the segment on, and the last unit of the segment): ${JSON.stringify(moved)}. Leave the worktree ${wtOf(last)} detached at the new commit of ${moved[moved.length - 1].last}.`,
+    pr.id,
+    last,
+  );
+  if (!g || !g.ok)
+    return {
+      error: `the PR chain of ${pr.id} onto ${prevBranch} failed: ${g ? g.unsolved || g.note : "no answer"}`,
+    };
+  let below = prevBranch;
+  for (const [i, m] of moved.entries()) {
+    const r = await remap(`remap ${pr.id} ${m.lane}`, unitById[m.last], m.worktree, {
+      below,
+      head: m.branch,
+      units: m.commits.map((c) => ({ unit: c.unit, old: c.sha, new: newOf(g, c.unit) })),
+    });
+    if (r.error) return { error: r.error };
+    below = records[m.last].sha;
+    // the lane holds the PRs below and the segments before its own; a later unit fetches what else it needs again
+    covered[m.lane] = new Set([
+      ...plan.prs.slice(0, plan.prs.indexOf(pr)).flatMap((p) => p.units),
+      ...segs.slice(0, i).flatMap((s) => s.ids),
+    ]);
+  }
+  for (const l of ls) if (l !== last) held.delete(l);
+  bump();
+  stageLane = last;
+  STAGE_WT = wtOf(last);
+  STAGE_TARGET = targetOf(last);
+  return { error: "", conflicts: g.conflicts || [] };
+};
+
+export async function integrate(pr, index) {
+  prStarted.add(pr.id);
+  // the commits of the PR in the order of the chain: lane segment by lane segment, the lanes in the order of the plan, each
+  // in the order of the commits of its lane after the joins
+  const segs = lanes
+    .map((l) => ({
+      lane: l,
+      ids: histOf[l].filter((id) => pr.units.includes(id) && records[id] && records[id].sha),
+    }))
+    .filter((s) => s.ids.length);
+  const units = segs.flatMap((s) => s.ids.map((id) => records[id]));
+  const missing = pr.units.filter(
+    (id) =>
+      unitById[id].kind === "commit" && !(records[id] && (records[id].sha || records[id].skipped)),
+  );
+  if (missing.length)
+    report.failedUnits.push({
+      unit: `${pr.id}`,
+      reason: `units without a commit: ${missing.join(", ")}`,
+    });
+  if (!units.length) {
+    report.prs.push({
+      pr: pr.id,
+      branch: pr.branch,
+      integrated: false,
+      note: "no unit of the PR has a commit",
+    });
+    return "empty";
+  }
+  await copyFeedback(pr.id, "Integrate");
+  const design = [...new Set(pr.units.map((id) => unitById[id].design))].join(", ");
+  let conflicts = [];
+  if (!ONE_LANE) {
+    const r = await chainPr(pr, segs);
+    if (r.error) {
+      // skip leaves this PR out and builds the next one on the PR below; stop ends the chain of PRs
+      const c = await consult({
+        unit: pr.id,
+        fb: pr.id,
+        wt: wtOf(segs[segs.length - 1].lane),
+        base: prevBranch,
+        design,
+        what: r.error,
+        evidence: "",
+        choices: ["skip", "stop"],
+        skipMeans: "this PR is not built, and the next PR is built on the PR below",
+      });
+      report.prs.push({
+        pr: pr.id,
+        branch: pr.branch,
+        integrated: false,
+        note: `${r.error}; ${c.choice === "skip" ? "skipped" : "stopped"} by the decision agent: ${c.reason}`,
+      });
+      return c.choice === "skip" ? "skipped" : false;
+    }
+    conflicts = r.conflicts;
+  }
+  // the commits of the PR end at the head of the stage worktree, and the branch points at its last commit
+  const lastRec = units[units.length - 1];
+  const point = (when) =>
+    unitCommit(`point ${pr.id} ${when}`, "Integrate", `point ${STAGE_WT} ${pr.branch}`, {
+      sha: when === "before" ? lastRec.sha : "HEAD",
+      below: prevBranch,
+      atHead: true,
+      units: units.map((r) => ({ unit: r.unit, subject: r.subject || unitById[r.unit].title })),
+      standardsPaths: P.standardsCommitPaths,
+    });
+  const p0 = await point("before");
+  if (!p0.ok) {
+    report.prs.push({
+      pr: pr.id,
+      branch: pr.branch,
+      integrated: false,
+      note: `the branch ${pr.branch} was not made: ${p0.errors.join("; ")}`,
+    });
+    return false;
+  }
+  const g = {
+    ok: true,
+    conflicts,
+    commits: units.map((r) => ({
+      unit: r.unit,
+      sha: r.sha,
+      message: r.subject || unitById[r.unit].title,
+    })),
+  };
+  // lanes whose units are all integrated are not needed any more, except the one of the stage
+  const idx = index;
+  const doneLanes = lanes.filter(
+    (l) =>
+      !ONE_LANE &&
+      l !== stageLane &&
+      !cleaned.has(l) &&
+      laneState[l] === "ended" &&
+      unitsOf(l).every((u) => records[u.id]) &&
+      !plan.units.some(
+        (v) => !records[v.id] && [...needClosure(v)].some((id) => unitById[id].lane === l),
+      ) &&
+      unitsOf(l)
+        .filter((u) => u.kind === "commit")
+        .every((u) => plan.prs.findIndex((p) => p.units.includes(u.id)) <= idx),
+  );
+  if (doneLanes.length) {
+    for (const l of doneLanes) cleaned.add(l);
+    await cleanupLanes(doneLanes, pr.branch, false);
+  }
+  const below = prevRed;
+  const site = {
+    id: pr.id,
+    branch: pr.branch,
+    wt: STAGE_WT,
+    target: STAGE_TARGET,
+    base: prevBranch,
+    kind: "pr",
+    phase: "Integrate",
+    fb: pr.id,
+    lane: stageLane,
+  };
+  const first = await checkLoop(site, below, "fix");
+  prevRed = first.red;
+  const opus = await reviewStage({
+    kind: "pr",
+    fb: pr.id,
+    lane: site.lane,
+    first: "opus",
+    label: `${pr.id}`,
+    phase: "Integrate",
+    wt: STAGE_WT,
+    target: STAGE_TARGET,
+    base: prevBranch,
+    diff: `the PR ${pr.id}: the commits ${prevBranch}..HEAD of this worktree (git diff ${prevBranch}..HEAD; ${pr.branch} points at its head)`,
+    where: `The PR under review is ${pr.id}: the commits ${prevBranch}..HEAD, checked out in this worktree. Its head is the last commit of the PR; the branch ${pr.branch} is moved to it after the review.`,
+    design,
+    known: first.diagnosed.length ? first.diagnosed : first.red.length ? first.red : null,
+    checkAfter: async () =>
+      (await checkLoop({ ...site, id: `${pr.id}-o${nextCheckSeq()}` }, below, "diagnose"))
+        .diagnosed,
+  });
+  let after = first;
+  if (first.red.length || opus.passes > 0)
+    after = await checkLoop({ ...site, id: `${pr.id}-after-opus` }, below, "fix");
+  prevRed = after.red;
+  // the folds of the stage rewrote the commits of the PR: the branch moves to the head, checked again
+  const p = await point("after");
+  if (!p.ok) {
+    report.prs.push({
+      pr: pr.id,
+      branch: pr.branch,
+      integrated: false,
+      note: `${pr.branch} could not be moved to the head after the PR stage: ${p.errors.join("; ")}`,
+    });
+    return false;
+  }
+  if (ONE_LANE) records[lastRec.unit].sha = p.sha;
+  g.commits[g.commits.length - 1].sha = p.sha;
+  // several lanes: the stage worktree goes back to its lane branch, whose later commits the next PR chain rebases
+  if (!ONE_LANE) {
+    const b = await run(
+      "haiku",
+      `Work in the worktree ${STAGE_WT}. Run git switch lane/${args.version}/${stageLane} and return ok true when it exits 0, otherwise ok false with its output as "note".`,
+      { label: `head ${pr.id} back`, phase: "Integrate", schema: GIT_SCHEMA },
+    );
+    if (!b || !b.ok)
+      report.unresolved.push({
+        stage: pr.id,
+        id: "(stage worktree)",
+        content: "",
+        reason: `${STAGE_WT} did not go back to its lane branch: ${b ? b.note : "no answer"}`,
+      });
+  }
+  prevBranch = pr.branch;
+  report.prs.push({
+    pr: pr.id,
+    branch: pr.branch,
+    integrated: true,
+    conflicts: g.conflicts,
+    commits: g.commits,
+    redSteps: after.red,
+    opusHeavyFindings: opus.heavyFirst,
+  });
+  return true;
+}
+export let prevRed = [];

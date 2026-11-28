@@ -1,0 +1,33 @@
+{
+  "version": "pin-tests",
+  "decisions": "Decisions P1 to P9 of tmp/design/pin-tests/00-PLAN.md (P3 and P8 were rewritten on 2026-11-19; the designs follow the new P3)",
+  "designs": [
+    {
+      "letter": "A",
+      "file": "A-harness-ops.md",
+      "model": "opus",
+      "scope": "P2 to P4: the new Harness operations of inca-host (mouse down and up, move to a point, window activation, IME composition, clipboard, scroll with modifiers, key repeat), their promises, the test platform routes they need (gpui test platform, third_party/zed), the Harness tests that pin each promise, and the existing Harness tests that pin bridge behaviour or reach internals"
+    },
+    {
+      "letter": "B",
+      "file": "B-pin-existing-ops.md",
+      "model": "opus",
+      "scope": "P1, P3, P5: the gaps that today's Harness can pin (hover over and out and related targets, Space, link, disabled and canceled-key clicks, focus requested in a focus listener, Menu and Shift+F10, scroll events and scrollIntoView, wheel chaining, event flag values, text input beyond typing, click event order): test viewpoints per behaviour for the root inca-tests crate, fixtures, and the standard or Chromium expectation of each"
+    },
+    {
+      "letter": "C",
+      "file": "C-pin-new-ops.md",
+      "model": "opus",
+      "scope": "P1, P3, P5: the gaps that need the operations of design A (window activation, pointer capture, scrollbar thumb and track, IME composition, key repeat and modifier-only keys, clipboard, a press and a release on two nodes): test viewpoints per behaviour, fixtures, the expectation of each, and the order in which they can land after A"
+    }
+  ],
+  "units": {
+    "letter": "U",
+    "file": "01-UNITS.md",
+    "model": "sonnet",
+    "scope": "units, order, file-conflict table, commit split (test commits are title-only), modules touched, and the PR cut: as few PRs as the limit of 100 changed files allows, built from the settled designs A to C; no CHANGELOG line (no user-visible change)"
+  },
+  "criteria": "A COVERAGE finding is one whose fix changes what a test pins (a behaviour group, an expectation, a viewpoint), a Harness promise, a Harness signature, the route into the gpui test platform, the order of units, or a claim about browser or host behaviour. Test names, row counts, wording, line numbers, ids, document layout, file counts under 100 and two viewpoints that repeat each other (delete one) are OTHER findings. A claim about browser or host behaviour that no measure-results file answers is neither: list it only in \"unmeasured\". Never skip a finding: put each in one list.\nPut every COVERAGE finding in the list named production and score it from 1 to 10 (frequency times severity if the design is built as written) with a one-line scoreReason that cites the finding. Anchors, used as written: 9-10 an expectation that contradicts the Web standard or Chromium and would lock a bug in, a Harness operation with no route so that a whole group cannot be built, or a test that cannot fail on a top gap (window activation, pointer capture, click order, scrollbar); 7-8 a behaviour group of audit-test-gaps.md with no viewpoint, a viewpoint that cannot detect the change a move is likely to make, an ambiguous Harness promise, or a unit order that cannot be built as written; 4-6 a missed branch or edge inside a covered group, a timing or platform dependence that is not a parameter, or a weak assertion (a log checked with contains or ends_with); 1-3 almost never hit, or a small cost. Score all findings of the report on one scale.\nUnder P3 a test pins what the host does today. A row that leaves a host behaviour unpinned because the host differs from its reference (the standard where it decides, Chromium only where the standard is open), or because a measurement is missing, is a behaviour group with no viewpoint: it is a COVERAGE finding scored 7 to 8; a design without a \"Pinned without a measurement\" section listing the tests pinned without a measurement is a COVERAGE finding scored 7. A difference that stays pinned as the host gives it needs its BACKLOG fact (the entry names the test) and a test name without a mark.",
+  "skipWrite": true,
+  "skipMeasure": true
+}

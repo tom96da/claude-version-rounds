@@ -1,0 +1,245 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import { DIR, REPO } from "./config.ts";
+import { call } from "./core/call.ts";
+import { appendLedger } from "./core/decision/ledger.ts";
+import { oneDecision } from "./core/limit.ts";
+import { readList, readingText } from "./core/reads.ts";
+import { judged } from "./decide.ts";
+import {
+  PLAN_RUN,
+  applyPlan,
+  checkCandidate,
+  clone,
+  deferIn,
+  plan,
+  planCandidate,
+  planWarnings,
+  unitById,
+} from "./plan.ts";
+import { recover } from "./recovery.ts";
+import { PLAN_CHOICES, WAYS, consultSchema } from "./schemas.ts";
+import { records, report, running } from "./state.ts";
+
+/**
+ * ---------- consultation ---------- A failure that the checks do not decide goes to the decision
+ * agent as a ticket: what happened, what was tried, the evidence, the diff and the design. It
+ * always chooses (roles/decider.md); the script applies the choice.
+ */
+export const consultPrompt = (
+  t,
+) => `Work in ${REPO}. You are the decision agent of the implementation round of ${args.version}. A consultation.
+${readingText(readList("decider", t.fb), t.fb)}
+Where: ${t.unit} (worktree ${t.wt}). What happened: ${t.what}
+What was tried: ${t.tried || "nothing more"}
+Evidence: ${t.evidence || "none"}
+The diff: run git -C ${t.wt} status and git -C ${t.wt} diff ${t.base || "HEAD"} yourself. The design: ${t.design || DIR + "/00-PLAN.md"}${t.section ? ", section " + t.section : ""}.
+Choose one of ${JSON.stringify(t.choices)}.${t.skipMeans ? ` At this place skip means: ${t.skipMeans}.` : ""}${t.choices.some((c) => PLAN_CHOICES.includes(c)) ? ` The live plan is ${PLAN_RUN} when the plan changed in this run, otherwise ${DIR}/units.json.` : ""}
+${(t.dependents || []).length ? `The units that depend on ${t.unit} through needs ("direct": their needs name ${t.unit}): ${JSON.stringify(t.dependents)}.` : ""}
+Final reply: the schema.`;
+/**
+ * A skip names a way for every dependent, and "continue" is refused for a dependent whose needs
+ * name the skipped unit or a dependent that is skipped in the same answer
+ */
+export const refusedContinue = (deps, ways) =>
+  deps.filter(
+    (x) =>
+      ways.get(x.unit) === "continue" &&
+      (x.direct || unitById[x.unit].needs.some((n) => ways.get(n) === "skip")),
+  );
+export const cascadeProblem = (d, deps) => {
+  if (!d || d.choice !== "skip" || !deps.length) return "";
+  const ways = new Map<string, any>((d.dependents || []).map((x) => [x.unit, x.way]));
+  const missing = deps.filter((x) => !WAYS.includes(ways.get(x.unit))).map((x) => x.unit);
+  const direct = refusedContinue(deps, ways).map((x) => x.unit);
+  return [
+    missing.length ? `no way is given for ${missing.join(", ")}` : "",
+    direct.length
+      ? `continue is refused for ${direct.join(", ")}, whose needs name the skipped unit or a unit skipped in this answer`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("; ");
+};
+/**
+ * A skip that defers dependents behind named units, and a plan choice, are checked on the live plan
+ * before they hold
+ */
+export const reviewAnswer = async (d, t, deps): Promise<any> => {
+  const cascade = cascadeProblem(d, deps);
+  if (!d) return { problem: "" };
+  if (PLAN_CHOICES.includes(d.choice)) {
+    const p = await planCandidate(d, t);
+    return { ...p, problem: [cascade, p.problem || ""].filter(Boolean).join("; ") };
+  }
+  const placed =
+    d.choice === "skip"
+      ? (d.dependents || []).filter((x) => x.way === "defer" && String(x.after || "").trim())
+      : [];
+  if (cascade || !placed.length) return { problem: cascade };
+  const bad = placed.filter(
+    (x) =>
+      !unitById[x.unit] ||
+      !unitById[x.after.trim()] ||
+      x.after.trim() === x.unit ||
+      records[x.unit] ||
+      running.has(x.unit),
+  );
+  if (bad.length)
+    return {
+      problem: `a dependent cannot be deferred behind the unit named: ${bad.map((x) => `${x.unit} after "${x.after}"`).join(", ")}`,
+    };
+  const cand = { units: clone(plan.units), prs: clone(plan.prs) };
+  const notes = placed
+    .flatMap((x) => [
+      `${x.unit} goes behind ${x.after.trim()}`,
+      deferIn(cand.units, cand.prs, x.unit, x.after.trim()),
+    ])
+    .filter(Boolean);
+  const p = await checkCandidate(cand, notes, `${t.unit} dependents`);
+  return { ...p, problem: p.problem || "", placed: p.problem ? [] : placed.map((x) => x.unit) };
+};
+export const consult = (t) =>
+  oneDecision(async () => {
+    const deps = t.dependents || [];
+    const opts = {
+      phase: "Decide",
+      schema: consultSchema(t.choices, deps),
+      retry: false,
+      reads: readList("decider", t.fb),
+    };
+    let d = await call("opus", consultPrompt(t), { ...opts, label: `consult ${t.unit}` });
+    let rv = await reviewAnswer(d, t, deps);
+    if (rv.problem) {
+      const again = await call(
+        "opus",
+        `${consultPrompt(t)}\nYour answer was refused: ${rv.problem}. Answer again.`,
+        { ...opts, label: `consult ${t.unit} again` },
+      );
+      if (again) {
+        d = again;
+        rv = await reviewAnswer(d, t, deps);
+      }
+    }
+    // a dead agent is no decision: skip saves the edits, so nothing is lost
+    const fallback = t.choices.includes("skip") ? "skip" : t.choices[0];
+    const c = {
+      ...(d || {
+        choice: fallback,
+        reason: "the decision agent gave no answer",
+        basis: "",
+        leaveOut: "",
+        citations: [],
+        designChange: "",
+      }),
+    };
+    // a plan change that is still refused after the second answer does not hold: the place goes on by its fallback
+    if (d && PLAN_CHOICES.includes(d.choice) && rv.problem) {
+      planWarnings.push({
+        after: `consult ${t.unit}`,
+        warning: `the ${d.choice} of the decision agent was refused twice, so ${fallback} holds: ${rv.problem}`,
+      });
+      Object.assign(c, {
+        choice: fallback,
+        refused: d.choice,
+        reason: `${d.reason} (the ${d.choice} was refused: ${rv.problem})`,
+      });
+    }
+    // a dependent without a way, or with a refused continue, is deferred, as all of them are when no answer came
+    const ways = new Map<string, any>(((d && d.dependents) || []).map((x) => [x.unit, x]));
+    const wayOf = new Map([...ways].map(([k, x]) => [k, x.way]));
+    const refused = new Set(refusedContinue(deps, wayOf).map((x) => x.unit));
+    const placed = new Set(c.choice === "skip" && !rv.problem ? rv.placed || [] : []);
+    c.dependents =
+      c.choice === "skip"
+        ? deps.map((dep) => {
+            const x = ways.get(dep.unit);
+            return x && WAYS.includes(x.way) && !refused.has(dep.unit)
+              ? {
+                  ...x,
+                  direct: dep.direct,
+                  ...(x.way === "defer" ? { placed: placed.has(dep.unit) } : {}),
+                }
+              : {
+                  unit: dep.unit,
+                  direct: dep.direct,
+                  way: "defer",
+                  missing: "",
+                  instead: "",
+                  after: "",
+                  placed: false,
+                  by: "script",
+                };
+          })
+        : [];
+    const ways2 = c.dependents.map(
+      (x) =>
+        `${x.unit}: ${x.way}${x.way === "continue" ? ` (missing: ${x.missing}; instead: ${x.instead})` : ""}${x.placed ? ` behind ${x.after}` : ""}${x.by ? " (set by the script)" : ""}`,
+    );
+    const cd = {
+      decision: `${c.choice}: ${c.reason}${c.leaveOut ? " (left out: " + c.leaveOut + ")" : ""}${ways2.length ? "; the dependents: " + ways2.join(", ") : ""}`,
+      basis: c.basis,
+      citations: c.citations,
+      measurements: [],
+      provisional: !d,
+    };
+    const what = `Consultation: ${t.what}`;
+    const lg = await appendLedger(
+      { unit: t.unit, question: what },
+      cd,
+      c.designChange ? ["design change"] : [],
+    );
+    judged("consultation", t.unit, t.what, cd.decision, cd, lg);
+    const verified = !!(lg && lg.basisVerified);
+    const reasons = [
+      ...(!d || !verified ? ["provisional"] : []),
+      ...(c.designChange ? ["design change"] : []),
+    ];
+    if (reasons.length)
+      report.reportAfterwards.push({
+        unit: t.unit,
+        kind: "consultation",
+        question: what,
+        decision: cd.decision,
+        basis: c.basis,
+        reportAfterwards: reasons,
+        ...(c.designChange ? { designChange: c.designChange } : {}),
+        ...(verified
+          ? {}
+          : { unverified: lg ? lg.unverified : ["the ledger call gave no answer"] }),
+      });
+    report.consultations.push({
+      unit: t.unit,
+      what: t.what,
+      choice: c.choice,
+      reason: c.reason,
+      basis: c.basis,
+      leaveOut: c.leaveOut,
+      ...(c.dependents.length ? { dependents: c.dependents } : {}),
+    });
+    // the checked change holds from here: a defer, move or split, or the deferred dependents of a skip; a rewind is carried
+    // out by the lane after the drain
+    if (!rv.problem && rv.cand && (PLAN_CHOICES.includes(c.choice) || placed.size))
+      await applyPlan(rv, t, c);
+    if (c.choice === "rewind") c.rewind = rv.rewind;
+    return c;
+  });
+/**
+ * An answer that changes the purpose or the specification of a design is carried out by the
+ * recovery role, which adapts the design files; the decision agent flagged it "report afterwards".
+ */
+export const consultAndCarry = async (t) => {
+  const c = await consult(t);
+  if (String(c.designChange || "").trim() && c.choice !== "stop")
+    await recover({
+      event: "design change",
+      unit: t.unit,
+      lane: t.lane,
+      wt: t.wt,
+      phase: "Implement",
+      design: t.design,
+      what: `the decision agent answered ${c.choice} and changed a design: ${c.designChange}. Adapt the design files that the change touches (the later designs included) and say what you changed.`,
+    });
+  return c;
+};

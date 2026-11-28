@@ -1,0 +1,346 @@
+// usage: node check-units.mjs <units.json> [repo root, default: the working directory]
+// Prints {"ok":bool,"errors":[...],"warnings":[...]} and exits 1 when errors is not empty.
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+const file = process.argv[2];
+const root = process.argv[3] ?? process.cwd();
+const errors = [];
+const warnings = [];
+const err = (m) => errors.push(m);
+
+const exists = async (p) => {
+  try {
+    return await readFile(p, "utf8");
+  } catch {
+    return null;
+  }
+};
+const isStr = (v) => typeof v === "string" && v.length > 0;
+const isStrs = (v) => Array.isArray(v) && v.every(isStr);
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+let t;
+try {
+  t = JSON.parse(await readFile(file, "utf8"));
+} catch (e) {
+  console.log(
+    JSON.stringify({ ok: false, errors: [`cannot read ${file}: ${e.message}`], warnings }),
+  );
+  process.exit(1);
+}
+
+if (!isStr(t.version)) err("version is missing");
+if (!Array.isArray(t.prs) || !t.prs.length) err("prs is missing or empty");
+if (!Array.isArray(t.units) || !t.units.length) err("units is missing or empty");
+if (t.sharedFiles !== undefined && !isStrs(t.sharedFiles))
+  err("sharedFiles is not a list of paths");
+if (errors.length) {
+  console.log(JSON.stringify({ ok: false, errors, warnings }));
+  process.exit(1);
+}
+
+const KINDS = ["commit", "measure", "task"];
+const MODELS = ["sonnet", "haiku"];
+const byId = new Map();
+for (const u of t.units) {
+  if (!isStr(u.id)) {
+    err("a unit has no id");
+    continue;
+  }
+  if (byId.has(u.id)) err(`unit id ${u.id} is not unique`);
+  byId.set(u.id, u);
+  if (!isStr(u.design)) err(`${u.id}: design is missing`);
+  if (!isStr(u.section)) err(`${u.id}: section is missing`);
+  if (!MODELS.includes(u.model)) err(`${u.id}: model is not one of ${MODELS.join(", ")}`);
+  if (!isStr(u.lane)) err(`${u.id}: lane is missing`);
+  else if (!/^[A-Za-z0-9_-]+$/.test(u.lane) || u.lane === "integration") err(`${u.id}: lane ${u.lane} must be letters, digits, _ or - and not "integration"`);
+  if (!isStrs(u.needs)) err(`${u.id}: needs is not a list of ids`);
+  // after: units that should finish first (an order dependency); the unit runs even when one of them failed
+  if (u.after === undefined) u.after = [];
+  else if (!isStrs(u.after)) err(`${u.id}: after is not a list of ids`);
+  if (!KINDS.includes(u.kind)) err(`${u.id}: kind is not one of ${KINDS.join(", ")}`);
+  if (u.kind === "commit" && !isStr(u.title)) err(`${u.id}: a commit unit has no title`);
+  if (!isStrs(u.files)) err(`${u.id}: files is not a list of paths`);
+  if (!isStrs(u.checks)) err(`${u.id}: checks is not a list of commands`);
+  if (u.bench !== undefined && !["baseline", "gate"].includes(u.bench)) err(`${u.id}: bench is not baseline or gate`);
+  if (!isStrs(u.measureRequests)) err(`${u.id}: measureRequests is not a list of ids`);
+  // the branch names the child worktree and its git branch beside the lane's
+  if (u.branch !== undefined && !(isStr(u.branch) && /^[A-Za-z0-9_-]+$/.test(u.branch))) err(`${u.id}: branch is not a name of letters, digits, _ or -`);
+}
+if (errors.length) {
+  console.log(JSON.stringify({ ok: false, errors, warnings }));
+  process.exit(1);
+}
+
+// needs and after name a unit, no cycle
+for (const u of t.units) {
+  for (const n of u.needs) if (!byId.has(n)) err(`${u.id}: needs ${n}, which is not a unit`);
+  for (const n of u.after) if (!byId.has(n)) err(`${u.id}: after ${n}, which is not a unit`);
+  for (const n of u.after) if (u.needs.includes(n)) err(`${u.id}: ${n} is in both needs and after`);
+}
+// The units before a unit in its lane count as needs, since a lane runs its units one after another. A unit of a fork
+// branch follows the unit before it in its branch, the first one the lane unit before the fork; a unit without a branch
+// skips the branch units before it, and a join (a lane unit that needs a unit of a branch) follows the last unit of that branch.
+const branchOf = (u) => (u.branch === undefined ? null : `${u.lane}\u0000${u.branch}`);
+const prevInLane = new Map();
+const lastOfBranch = new Map();
+{
+  const lastTrunk = new Map();
+  for (const u of t.units) {
+    const b = branchOf(u);
+    const prev = b ? (lastOfBranch.has(b) ? lastOfBranch.get(b) : lastTrunk.get(u.lane)) : lastTrunk.get(u.lane);
+    prevInLane.set(u.id, prev === undefined ? [] : [prev]);
+    if (b) lastOfBranch.set(b, u.id);
+    else lastTrunk.set(u.lane, u.id);
+  }
+  for (const u of t.units) {
+    if (branchOf(u)) continue;
+    for (const n of u.needs) {
+      const k = byId.has(n) && byId.get(n).lane === u.lane ? branchOf(byId.get(n)) : null;
+      if (k && !prevInLane.get(u.id).includes(lastOfBranch.get(k))) prevInLane.get(u.id).push(lastOfBranch.get(k));
+    }
+  }
+}
+const state = new Map();
+const visit = (id, stack) => {
+  if (state.get(id) === 2) return;
+  if (state.get(id) === 1) {
+    err(`needs and after are circular: ${[...stack, id].join(" -> ")}`);
+    return;
+  }
+  state.set(id, 1);
+  const deps = [...byId.get(id).needs, ...byId.get(id).after, ...prevInLane.get(id)];
+  for (const n of deps) if (byId.has(n)) visit(n, [...stack, id]);
+  state.set(id, 2);
+};
+for (const id of byId.keys()) visit(id, []);
+
+// lane order: a unit never needs a unit that comes later in the same lane
+const laneIndex = new Map();
+for (const u of t.units) {
+  const list = laneIndex.get(u.lane) ?? [];
+  list.push(u.id);
+  laneIndex.set(u.lane, list);
+}
+for (const u of t.units) {
+  const list = laneIndex.get(u.lane);
+  for (const n of [...u.needs, ...u.after]) {
+    const other = byId.get(n);
+    if (other && other.lane === u.lane && list.indexOf(n) > list.indexOf(u.id))
+      err(`${u.id}: needs ${n}, which comes later in lane ${u.lane}`);
+  }
+}
+
+// fork branches: a unit of a branch needs no unit of another branch, and a join comes after the last unit of every branch
+// that it needs
+for (const u of t.units) {
+  for (const n of u.needs) {
+    const o = byId.get(n);
+    const k = o && branchOf(o);
+    if (!k) continue;
+    if (branchOf(u) && branchOf(u) !== k) err(`${u.id} (branch ${u.branch}) needs ${n} of another branch ${o.branch}`);
+    const last = lastOfBranch.get(k);
+    const list = laneIndex.get(u.lane);
+    if (!branchOf(u) && o.lane === u.lane && list.indexOf(last) > list.indexOf(u.id))
+      err(`${u.id} joins the branch ${o.branch} of lane ${u.lane} before its last unit ${last}`);
+  }
+}
+// every branch is joined: a unit of its lane without a branch needs one of its units
+for (const [k, last] of lastOfBranch) {
+  const lane = byId.get(last).lane;
+  const joined = t.units.some((u) => u.lane === lane && !branchOf(u) && u.needs.some((n) => byId.has(n) && branchOf(byId.get(n)) === k));
+  if (!joined) err(`the branch ${byId.get(last).branch} of lane ${lane} is joined by no unit`);
+}
+// The order of the commits of a lane: the units without a branch in the table order, and before a join the units of the
+// branches it joins, whose commits are cherry-picked into the lane there.
+const histOf = new Map();
+for (const [lane] of laneIndex) {
+  const out = [];
+  const add = (k) => {
+    for (const v of t.units) if (branchOf(v) === k && !out.includes(v.id)) out.push(v.id);
+  };
+  for (const v of t.units.filter((x) => x.lane === lane && !branchOf(x))) {
+    for (const n of v.needs) if (byId.has(n) && byId.get(n).lane === lane && branchOf(byId.get(n))) add(branchOf(byId.get(n)));
+    out.push(v.id);
+  }
+  for (const v of t.units) if (v.lane === lane && branchOf(v)) add(branchOf(v));
+  histOf.set(lane, out);
+}
+// The lanes start in the order of their first unit in the table, and that order is topological: a unit never waits for a
+// unit of a lane that starts after its own.
+const laneStart = new Map([...laneIndex.keys()].map((l, i) => [l, i]));
+for (const u of t.units)
+  for (const n of [...u.needs, ...u.after]) {
+    const o = byId.get(n);
+    if (o && laneStart.get(o.lane) > laneStart.get(u.lane))
+      err(`${u.id} (lane ${u.lane}) waits for ${n} of lane ${o.lane}, which starts after it`);
+  }
+// The script starts waiting lanes in its own order: a lane that other lanes wait for first, then the longer lane, then the
+// table order. When a lane in that order waits for a lane that comes later in it, the plan may need the valve of the run.
+{
+  const waitsFor = new Map([...laneIndex.keys()].map((l) => [l, new Set()]));
+  for (const u of t.units)
+    for (const n of [...u.needs, ...u.after])
+      if (byId.has(n) && byId.get(n).lane !== u.lane) waitsFor.get(u.lane).add(byId.get(n).lane);
+  const needed = (l) => [...waitsFor.values()].some((s) => s.has(l));
+  const order = [...laneIndex.keys()].sort(
+    (a, b) => needed(b) - needed(a) || laneIndex.get(b).length - laneIndex.get(a).length || laneStart.get(a) - laneStart.get(b),
+  );
+  for (const [i, l] of order.entries())
+    for (const m of waitsFor.get(l))
+      if (order.indexOf(m) > i)
+        warnings.push(`lane ${l} waits for lane ${m}, which the run starts after it: the plan may rely on starting a lane over the limit`);
+}
+
+// every commit unit is in exactly one PR; every PR unit exists; at most 100 distinct files per PR
+const seen = new Map();
+for (const pr of t.prs) {
+  if (!isStr(pr.id) || !isStr(pr.branch) || !isStrs(pr.units)) {
+    err("a PR needs id, branch and units");
+    continue;
+  }
+  const files = new Set();
+  for (const id of pr.units) {
+    if (!byId.has(id)) {
+      err(`${pr.id}: unit ${id} does not exist`);
+      continue;
+    }
+    if (seen.has(id)) err(`unit ${id} is in two PRs (${seen.get(id)} and ${pr.id})`);
+    seen.set(id, pr.id);
+    for (const f of byId.get(id).files) files.add(f);
+  }
+  if (files.size > 100) {
+    // a PR over the limit carries the reason in `overLimit`; the owner decides each time whether to give up the review that has the limit
+    if (isStr(pr.overLimit) && pr.overLimit.trim())
+      warnings.push(`${pr.id} touches ${files.size} files, over the limit of 100: ${pr.overLimit.trim()}`);
+    else err(`${pr.id} touches ${files.size} files, the limit is 100, and it has no overLimit reason`);
+  }
+}
+for (const u of t.units)
+  if (u.kind === "commit" && !seen.has(u.id)) err(`commit unit ${u.id} is in no PR`);
+// the commits of a branch enter the lane only at its join, so a PR cannot end inside a branch
+for (const [k, last] of lastOfBranch) {
+  const lane = byId.get(last).lane;
+  const join = t.units.find((u) => u.lane === lane && !branchOf(u) && u.needs.some((n) => byId.has(n) && branchOf(byId.get(n)) === k));
+  if (!join) continue;
+  for (const v of t.units)
+    if (branchOf(v) === k && v.kind === "commit" && seen.has(v.id) && seen.get(v.id) !== seen.get(join.id))
+      err(`${v.id} (branch ${v.branch}) is in ${seen.get(v.id)}, but its join ${join.id} is in ${seen.get(join.id)}`);
+}
+// One lane: the PR branches are pointers at the last unit of each PR, so the PRs and their units follow the order of
+// the commits of the lane, and each PR ends (its boundary) before the first unit of the next one.
+if (laneIndex.size === 1) {
+  const [lane] = [...laneIndex][0];
+  const list = histOf.get(lane);
+  // the last unit of the PRs before, in the order of the commits; the script sorts the units inside a PR itself
+  let prev = null;
+  for (const pr of t.prs) {
+    if (!isStrs(pr.units)) continue;
+    let last = prev;
+    for (const id of pr.units) {
+      const pos = list.indexOf(id);
+      if (pos < 0) continue;
+      if (prev && pos < prev.pos)
+        err(`${pr.id}: unit ${id} comes before ${prev.unit} (${prev.pr}) in lane ${lane}; with one lane the PRs follow the order of the commits of the lane`);
+      if (!last || pos > last.pos) last = { pr: pr.id, unit: id, pos };
+    }
+    prev = last;
+  }
+}
+// a lane is the units of one feature, and a dependency on another lane is rare (owner, 2026-11-20)
+for (const [lane, list] of laneIndex)
+  if (list.length === 1) warnings.push(`lane ${lane} has one unit (${list[0]}): a lane with a single unit needs a reason`);
+for (const u of t.units)
+  for (const n of u.needs)
+    if (byId.has(n) && byId.get(n).lane !== u.lane)
+      warnings.push(`${u.id} (lane ${u.lane}) needs ${n} of lane ${byId.get(n).lane}: the lane is rebased onto its commit`);
+
+const prOrder = new Map(t.prs.map((pr, i) => [pr.id, i]));
+
+// units that can run at the same time (neither needs the other, directly or not) and touch one file
+// withAfter counts the order dependencies too: they keep two units from running at the same time, but bring no code
+const ancestors = { code: new Map(), all: new Map() };
+const anc = (id, withAfter = false) => {
+  const memo = withAfter ? ancestors.all : ancestors.code;
+  if (memo.has(id)) return memo.get(id);
+  const s = new Set();
+  memo.set(id, s);
+  const u = byId.get(id);
+  const deps = [...u.needs, ...(withAfter ? u.after : []), ...prevInLane.get(id)];
+  for (const n of deps) {
+    if (!byId.has(n)) continue;
+    s.add(n);
+    for (const a of anc(n, withAfter)) s.add(a);
+  }
+  return s;
+};
+// the PRs are built in the order of the list: a commit unit depends, also through units that are in no PR,
+// only on units of its own PR or an earlier one
+if (!errors.some((e) => e.includes("circular"))) {
+  for (const u of t.units) {
+    if (u.kind !== "commit" || !seen.has(u.id)) continue;
+    for (const n of anc(u.id)) {
+      if (seen.has(n) && prOrder.get(seen.get(n)) > prOrder.get(seen.get(u.id))) {
+        err(`${u.id} (${seen.get(u.id)}) depends on ${n}, which is in the later ${seen.get(n)}`);
+      }
+    }
+  }
+}
+// A unit whose units of other lanes do not sit on one line (no one of them holds the others) has no commit to be rebased
+// onto: the run waits for the PR branch that holds them all, or asks the decision agent. Warned once per set and line.
+if (!errors.some((e) => e.includes("circular"))) {
+  const others = (u) => [...anc(u.id)].filter((n) => byId.get(n).lane !== u.lane && byId.get(n).kind === "commit").sort();
+  const apart = (s) => s.length > 1 && !s.some((y) => s.every((x) => x === y || anc(y).has(x)));
+  for (const u of t.units) {
+    const s = others(u);
+    if (!apart(s) || prevInLane.get(u.id).some((p) => others(byId.get(p)).join() === s.join())) continue;
+    warnings.push(`${u.id} (lane ${u.lane}) needs units of other lanes that are not on one line (${s.join(", ")}): it waits for the PR branch that holds them all, or goes to the decision agent`);
+  }
+}
+const branches = t.prs.map((pr) => pr.branch);
+for (const b of new Set(branches.filter((b, i) => branches.indexOf(b) !== i)))
+  err(`the branch name ${b} is used by two PRs`);
+const shared = new Set(t.sharedFiles ?? []);
+const ids = [...byId.keys()];
+if (!errors.some((e) => e.includes("circular"))) {
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      const a = byId.get(ids[i]);
+      const b = byId.get(ids[j]);
+      if (anc(a.id, true).has(b.id) || anc(b.id, true).has(a.id)) continue;
+      if (a.lane === b.lane) {
+        // two lines of one lane (a branch and another branch or the lane) that touch one file conflict at the join, which
+        // the integrator resolves, so it is a warning
+        const line = (u) => (u.branch === undefined ? "the lane" : `branch ${u.branch}`);
+        for (const f of a.files.filter((x) => b.files.includes(x)))
+          warnings.push(`${a.id} (${line(a)}) and ${b.id} (${line(b)}) of lane ${a.lane} can run at the same time and both touch ${f}`);
+        continue;
+      }
+      for (const f of a.files.filter((x) => b.files.includes(x))) {
+        if (shared.has(f)) warnings.push(`${a.id} and ${b.id} both touch the shared file ${f}`);
+        else
+          err(
+            `${a.id} and ${b.id} can run at the same time and both touch ${f}, which is not in sharedFiles`,
+          );
+      }
+    }
+  }
+}
+
+// the design file and the section exist
+const cache = new Map();
+for (const u of t.units) {
+  const p = path.resolve(root, u.design);
+  if (!cache.has(p)) cache.set(p, await exists(p));
+  const text = cache.get(p);
+  if (text === null) {
+    err(`${u.id}: design file ${u.design} does not exist`);
+    continue;
+  }
+  const re = new RegExp(`^#{1,6}\\s+(?:[A-Za-z]+[- ])?${esc(u.section)}(?:[.\\s:]|$)`, "m");
+  if (!re.test(text)) err(`${u.id}: ${u.design} has no heading for section ${u.section}`);
+}
+
+console.log(JSON.stringify({ ok: errors.length === 0, errors, warnings }));
+process.exit(errors.length ? 1 : 0);

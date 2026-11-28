@@ -1,0 +1,347 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import { checkLoop, nextCheckSeq } from "./checks.ts";
+import { cleanupLanes } from "./cleanup.ts";
+import { BASE, DIR, P, REPO, ROOT, TOOLS } from "./config.ts";
+import { readFailures } from "./core/reads.ts";
+import { run } from "./core/run.ts";
+import { copyFeedback, unitCommit } from "./core/runner.ts";
+import { STAGE_TARGET, STAGE_WT, cleaned, held, integrate, prOutcome } from "./integrate.ts";
+import { laneRuns, refusedRewinds, schedule } from "./lanes.ts";
+import { ONE_LANE, lanes, plan, planWarnings } from "./plan.ts";
+import { guardAtStart } from "./recovery.ts";
+import { reviewStage } from "./review.ts";
+import { GIT_SCHEMA, LOG_SCHEMA, STRS } from "./schemas.ts";
+import { bump, madeLines, prStarted, records, report, until } from "./state.ts";
+
+/** Runs the round and returns its report. */
+export async function main() {
+  // ---------- 1. check the table ----------
+  phase("Setup");
+  const tableCheck = await run(
+    "haiku",
+    `Work in ${REPO}. Run \`node ${TOOLS}/check-units.mjs ${DIR}/units.json ${REPO}\`, edit nothing, and return the JSON it prints as it is (ok, errors, warnings). When the command cannot run, return ok false and the error text in errors.`,
+    {
+      label: "check units.json",
+      phase: "Setup",
+      schema: {
+        type: "object",
+        properties: { ok: { type: "boolean" }, errors: STRS, warnings: STRS },
+        required: ["ok", "errors", "warnings"],
+      },
+    },
+  );
+  if (!tableCheck || !tableCheck.ok) {
+    return {
+      started: false,
+      reason: "units.json does not pass its check",
+      errors: tableCheck ? tableCheck.errors : ["the check did not run"],
+    };
+  }
+
+  // ---------- 2. worktrees ----------
+  phase("Setup");
+  // the state that every recovery and integrator call is compared with
+  await guardAtStart();
+
+  // ---------- 3. the units, one chain per lane ----------
+  for (const [id, rec] of Object.entries<any>(args.done || {}))
+    records[id] = {
+      unit: id,
+      lane: rec.lane,
+      sha: rec.sha,
+      extra: rec.extra || "",
+      ...(rec.subject ? { subject: rec.subject } : {}),
+    };
+  phase("Implement");
+  /**
+   * Several lanes: the PRs are integrated one after another, each when all of its units (in the live
+   * plan) are done
+   */
+  const chain = ONE_LANE
+    ? null
+    : (async () => {
+        for (let i = 0; i < plan.prs.length; i++) {
+          await until(() => plan.prs[i].units.every((id) => records[id]));
+          const pr = plan.prs[i];
+          prStarted.add(pr.id);
+          let ok: any = false;
+          try {
+            ok = await integrate(pr, i);
+          } catch (e) {
+            report.prs.push({
+              pr: pr.id,
+              branch: pr.branch,
+              integrated: false,
+              note: String(e && e.message ? e.message : e),
+            });
+          } finally {
+            held.clear();
+          }
+          // a unit that waits for this PR branch goes on, or to the decision agent when the branch was not built
+          prOutcome[i] = ok === true ? "built" : "failed";
+          bump();
+          if (!ok) {
+            // a PR is built on the one below it, so the PRs above a failed one are not built
+            for (const [k, later] of plan.prs.slice(i + 1).entries()) {
+              prOutcome[i + 1 + k] = "failed";
+              report.prs.push({
+                pr: later.id,
+                branch: later.branch,
+                integrated: false,
+                note: `not built: ${pr.id} below it failed to integrate`,
+              });
+            }
+            bump();
+            break;
+          }
+        }
+      })();
+  await schedule();
+  await Promise.all([...laneRuns, chain]);
+  // one lane: a PR that the lane did not reach is not built
+  if (ONE_LANE)
+    for (const pr of plan.prs)
+      if (!report.prs.some((p) => p.pr === pr.id))
+        report.prs.push({
+          pr: pr.id,
+          branch: pr.branch,
+          integrated: false,
+          note: "not built: the lane stopped before the last unit of this PR",
+        });
+
+  // ---------- 5. the whole version ----------
+  phase("Whole review");
+  const integrated = report.prs.filter((p) => p.integrated);
+  const chainNote = () =>
+    `The PR branches form a chain: ${integrated.map((p) => `${p.branch} (${p.commits.map((c) => c.unit).join(", ")})`).join(" > ")}. After the fold put every PR branch back on the last commit of its own units.`;
+  const lastPr = integrated.slice(-1)[0];
+  /**
+   * The whole stage works in the stage worktree of the last PR, so it runs only when its head is the
+   * last PR branch (with one lane, a lane that stopped after it may hold commits that are in no PR
+   * branch; its worktree stays as it is). With several lanes that worktree is detached at the last PR
+   * branch first.
+   */
+  let headCheck = { ok: true, errors: [] };
+  if (lastPr && !ONE_LANE) {
+    const d = await run(
+      "haiku",
+      `Work in the worktree ${STAGE_WT}. Run git switch --detach ${lastPr.branch} and return ok true when it exits 0, otherwise ok false with its output as "note".`,
+      { label: "head whole", phase: "Whole review", schema: GIT_SCHEMA },
+    );
+    if (!d || !d.ok) {
+      headCheck = {
+        ok: false,
+        errors: [
+          `${STAGE_WT} could not be detached at ${lastPr.branch}: ${d ? d.note : "no answer"}`,
+        ],
+      };
+      report.unresolved.push({
+        stage: "whole",
+        id: "(whole review)",
+        content: "",
+        reason: `the whole review and the final checks did not run: ${headCheck.errors.join("; ")}`,
+      });
+    }
+  }
+  if (lastPr && headCheck.ok) {
+    headCheck = await unitCommit(
+      `point ${lastPr.pr} head`,
+      "Whole review",
+      `point ${STAGE_WT} ${lastPr.branch}`,
+      {
+        sha: lastPr.branch,
+        below: integrated.length > 1 ? integrated[integrated.length - 2].branch : BASE,
+        atHead: true,
+        units: lastPr.commits.map((c) => ({ unit: c.unit, subject: c.message })),
+        standardsPaths: P.standardsCommitPaths,
+      },
+    );
+    if (!headCheck.ok)
+      report.unresolved.push({
+        stage: "whole",
+        id: "(whole review)",
+        content: "",
+        reason: `the whole review and the final checks did not run: ${headCheck.errors.join("; ")}`,
+      });
+  }
+  if (lastPr && headCheck.ok) {
+    await copyFeedback("whole", "Whole review");
+    try {
+      await reviewStage({
+        checkAfter: async () =>
+          (
+            await checkLoop(
+              {
+                foldNote: chainNote(),
+                fb: "whole",
+                id: `whole-o${nextCheckSeq()}`,
+                branch: lastPr.branch,
+                wt: STAGE_WT,
+                target: STAGE_TARGET,
+                base: BASE,
+                kind: "pr",
+                phase: "Whole review",
+              },
+              [],
+              "diagnose",
+            )
+          ).diagnosed,
+        kind: "whole",
+        fb: "whole",
+        first: "fable",
+        label: "whole",
+        phase: "Whole review",
+        design: [...new Set(plan.units.map((u) => u.design))].join(", "),
+        wt: STAGE_WT,
+        target: STAGE_TARGET,
+        base: BASE,
+        diff: `the whole version: git diff ${BASE}..HEAD of this worktree, the PR branches ${integrated.map((p) => p.branch).join(" > ")}`,
+        where: `The head is ${lastPr.branch}. A fixup may belong to a commit of an earlier PR.`,
+        foldNote: `The PR branches form a chain: ${integrated.map((p) => `${p.branch} (${p.commits.map((c) => c.unit).join(", ")})`).join(" > ")}. After the fold put every PR branch back on the last commit of its own units.`,
+      });
+    } catch (e) {
+      report.unresolved.push({
+        stage: "whole",
+        id: "(whole review)",
+        content: "",
+        reason: String(e && e.message ? e.message : e),
+      });
+    }
+    // after the fold every PR branch still holds exactly the commits of its PR on the branch below it
+    {
+      let below = BASE;
+      for (const [i, p] of integrated.entries()) {
+        const k = await unitCommit(
+          `point ${p.pr} whole`,
+          "Whole review",
+          `point ${STAGE_WT} ${p.branch}`,
+          {
+            sha: p.branch,
+            below,
+            atHead: i === integrated.length - 1,
+            units: p.commits.map((c) => ({ unit: c.unit, subject: c.message })),
+            standardsPaths: P.standardsCommitPaths,
+          },
+        );
+        if (!k.ok)
+          report.unresolved.push({
+            stage: "chain",
+            id: p.branch,
+            content: "",
+            reason: `after the whole review ${p.branch} does not hold exactly the commits of ${p.pr} on ${below}: ${k.errors.join("; ")}`,
+          });
+        below = p.branch;
+      }
+    }
+    // the checks run once more over the whole version and fix nothing
+    try {
+      const fin = await checkLoop(
+        {
+          id: "final",
+          fb: "whole",
+          branch: lastPr.branch,
+          wt: STAGE_WT,
+          target: STAGE_TARGET,
+          base: BASE,
+          kind: "pr",
+          phase: "Whole review",
+        },
+        [],
+        "none",
+      );
+      report.final = { branch: lastPr.branch, red: fin.red, green: fin.red.length === 0 };
+    } catch (e) {
+      report.final = {
+        branch: lastPr.branch,
+        red: [{ step: "final", exit: 1, command: String(e && e.message ? e.message : e) }],
+        green: false,
+      };
+    }
+    // the commits as they are on the PR branches now, after every fold
+    try {
+      const log = await run(
+        "haiku",
+        `Work in ${REPO}. Read only. For each branch of this chain, in order, run git log --reverse --format=%H%x09%B%x1e <below>..<branch> (<below> is main for the first branch, then the branch before it) and return the commits of every branch (sha, full message): ${JSON.stringify(integrated.map((p) => p.branch))}.`,
+        { label: "commit list", phase: "Whole review", schema: LOG_SCHEMA },
+      );
+      if (log) report.finalCommits = log.prs;
+    } catch (e) {
+      report.unresolved.push({
+        stage: "commit list",
+        id: "(list)",
+        content: "",
+        reason: String(e && e.message ? e.message : e),
+      });
+    }
+  }
+
+  // ---------- 6. cleanup ----------
+  phase("Cleanup");
+  try {
+    await cleanupLanes(
+      [...lanes, ...madeLines].filter((l) => !cleaned.has(l)),
+      lastPr ? lastPr.branch : "main",
+      true,
+    );
+  } catch (e) {
+    report.kept.push({
+      name: "cleanup",
+      place: ROOT,
+      reason: String(e && e.message ? e.message : e),
+    });
+  }
+
+  return {
+    version: args.version,
+    // the operations of the refused list that the guard found, then every call of the recovery role with its actions
+    refusedOperations: report.refused,
+    recovery: report.recovery,
+    // the features that the decision agent found technically impossible, on a verified basis
+    impossible: report.impossible,
+    // the changes of the live plan, and the warnings of their checks and of the valve of the lane queue
+    planChanges: report.planChanges,
+    planWarnings,
+    // the rewinds refused because their range was rewound twice already; each stopped its lane
+    refusedRewinds,
+    final: report.final,
+    prs: report.prs,
+    commits: report.finalCommits.length ? report.finalCommits : report.commits,
+    // decisions
+    judgments: report.judgments,
+    // every decision the owner reads afterwards, with its reasons (provisional, important kind, approval no)
+    reportAfterwards: report.reportAfterwards,
+    proposedStandards: report.proposedStandards,
+    escalatedDecisions: report.decisions.filter((d) => d.id !== "(claim)"),
+    claimDecisions: report.decisions.filter((d) => d.id === "(claim)"),
+    consultations: report.consultations,
+    needsMac: report.needsMac,
+    needsSpecs: report.needsSpecs,
+    designDeviations: report.designDeviations,
+    suggestions: report.suggestions,
+    // failures the run went on from
+    failures: report.failures,
+    leftOutTests: report.leftOutTests,
+    leftOutParts: report.leftOutParts,
+    suppressions: report.suppressions,
+    advice: { count: report.advice.length, records: report.advice },
+    stoppedLanes: report.stoppedLanes,
+    disk: report.disk,
+    bench: report.bench,
+    skippedUnits: report.skipped,
+    skippedByDecision: report.consultations.filter((c) => c.choice === "skip"),
+    // how the dependents of a skipped unit went on (continue with a skip notice, defer, skip too)
+    cascade: report.cascade,
+    unresolved: report.unresolved,
+    rejectedWithEvidence: report.rejected,
+    failedUnits: report.failedUnits,
+    blockedUnits: report.blocked,
+    deviations: report.deviations,
+    undeclaredDeviations: report.undeclared,
+    unstableSteps: report.unstable,
+    stepWarnings: report.stepWarnings,
+    kept: report.kept,
+    readFailures,
+  };
+}

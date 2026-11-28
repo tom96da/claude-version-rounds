@@ -1,0 +1,149 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+if (!args || !args.version || !Array.isArray(args.prs) || !Array.isArray(args.units)) {
+  throw new Error(
+    "args needs {version, prs, units, rules} (sharedFiles and ledger are optional): the skill impl-round passes the output of merge-args.mjs --impl on units.json",
+  );
+}
+// Where things are comes from the input, as in the design round: root (the project, absolute), outDir (the artifacts of the
+// version), flowDir (this workflow), toolsDir (the tools both rounds share) and goal (the goal file of the version), each
+// relative to root or absolute.
+for (const k of ["root", "outDir", "flowDir", "toolsDir", "goal"])
+  if (typeof args[k] !== "string" || !args[k])
+    throw new Error(`args.${k} is required (the input of the run carries it)`);
+export const REPO = args.root;
+/** The agents work in worktrees outside the project, so every path they get is absolute */
+export const abs = (p) => (p.startsWith("/") ? p : `${REPO}/${p}`);
+/**
+ * The values and the tools of the project come from its project file (projectFile of the input,
+ * merged into args.project by merge-args.mjs --impl): the workflow says what runs, when and why,
+ * the project says what exactly runs.
+ */
+export const P = args.project;
+if (!P || typeof P !== "object")
+  throw new Error(
+    "args.project is required: the input names projectFile, and merge-args.mjs --impl merges it",
+  );
+for (const k of [
+  "runDirPrefix",
+  "buildEnv",
+  "formatCommands",
+  "standards",
+  "standardsCommitPaths",
+  "benchCpus",
+  "restCpus",
+  "benchOutputs",
+  "tools",
+  "checkSteps",
+])
+  if (P[k] === undefined || P[k] === "")
+    throw new Error(`args.project.${k} is required (the project file carries it)`);
+export const TOOL: Record<string, any> = {};
+for (const k of ["checks", "worktreeSetup", "benchBuild", "benchRun", "regenerable"]) {
+  if (typeof P.tools[k] !== "string" || !P.tools[k])
+    throw new Error(`args.project.tools.${k} is required (the project file carries it)`);
+  TOOL[k] = abs(P.tools[k]);
+}
+export const DIR = abs(args.outDir);
+export const V = args.version.replace(/\./g, "");
+export const ROOT = `${P.runDirPrefix}${V}`;
+export const OUT = `${ROOT}/chk`;
+export const SC = abs(args.flowDir);
+export const LEDGER = args.ledger ? abs(args.ledger) : `${DIR}/DECISIONS.md`;
+export const GOAL = abs(args.goal);
+export const TOOLS = abs(args.toolsDir);
+/**
+ * The reading of every agent but the runner: roles/common.md and roles/<role>.md of this workflow,
+ * the project lists that merge-args.mjs --impl merged into args.rules (common, then the role's),
+ * the goal file and the feedback copy of the unit or stage. The entry <outDir>/FEEDBACK.md of the
+ * common list stands for that copy.
+ */
+export const ROLES = [
+  "implementer",
+  "reviewer",
+  "wholeReviewer",
+  "fixer",
+  "decider",
+  "adviser",
+  "diagnoser",
+  "measurer",
+  "integrator",
+  "recovery",
+  "committer",
+];
+if (!args.rules || !Array.isArray(args.rules.common) || !args.rules.roles)
+  throw new Error(
+    "args.rules needs {common, roles}: pass the output of merge-args.mjs --impl on units.json",
+  );
+for (const r of ROLES)
+  if (!Array.isArray(args.rules.roles[r]) || !args.rules.roles[r].length)
+    throw new Error(
+      `args.rules.roles.${r} needs the project rules of the ${r} (see roles/); rules.json carries them under implRoles`,
+    );
+/**
+ * The chapter of each design in the goal file: units.json carries the designs of designs.json
+ * (file, relative to outDir, and chapter), copied by the skill. Every unit's design needs one, as
+ * every design of the design round does.
+ */
+export const chapterOf = new Map(
+  (args.designs || []).map((d) => [
+    abs(String(d.file).startsWith("/") ? d.file : `${args.outDir}/${d.file}`),
+    d.chapter,
+  ]),
+);
+for (const u of args.units)
+  if (typeof chapterOf.get(abs(u.design)) !== "string" || !chapterOf.get(abs(u.design)))
+    throw new Error(
+      `unit ${u.id}: its design ${u.design} has no chapter in args.designs (the skill copies file and chapter of every design from designs.json)`,
+    );
+/**
+ * The branch that the lanes and the first PR start from, and the units that already have a commit
+ * in a lane branch ({"<unit>": {lane, sha, extra}}): they are not run again, and their commits are
+ * picked into the PR as they are.
+ */
+export const BASE = args.base || "main";
+export const SCORE_MIN = 6;
+export const UNIT_ROUNDS = 3;
+export const CONFIRM_ROUNDS = 3;
+export const CHECK_ROUNDS = 3;
+export const SECOND_OPUS_AT = 3;
+export const MAX_RESTARTS = 4;
+/**
+ * The three limits of the run, each set by the input: lanes in progress, units running across all
+ * lanes, heavy jobs at once.
+ */
+export const limitArg = (k) => {
+  const v = args[k] === undefined ? 4 : args[k];
+  if (!Number.isInteger(v) || v < 1)
+    throw new Error(`args.${k} is a whole number of at least 1 (default 4)`);
+  return v;
+};
+export const MAX_LANES = limitArg("maxLanes");
+export const MAX_UNITS = limitArg("maxUnits");
+export const MAX_HEAVY = limitArg("maxHeavy");
+/**
+ * The model of every call of the recovery role (roles/recovery.md); the rules of the round leave it
+ * open
+ */
+export const RECOVERY_MODEL = "sonnet";
+/**
+ * The bench measures on its own cores and the other heavy jobs keep to the rest (a noise test chose
+ * the split). args.benchAlone gives the bench the whole machine instead, as before.
+ */
+export const BENCH_CPUS = P.benchCpus;
+export const REST_CPUS = P.restCpus;
+export const PINNED = !args.benchAlone;
+export const UNIT_CHECK_ROUNDS = 2;
+export const sharedFiles = args.sharedFiles || [];
+/** The model that wrote a commit is named in its trailer. */
+export const TRAILER = {
+  sonnet: "Claude Sonnet 5.5",
+  haiku: "Claude Haiku 5.5",
+  opus: "Claude Opus 5.5",
+  fable: "Claude Fable 5.1",
+};
+/** The steps of the project's checks. A step that the summary lacks counts as failed. */
+export const EXPECTED_STEPS = P.checkSteps;
+export const ENV = (target) =>
+  `${P.buildEnv.replaceAll("<target>", target)}${PINNED ? `. Run every build, test and check under taskset -c ${REST_CPUS}: the cores ${BENCH_CPUS} are kept for the bench` : ""}`;

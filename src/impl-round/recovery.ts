@@ -1,0 +1,225 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import { DIR, RECOVERY_MODEL, REPO, ROOT } from "./config.ts";
+import { consultAndCarry } from "./consult.ts";
+import { call } from "./core/call.ts";
+import { appendLedger } from "./core/decision/ledger.ts";
+import { oneDecision } from "./core/limit.ts";
+import { readList, readingText } from "./core/reads.ts";
+import { unitCommit } from "./core/runner.ts";
+import { judged } from "./decide.ts";
+import { plan } from "./plan.ts";
+import { GIT_SCHEMA, PLAN_CHOICES, RECOVERY_SCHEMA } from "./schemas.ts";
+import { records, report } from "./state.ts";
+
+/**
+ * ---------- the recovery role ---------- After every recovery and integrator call a runner
+ * compares the branches, the worktrees and the remote with the start of the run (roles/recovery.md,
+ * "Refused"): the script cannot stop a command of an agent. A difference stops the lane and is
+ * listed first in the end report.
+ */
+export const OWN = {
+  branches: [`lane/${args.version}/`, "backup-", ...args.prs.map((p) => p.branch)],
+  worktrees: `${ROOT}/`,
+};
+export let guardStart = null;
+/** Takes the snapshot that every recovery and integrator call is compared with. */
+export const guardAtStart = async () => {
+  const gs = await unitCommit("guard start", "Setup", `guard ${REPO}`, { own: OWN });
+  if (gs.ok && gs.snapshot) guardStart = gs.snapshot;
+  else
+    report.unresolved.push({
+      stage: "guard",
+      id: "(guard)",
+      content: "",
+      reason: `no snapshot of the branches, worktrees and remote was taken, so no recovery or integrator call is compared: ${gs.errors.join("; ")}`,
+    });
+};
+export const guard = async (after, lane, phase) => {
+  if (!guardStart) return;
+  const v = await unitCommit(`guard ${after}`, phase, `guard ${REPO}`, {
+    own: OWN,
+    start: guardStart,
+  });
+  if (v.ok) return;
+  // a runner that gave no output is no finding of the guard
+  if (v.errors.some((e) => /gave no JSON/.test(e))) {
+    report.unresolved.push({
+      stage: after,
+      id: "(guard)",
+      content: "",
+      reason: `the comparison after ${after} did not run: ${v.errors.join("; ")}`,
+    });
+    return;
+  }
+  report.refused.push({ after, lane, errors: v.errors });
+  throw new Error(`refused: after ${after}: ${v.errors.join("; ")}`);
+};
+/**
+ * Every call of the recovery role goes to the decision record and to the head of the end report
+ */
+export const logRecovery = async (e) => {
+  report.recovery.push(e);
+  const q = { unit: e.unit, question: `Recovery: ${e.event}` };
+  const acts = e.actions.map((a) => `${a.what} (why: ${a.why}; check: ${a.check})`).join("; ");
+  const d = {
+    decision: `${e.ok ? "" : "the work cannot go on: "}${acts || "no action"}`,
+    basis: e.what,
+    citations: [],
+    measurements: [],
+    recovery: true,
+  };
+  await oneDecision(async () =>
+    judged("recovery", e.unit, q.question, d.decision, d, await appendLedger(q, d)),
+  );
+};
+export const slug = (x) => String(x).replace(/[^A-Za-z0-9]+/g, "-");
+/** Ev: {event, unit (the key of its feedback copy), lane, wt, phase, design, what} */
+export const recover = async (ev) => {
+  const recs = plan.units
+    .filter((x) => x.lane === ev.lane && records[x.id] && records[x.id].sha)
+    .map((x) => ({
+      unit: x.id,
+      sha: records[x.id].sha,
+      subject: records[x.id].subject || x.title,
+    }));
+  const label = `recover ${ev.unit} ${slug(ev.event)}`;
+  const r = await call(
+    RECOVERY_MODEL,
+    `Work in the worktree ${ev.wt}${String(ev.wt).startsWith(`${ROOT}/wt/`) ? ` (branch lane/${args.version}/${ev.wt.split("/").pop()})` : ""}. You are the recovery agent of the implementation round of ${args.version}.
+${readingText(readList("recovery", ev.unit), ev.unit)}
+Event: ${ev.event}. Where: ${ev.unit}. What happened: ${ev.what}
+The recorded commits of the lane: ${JSON.stringify(recs)}. The run directory: ${ROOT}.
+Final reply: the schema.`,
+    {
+      label,
+      phase: ev.phase || "Implement",
+      schema: RECOVERY_SCHEMA,
+      reads: readList("recovery", ev.unit),
+    },
+  );
+  await logRecovery({
+    event: ev.event,
+    unit: ev.unit,
+    lane: ev.lane,
+    what: ev.what,
+    ok: !!(r && r.ok),
+    actions: r ? r.actions : [],
+    note: r ? r.note : "the recovery agent gave no answer",
+  });
+  await guard(label, ev.lane, ev.phase || "Implement");
+  // only the decision agent changes the plan: defer, move and split hold once checked, a rewind goes to the lane
+  if (r && String(r.consult || "").trim()) {
+    const c = await consultAndCarry({
+      unit: ev.unit,
+      fb: ev.unit,
+      wt: ev.wt,
+      lane: ev.lane,
+      design: ev.design,
+      what: `the recovery agent asks for a plan change after the event "${ev.event}": ${r.consult}`,
+      choices: ["continue", ...PLAN_CHOICES, "stop"],
+    });
+    if (c.choice === "stop")
+      throw new Error(`stop: the decision agent stopped the lane at ${ev.unit}: ${c.reason}`);
+    if (c.choice === "rewind") throw rewindError(c);
+  }
+  return r;
+};
+/**
+ * A rewind answered deep inside a unit travels to the lane loop, which drains the range and carries
+ * it out
+ */
+export const rewindError = (c) =>
+  Object.assign(
+    new Error(`rewind: the decision agent chose to go back to ${c.rewind.target}: ${c.reason}`),
+    { rewind: c },
+  );
+/** A call that gave no answer after its retry at a place with no consultation */
+export const twoFailures = async (ev) => {
+  const r = await recover({ ...ev, event: "two failures of one agent" });
+  if (r && !r.ok)
+    throw new Error(
+      `stop: after ${ev.what}, the recovery agent found that the work cannot go on: ${r.note}`,
+    );
+};
+
+/**
+ * The work is saved before anything is taken out of a worktree: the diff, the untracked files and,
+ * with resetTo, the commits after resetTo. Only then is the worktree cleaned.
+ */
+export let saveSeq = 0;
+/** The next number of a saved set of edits. */
+export const nextSaveSeq = () => ++saveSeq;
+export const saveName = (ctx) =>
+  `${ctx.label}-${ctx.tag || "x"}-${nextSaveSeq()}`.replace(/[^A-Za-z0-9]+/g, "-");
+export const rescue = async (ctx, resetTo?) => {
+  const name = saveName(ctx);
+  const at = `${DIR}/rescued/${name}`;
+  const event = ctx.event || "skip";
+  const why = ctx.why || "A unit or a fixer stopped before it finished";
+  const label = `discard ${name}`;
+  const r = await call(
+    RECOVERY_MODEL,
+    `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
+Event: ${event}. ${why}, so its edits are taken out of this worktree. Save them to ${at}: the patch ${at}.patch, the untracked files under ${at}/${resetTo ? `, and the commits after ${resetTo} under ${at}/commits` : ""}. Then take them out${resetTo ? ` and reset the worktree to ${resetTo}` : ""}.
+Final reply: ok true only when git status --porcelain prints nothing at the end, and the place of the saved patch as "note".`,
+    { label, phase: ctx.phase, schema: GIT_SCHEMA, reads: readList("recovery", ctx.fb) },
+  );
+  await logRecovery({
+    event,
+    unit: ctx.fb,
+    lane: ctx.lane,
+    what: why,
+    ok: !!(r && r.ok),
+    actions: r
+      ? [
+          {
+            what: `saved the edits to ${at}${resetTo ? ` with the commits after ${resetTo}` : ""} and took them out${resetTo ? `, reset to ${resetTo}` : ""}`,
+            why,
+            check: r.ok ? "the worktree is clean" : r.note,
+          },
+        ]
+      : [],
+    note: r ? r.note : "the recovery agent gave no answer",
+  });
+  await guard(label, ctx.lane, ctx.phase);
+  return r;
+};
+
+/** Partial: the part named by the decision is saved as a patch and taken out; the rest stays */
+export const leaveOutPart = async (ctx, part) => {
+  const name = saveName(ctx);
+  const label = `leaveout ${name}`;
+  const g = await call(
+    RECOVERY_MODEL,
+    `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
+Event: partial. The decision agent chose to leave this part of the uncommitted edits out: ${part}. The patch: ${DIR}/left-out/${name}.patch, its untracked files under ${DIR}/left-out/${name}/.
+Final reply: ok, and the patch path as "note".`,
+    { label, phase: ctx.phase, schema: GIT_SCHEMA, reads: readList("recovery", ctx.fb) },
+  );
+  await logRecovery({
+    event: "partial",
+    unit: ctx.fb,
+    lane: ctx.lane,
+    what: part,
+    ok: !!(g && g.ok),
+    actions: g
+      ? [
+          {
+            what: `left out ${part} as ${DIR}/left-out/${name}.patch`,
+            why: "the decision agent chose partial",
+            check: g.ok ? "git diff no longer shows the part" : g.note,
+          },
+        ]
+      : [],
+    note: g ? g.note : "the recovery agent gave no answer",
+  });
+  await guard(label, ctx.lane, ctx.phase);
+  report.leftOutParts.push({
+    stage: ctx.label,
+    part,
+    patch: g && g.ok ? g.note : `not saved: ${g ? g.note : "no answer"}`,
+  });
+  return g;
+};
