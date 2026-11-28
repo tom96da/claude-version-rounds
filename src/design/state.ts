@@ -123,20 +123,6 @@ export interface DesignState {
   unmeasured: string[];
 }
 
-/** A question for the decision agent. */
-export interface DesignQuestion {
-  /** The design the question is for. */
-  letter: string;
-  /** Where the question comes from. */
-  kind: string;
-  /** The question. */
-  question: string;
-  /** What the decision agent needs to know besides. */
-  context?: string;
-  /** Whether the fixers apply the decision. */
-  apply: boolean;
-}
-
 /** The state of every design, the units included once they are written. */
 export const states: DesignState[] = [];
 /** Requests that the project hands out to the owner, since they could not be measured here. */

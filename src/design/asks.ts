@@ -4,9 +4,12 @@
 import { askLoop, READS, call as checkedCall, count, list } from "#core";
 import type { CallOptions, Model, ObjectSchema, WithReads, WithSchema, FromSchema } from "#core";
 
-import { ASK_TEXT, advise } from "./advice.ts";
-import { LIMITS } from "./config.ts";
+import { advise } from "./advice.ts";
+import { ASK_KINDS, LIMITS } from "./config.ts";
 import { feedbackOf } from "./feedback.ts";
+
+/** The instruction to a designer that may return "asks". */
+const ASK_TEXT = `\nWhen you are stuck on a fact that can be read but you could not find it, put it in "asks" (the kind, one of ${ASK_KINDS.map((k) => `"${k}"`).join(", ")}, the question and the context) and stop: an adviser reads it and you are started again with its advice.`;
 
 /** The options of a designer's call. */
 export interface DesignCallOptions extends Omit<CallOptions, "scope"> {

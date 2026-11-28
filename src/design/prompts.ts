@@ -22,10 +22,11 @@ import {
   chapterText,
   environmentsText,
 } from "./config.ts";
+import type { DesignQuestion } from "./decide.ts";
 import { args } from "./input.ts";
 import type { DesignSpec } from "./input.ts";
 import { live } from "./state.ts";
-import type { DesignQuestion, Finding, RoutedFinding } from "./state.ts";
+import type { Finding, RoutedFinding } from "./state.ts";
 
 export const UNITS_HEAD = `Work in ${REPO}. You are the units writer of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/units-writer.md whole, then the project rules of your role: ${UNITS_RULES.join(", ")}.

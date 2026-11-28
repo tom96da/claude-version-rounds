@@ -75,6 +75,7 @@ export interface ImplementDecision {
   reportAfterwards: string[];
 }
 
+/** The prompt of the decision agent for one question. */
 export const decidePrompt = (
   q: ImplementQuestion,
   results: string,
@@ -93,6 +94,7 @@ ${q.claim ? 'This question is a claim of a reviewer: the change of the code goes
 Name the kind of the question in "questionKind".${appendText(q.unit, q.question)}
 Final reply: the schema.`;
 
+/** The prompt of a measurement that the decision agent asked for. */
 export const measurePrompt = (
   requests: unknown,
   tag: string,
@@ -151,7 +153,8 @@ export const decide = createDecider<ImplementQuestion, DecideAnswer, ImplementDe
   decisionOf: (e) => e.decision,
   toEntry: (q, d, lg) => {
     const verified = !!(lg && lg.basisVerified);
-    // "impossible" holds only on a verified basis; otherwise it is an ordinary provisional decision that keeps the feature
+    // "impossible" holds only on a verified basis; otherwise it is an ordinary provisional decision
+    // that keeps the feature (conservative).
     const isImpossible = d.outcome === "impossible" && verified && !d.provisional;
     const decision =
       d.outcome === "impossible" && !isImpossible

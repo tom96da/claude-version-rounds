@@ -22,13 +22,35 @@ import { fixCall, unrouted } from "./fix.ts";
 import { applyPrompt, decidePrompt, measurerHead, measurerReads } from "./prompts.ts";
 import { sharedQ } from "./reconcile.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
-import type { DesignQuestion, DesignState } from "./state.ts";
+import type { DesignState } from "./state.ts";
 import { leftOf, live, handout, unmeasurable } from "./state.ts";
 import { unitsTried } from "./units.ts";
 import { news } from "./wait.ts";
 
+/** A question for the decision agent. */
+export interface DesignQuestion {
+  /** The design the question is for. */
+  letter: string;
+  /** Where the question comes from. */
+  kind: string;
+  /** The question. */
+  question: string;
+  /** What the decision agent needs to know besides. */
+  context?: string;
+  /** Whether the fixers apply the decision. */
+  apply: boolean;
+}
+
 /** A reply of the decision agent. */
 type DecideReply = FromSchema<typeof DECIDE_SCHEMA>;
+
+/** An answer of the decision agent, or the default when it gave none. */
+type DecideAnswer = Omit<Partial<DecideReply>, "questionKind"> & {
+  questionKind?: DecideReply["questionKind"] | "";
+  outcome: DecideReply["outcome"];
+  decision: string;
+  basis: string;
+};
 
 /** One decision of the round, as the fixers apply it and the final report lists it. */
 export interface DesignDecision {
@@ -76,17 +98,14 @@ export interface DesignDecision {
   applied?: Record<string, string>;
 }
 
-/** An answer of the decision agent, or the default when it gave none. */
-type DecideAnswer = Omit<Partial<DecideReply>, "questionKind"> & {
-  questionKind?: DecideReply["questionKind"] | "";
-  outcome: DecideReply["outcome"];
-  decision: string;
-  basis: string;
-};
-
+/** The decisions of the round, in the order they were taken. */
 export const decisions: DesignDecision[] = [];
+/** The decisions that found a feature impossible on a verified basis. */
 export const impossible: DesignDecision[] = [];
+/** The decisions that the owner reads afterwards, with their reasons. */
 export const reportAfterwards: DesignDecision[] = [];
+/** The requests of each question that were not measured, with measuring off. */
+const unmeasured = new Map<string, NonNullable<DecideReply["measureRequests"]>>();
 /**
  * The decision agent reads the rules of its role and its project rules; the reading is checked like
  * that of a designer.
@@ -96,7 +115,7 @@ export const DECIDER_READS = [
   `${FLOW}/roles/decider.md`,
   ...DECIDER_RULES,
 ];
-/** The goal of the design that asked is read too, when the question comes from a design */
+/** Calls the decision agent, which reads the goal file besides the rules of its role. */
 export const askDecider = <const S extends ObjectSchema>(
   model: Model,
   prompt: string,
@@ -107,8 +126,6 @@ export const askDecider = <const S extends ObjectSchema>(
     role: "decider",
     reads: [...DECIDER_READS, GOAL].map((file) => ({ file })),
   });
-/** The requests of each question that were not measured, with measuring off. */
-const unmeasured = new Map<string, NonNullable<DecideReply["measureRequests"]>>();
 /**
  * Decides a question of a design. "advice" asks the adviser and "measure" measures for the design
  * now, or, with skipMeasure, decides provisionally without it.

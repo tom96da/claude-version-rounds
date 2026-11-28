@@ -1,23 +1,13 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { ADVICE_SCHEMA, advise as askAdviser, call as checkedCall, oneFile, run } from "#core";
+import { ADVICE_SCHEMA, advise as askAdviser, call, oneFile, run } from "#core";
 import type { Advice } from "#core";
 
-import { ADVISER_RULES, ASK_KINDS, DIR, FLOW, GOAL, REPO, chapterText } from "./config.ts";
+import { ADVISER_RULES, DIR, FLOW, GOAL, REPO, chapterText } from "./config.ts";
 import { feedbackOf } from "./feedback.ts";
 import { args } from "./input.ts";
 
-export const ASK_TEXT = `\nWhen you are stuck on a fact that can be read but you could not find it, put it in "asks" (the kind, one of ${ASK_KINDS.map((k) => `"${k}"`).join(", ")}, the question and the context) and stop: an adviser reads it and you are started again with its advice.`;
-/** The adviser's reply in the design round, with its reading list. */
-const DESIGN_ADVICE_SCHEMA = ADVICE_SCHEMA;
-/**
- * The adviser edits no file. Every call is recorded for the final report (advice) and appended to
- * ADVICE.md of the artifact directory, so that the questions can be analysed later.
- */
-export const adviceLog: AdviceEntry[] = [];
-/** The count of adviser calls of each design. */
-export const askSeq: Record<string, number> = {};
 /** One adviser call, for the final report. */
 export interface AdviceEntry extends Advice {
   /** Who asked. */
@@ -31,6 +21,13 @@ export interface AdviceEntry extends Advice {
   /** The question. */
   question: string;
 }
+
+/** The adviser calls of the round, for the final report. */
+export const adviceLog: AdviceEntry[] = [];
+/** The count of adviser calls of each design. */
+export const adviceSeq: Record<string, number> = {};
+
+/** Has a runner append one adviser call to ADVICE.md of the artifact directory, one at a time. */
 export const appendAdvice = (entry: AdviceEntry & { asker: string; n: number }) =>
   oneFile(() =>
     run(
@@ -46,6 +43,17 @@ Final reply: ok.`,
       },
     ),
   );
+/**
+ * Serves one ask with the adviser, which edits no file. Every call is recorded for the final report
+ * and appended to ADVICE.md, so that the questions can be analysed later.
+ *
+ * @param letter - the design the ask is for
+ * @param who - who asks
+ * @param kind - the kind of fact asked for
+ * @param question - the question
+ * @param context - what the adviser needs to know besides
+ * @returns the advice, or null when the adviser gave no answer
+ */
 export const advise = (
   letter: string | undefined,
   who: string,
@@ -53,12 +61,12 @@ export const advise = (
   question: string,
   context: string,
 ) => {
-  const n = (askSeq[String(letter)] = (askSeq[String(letter)] || 0) + 1);
+  const n = (adviceSeq[String(letter)] = (adviceSeq[String(letter)] || 0) + 1);
   return askAdviser({
     asker: who,
     question,
     ask: (model) =>
-      checkedCall(
+      call(
         model,
         `Work in ${REPO}. You are the adviser of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/adviser.md whole, then the project rules of your role: ${ADVISER_RULES.join(", ")}.
@@ -70,7 +78,7 @@ Final reply: the schema.`,
         {
           label: `ask ${letter} ${n}`,
           role: "adviser",
-          schema: DESIGN_ADVICE_SCHEMA,
+          schema: ADVICE_SCHEMA,
           agentType: "Explore",
           scope: String(letter),
           reads: [
