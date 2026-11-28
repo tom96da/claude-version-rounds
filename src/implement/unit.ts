@@ -24,7 +24,6 @@ import {
   UNIT_CHECK_ROUNDS,
 } from "./config.ts";
 import type { Consulted } from "./consult.ts";
-import { copyFeedback, unitCommit } from "./core/runner.ts";
 import { decide, measurePrompt } from "./decide.ts";
 import { foldText, settle } from "./fix.ts";
 import { benchExec, heavy } from "./heavy.ts";
@@ -45,6 +44,7 @@ import {
 } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import { run } from "./run.ts";
+import { copyFeedback, unitCommit } from "./runner.ts";
 import {
   AUDIT_SCHEMA,
   COMMIT_SCHEMA,

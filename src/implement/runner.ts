@@ -1,13 +1,13 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { oneFile } from "../../core/limit.ts";
-import { DIR, REPO, SC } from "../config.ts";
-import { fbOf } from "../reading.ts";
-import { run } from "../run.ts";
-import { GIT_SCHEMA } from "../schemas.ts";
-import type { Snapshot } from "../state.ts";
-import { report } from "../state.ts";
+import { oneFile } from "../core/limit.ts";
+import { DIR, REPO, SC } from "./config.ts";
+import { fbOf } from "./reading.ts";
+import { run } from "./run.ts";
+import { GIT_SCHEMA } from "./schemas.ts";
+import type { Snapshot } from "./state.ts";
+import { report } from "./state.ts";
 
 /**
  * A runner copies FEEDBACK.md to <outDir>/feedback/<key>.md at the start of a unit, a PR stage or

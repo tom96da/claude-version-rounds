@@ -4,7 +4,6 @@
 import { checkLoop, nextCheckSeq } from "./checks.ts";
 import { cleanupLanes } from "./cleanup.ts";
 import { BASE, DIR, P, REPO, ROOT, TOOLS } from "./config.ts";
-import { copyFeedback, unitCommit, ToolOutput } from "./core/runner.ts";
 import { args } from "./input.ts";
 import { STAGE_WT, cleaned, held, integrate, prOutcome, stageOf } from "./integrate.ts";
 import { laneRuns, refusedRewinds, schedule } from "./lanes.ts";
@@ -13,6 +12,7 @@ import { readFailures } from "./reading.ts";
 import { errText, guardAtStart } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import { run } from "./run.ts";
+import { copyFeedback, unitCommit, ToolOutput } from "./runner.ts";
 import { GIT_SCHEMA, LOG_SCHEMA, STRS } from "./schemas.ts";
 import { bump, madeLines, prStarted, records, report, until } from "./state.ts";
 

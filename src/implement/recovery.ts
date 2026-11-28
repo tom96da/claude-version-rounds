@@ -7,11 +7,11 @@ import { call } from "./call.ts";
 import { DIR, RECOVERY_MODEL, REPO, ROOT } from "./config.ts";
 import type { ConsultTicket, Consulted } from "./consult.ts";
 import { consult } from "./consult.ts";
-import { unitCommit } from "./core/runner.ts";
 import { args } from "./input.ts";
 import { appendLedger } from "./ledger.ts";
 import { plan } from "./plan.ts";
 import { readList, readingText } from "./reading.ts";
+import { unitCommit } from "./runner.ts";
 import { GIT_SCHEMA, PLAN_CHOICES, RECOVERY_SCHEMA } from "./schemas.ts";
 import { records, report, slug, guardStart, setGuardStart, judged } from "./state.ts";
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { LEDGER, REPO, TOOLS } from "./config.ts";
-import { unitCommit } from "./core/runner.ts";
+import { unitCommit } from "./runner.ts";
 
 // ---------- decision agent ----------
 /** The count of decisions of each unit. */

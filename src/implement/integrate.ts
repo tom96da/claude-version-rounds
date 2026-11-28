@@ -9,7 +9,6 @@ import type { CheckSite, Step } from "./checks.ts";
 import { cleanupLanes, cleanStep } from "./cleanup.ts";
 import { BASE, P, UNIT_CHECK_ROUNDS } from "./config.ts";
 import { consult } from "./consult.ts";
-import { copyFeedback, unitCommit } from "./core/runner.ts";
 import { args } from "./input.ts";
 import type { Pr, Unit } from "./input.ts";
 import { appendLedger } from "./ledger.ts";
@@ -28,6 +27,7 @@ import { readList, readingText } from "./reading.ts";
 import { guard, recover } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import { run } from "./run.ts";
+import { copyFeedback, unitCommit } from "./runner.ts";
 import { GIT_SCHEMA, INTEGRATE_SCHEMA } from "./schemas.ts";
 import {
   baseOf,
