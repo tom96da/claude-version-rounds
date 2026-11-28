@@ -1,0 +1,196 @@
+# Copyright (c) 2026 tom96da
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+name: CI
+
+permissions: {}
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  changed:
+    name: Detect changed
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      js: ${{ steps.filter.outputs.js }}
+      tools: ${{ steps.filter.outputs.tools }}
+      test: ${{ steps.filter.outputs.test }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Filter paths
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            js:
+              - 'src/**'
+              - 'tests/**'
+              - 'tools/**'
+              - 'skills/**'
+              - 'build/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'tsconfig*.json'
+              - 'oxlint.config.ts'
+              - 'oxfmt.config.ts'
+              - 'tsdown.config.ts'
+              - '.github/workflows/ci.yml'
+            tools:
+              - 'tools/**'
+              - 'skills/implement/*.mjs'
+              - 'tests/tools/**'
+              - 'tests/implement/unit-commit.test.mjs'
+              - '.github/workflows/ci.yml'
+            test:
+              - 'src/**'
+              - 'build/**'
+              - 'tools/**'
+              - 'skills/**'
+              - 'tests/design/**'
+              - 'tests/implement/**'
+              - 'tests/ledger-mock.mjs'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'tsdown.config.ts'
+              - '.github/workflows/ci.yml'
+
+  check:
+    name: Check
+    needs: changed
+    if: needs.changed.outputs.js == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install deps
+        run: pnpm ci
+
+      - name: Lint
+        run: pnpm exec oxlint
+
+      - name: Format
+        run: pnpm exec oxfmt --check
+
+      - name: Type check
+        run: pnpm exec tsc -b
+
+  build:
+    name: Build
+    needs: changed
+    if: needs.changed.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install deps
+        run: pnpm ci
+
+      - name: Build
+        run: pnpm exec tsdown && node build/check.ts
+
+  # The tools run under Node when an agent runs them.
+  tools:
+    name: Tools
+    needs: changed
+    if: needs.changed.outputs.tools == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Run tool tests
+        run: node --test tests/tools/*.test.mjs tests/implement/unit-commit.test.mjs
+
+  # The scripts run under Bun inside Claude Code.
+  test:
+    name: Test
+    needs: changed
+    if: needs.changed.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install deps
+        run: pnpm ci
+
+      - name: Build
+        run: pnpm exec tsdown
+
+      - name: Run the design mocks
+        run: RUNTIME=bun bash tests/design/run-all.sh
+
+      - name: Run the implement mocks
+        run: RUNTIME=bun bash tests/implement/run-all.sh
+
+  passed:
+    name: CI Passed
+    if: always()
+    needs: [changed, check, build, tools, test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check job results
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
