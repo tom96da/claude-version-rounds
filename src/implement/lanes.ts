@@ -1,10 +1,10 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { BASE, DIR, MAX_LANES, MAX_UNITS, P, REPO, ROOT, SC, TOOL } from "./config.ts";
 import { limit } from "../core/limit.ts";
+import { cleanStep } from "./cleanup.ts";
+import { BASE, DIR, MAX_LANES, MAX_UNITS, REPO, ROOT, SC, TOOL } from "./config.ts";
 import { run } from "./core/run.ts";
-import { unitCommit } from "./core/runner.ts";
 import { covered, held, integrate, prIndexOf, snaps, waitsForPr } from "./integrate.ts";
 import {
   ONE_LANE,
@@ -15,11 +15,10 @@ import {
   planWarnings,
   prAt,
   prevInLane,
-  targetOf,
   unitById,
   wtOf,
 } from "./plan.ts";
-import { nextSaveSeq, recover, slug } from "./recovery.ts";
+import { nextSaveSeq, recover } from "./recovery.ts";
 import { GIT_SCHEMA } from "./schemas.ts";
 import {
   baseOf,
@@ -39,8 +38,10 @@ import {
   taken,
   unitsOf,
   until,
+  rewound,
+  slug,
 } from "./state.ts";
-import { audits, runUnit } from "./unit.ts";
+import { runUnit } from "./unit.ts";
 
 /**
  * The worktree of a lane is made when the lane starts (the lane queue), the child worktree of a
@@ -52,72 +53,6 @@ export const makeWorktree = (lane, base = BASE) =>
     `Work in ${REPO}. When the directory ${wtOf(lane)} exists already as a worktree of the branch lane/${args.version}/${lane}, return ok true at once and run nothing. Otherwise run \`bash ${SC}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} ${lane} ${base}\` and return ok true when the last line it prints is "worktree ${wtOf(lane)}". It makes a worktree outside the project and runs the worktree setup of the project. Run no other command that changes the repository.`,
     { label: `worktree ${lane}`, phase: "Setup", schema: GIT_SCHEMA },
   );
-/**
- * ---------- run: the lane queue, the unit queue and the PRs one after another ---------- After
- * each unit of every lane (failed and stopped ones too) and each PR stage of one lane,
- * clean-unit.mjs removes the unit's audit worktrees and targets and the regenerable bulk of the
- * lane target (args.cleanTarget), and logs the free disk; below args.minFreeGB it stops the lane.
- * When a lane ends, its whole build output goes. The script runs no command, so an agent runs it,
- * as with unit-commit.mjs.
- */
-export const cleanStep = async (tag, unitId, lane, mode?) => {
-  const own = [...audits].filter((n) => unitId && n.startsWith(`audit-${unitId}-`));
-  const input = {
-    root: ROOT,
-    runPrefix: P.runDirPrefix,
-    regenerable: TOOL.regenerable,
-    repo: REPO,
-    mode: mode || args.cleanTarget || "regenerable",
-    minFreeGB: typeof args.minFreeGB === "number" ? args.minFreeGB : null,
-    laneTarget: targetOf(lane),
-    laneBranch: `lane/${args.version}/${lane}`,
-    audits: own.map((n) => ({
-      wt: wtOf(n),
-      target: targetOf(n),
-      branch: `lane/${args.version}/${n}`,
-    })),
-  };
-  const log = (v, at) => {
-    for (const n of own)
-      if ((v.removed || []).some((x) => x.startsWith(`${wtOf(n)} and `))) audits.delete(n);
-    const entry = {
-      at,
-      freeBefore: v.freeBefore,
-      freeAfter: v.freeAfter,
-      removedBytes: v.removedBytes || 0,
-      removed: v.removed || [],
-      kept: v.kept || [],
-      errors: v.errors,
-    };
-    report.disk.push(entry);
-    if (unitId && records[unitId]) records[unitId].disk = entry;
-  };
-  let v = await unitCommit(`clean ${tag}`, "Implement", "", input, "clean-unit.mjs");
-  log(v, tag);
-  // low disk: the recovery role removes regenerable files, and the lane stops only when that is not enough
-  if (v.stop) {
-    let r = null;
-    try {
-      r = await recover({
-        event: "low disk",
-        unit: unitId || tag,
-        lane,
-        wt: wtOf(lane),
-        phase: "Implement",
-        what: v.message,
-      });
-    } catch (e) {
-      if (e && e.rewind) throw e;
-      v = { ...v, message: `${v.message}; ${e && e.message ? e.message : e}` };
-    }
-    if (r) {
-      v = await unitCommit(`clean ${tag} again`, "Implement", "", input, "clean-unit.mjs");
-      log(v, `${tag} again`);
-    }
-  }
-  if (v.stop) report.stoppedLanes.push({ lane, unit: tag, reason: v.message });
-  return v;
-};
 /**
  * One lane: the PR whose last unit this is gets built, checked and reviewed before the next unit
  * starts; a failure stops the lane, so no later PR is built on it
@@ -145,8 +80,6 @@ export const prStage = async (u, lane) => {
   return u.id;
 };
 
-/** The reason of a rewind, by the unit that is done again; its implementer reads it. */
-export const rewound = {};
 /**
  * One range is rewound at most twice: a third rewind of it is refused, its lane stops, and the case
  * goes to the end report

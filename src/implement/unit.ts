@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { oneDecision, oneFile } from "../core/limit.ts";
 import { baselineText, benchAfterFold, benchMeasure } from "./bench.ts";
 import { checkLoop } from "./checks.ts";
 import {
@@ -18,29 +19,25 @@ import {
   TRAILER,
   UNIT_CHECK_ROUNDS,
 } from "./config.ts";
-import { consultAndCarry } from "./consult.ts";
 import { advise } from "./core/advice.ts";
 import { call } from "./core/call.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
-import { oneDecision, oneFile } from "../core/limit.ts";
 import { notices, readList, readingText } from "./core/reads.ts";
 import { run } from "./core/run.ts";
 import { copyFeedback, unitCommit } from "./core/runner.ts";
-import { decide, judged, measurePrompt } from "./decide.ts";
+import { decide, measurePrompt } from "./decide.ts";
 import { foldText, settle } from "./fix.ts";
 import { benchExec, heavy } from "./heavy.ts";
 import { fetchLine, joinBranches } from "./integrate.ts";
-import { rewound } from "./lanes.ts";
 import { dependentsOf, lineOf, targetOf, unitById, wtOf } from "./plan.ts";
 import {
   guard,
-  guardStart,
   leaveOutPart,
   logRecovery,
   recover,
   rescue,
-  slug,
   twoFailures,
+  consultAndCarry,
 } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import {
@@ -52,7 +49,17 @@ import {
   MEASURE_SCHEMA,
   UNIT_CHOICES,
 } from "./schemas.ts";
-import { recordedHead, records, report, setDone } from "./state.ts";
+import {
+  recordedHead,
+  records,
+  report,
+  setDone,
+  audits,
+  judged,
+  guardStart,
+  slug,
+  rewound,
+} from "./state.ts";
 
 // ---------- git agent ----------
 export const commitPrompt = (
@@ -128,10 +135,6 @@ NOTICE_MD`,
     });
   }
 };
-/**
- * The throwaway worktrees of the audits, removed with force at the end (their edits are not kept)
- */
-export const audits = new Set<string>();
 
 /**
  * An implementer that says "no change is needed" is audited by Opus, who may edit and run in a

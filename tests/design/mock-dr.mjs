@@ -163,15 +163,31 @@ const SCENARIOS = {
   openQuestion: [
     {
       on: "^write A ",
-      reply: { openQuestions: [{ title: "Which event comes first, focus or click?", recommendation: "focus" }, { title: "Does the harness wait for a frame?" }] },
+      reply: {
+        openQuestions: [
+          { title: "Which event comes first, focus or click?", recommendation: "focus" },
+          { title: "Does the harness wait for a frame?" },
+        ],
+      },
     },
   ],
   repeatQuestion: [
-    { on: "^write A ", reply: { openQuestions: [{ title: "Is the scroll origin the content box?" }] } },
-    { on: "^write B ", reply: { openQuestions: [{ title: "Is the scroll  origin the content box?" }] } },
+    {
+      on: "^write A ",
+      reply: { openQuestions: [{ title: "Is the scroll origin the content box?" }] },
+    },
+    {
+      on: "^write B ",
+      reply: { openQuestions: [{ title: "Is the scroll  origin the content box?" }] },
+    },
   ],
   impossibleOk: [
-    { on: "^write A ", reply: { openQuestions: [{ title: "Can a test activate the window without a platform event?" }] } },
+    {
+      on: "^write A ",
+      reply: {
+        openQuestions: [{ title: "Can a test activate the window without a platform event?" }],
+      },
+    },
     {
       on: "^decide A 1$",
       reply: {
@@ -185,7 +201,12 @@ const SCENARIOS = {
     },
   ],
   impossibleWeak: [
-    { on: "^write A ", reply: { openQuestions: [{ title: "Can a test activate the window without a platform event?" }] } },
+    {
+      on: "^write A ",
+      reply: {
+        openQuestions: [{ title: "Can a test activate the window without a platform event?" }],
+      },
+    },
     {
       on: "^decide A 1$",
       reply: {
@@ -204,17 +225,38 @@ const SCENARIOS = {
   ],
   failedWriter: [{ on: "^write B sonnet( retry)?$", reply: null }],
   importantKind: [
-    { on: "^write B ", reply: { openQuestions: [{ title: "Should the Harness expose press as a public method?" }] } },
-    { on: "^decide B 1$", reply: {
-        ...DECIDED, importantKind: "public API", decision: "keep the method private as the design says" } },
+    {
+      on: "^write B ",
+      reply: { openQuestions: [{ title: "Should the Harness expose press as a public method?" }] },
+    },
+    {
+      on: "^decide B 1$",
+      reply: {
+        ...DECIDED,
+        importantKind: "public API",
+        decision: "keep the method private as the design says",
+      },
+    },
   ],
   approvalNo: [
-    { on: "^write B ", reply: { openQuestions: [{ title: "Do we split the unit that moves the focus plan?" }] } },
-    { on: "^decide B 1$", reply: { ...DECIDED, questionKind: "approval", approval: "no", decision: "do not split it" } },
+    {
+      on: "^write B ",
+      reply: { openQuestions: [{ title: "Do we split the unit that moves the focus plan?" }] },
+    },
+    {
+      on: "^decide B 1$",
+      reply: { ...DECIDED, questionKind: "approval", approval: "no", decision: "do not split it" },
+    },
   ],
   badForm: [
-    { on: "^write B ", reply: { openQuestions: [{ title: "Which module owns the reveal queue?" }] } },
-    { on: "^decide B 1$", reply: { ...DECIDED, questionKind: "method", options: [], decision: "the document module" } },
+    {
+      on: "^write B ",
+      reply: { openQuestions: [{ title: "Which module owns the reveal queue?" }] },
+    },
+    {
+      on: "^decide B 1$",
+      reply: { ...DECIDED, questionKind: "method", options: [], decision: "the document module" },
+    },
     {
       on: "^decide B 1 form$",
       reply: {
@@ -230,38 +272,83 @@ const SCENARIOS = {
   ],
   noOwnerQuestions: [
     { on: "^review A ", reply: { production: [H(7)] } },
-    { on: "^review B r1 ", reply: { production: [H(7, "00-PLAN.md names the wrong P item", { design: "plan" }), H(4, "a light finding of B")] } },
+    {
+      on: "^review B r1 ",
+      reply: {
+        production: [
+          H(7, "00-PLAN.md names the wrong P item", { design: "plan" }),
+          H(4, "a light finding of B"),
+        ],
+      },
+    },
     { on: "^(retry )?review C r1 ", reply: null },
     {
       on: "^fix B r1$",
       reply: (prompt) => ({
-        resolutions: idsIn(prompt).map((id) => ({ id, resolution: "fixed", evidence: "section 2" })),
+        resolutions: idsIn(prompt).map((id) => ({
+          id,
+          resolution: "fixed",
+          evidence: "section 2",
+        })),
         openQuestions: [{ title: "Is P3 or P5 the owner of hover?" }],
       }),
     },
   ],
   // Opus cites nothing, so Fable decides again
   noBasis: [
-    { on: "^write C ", reply: { openQuestions: [{ title: "Does a modifier-only key fire keypress?" }] } },
-    { on: "^decide C 1$", reply: {
-        ...DECIDED, citations: [], basis: "memory" } },
+    {
+      on: "^write C ",
+      reply: { openQuestions: [{ title: "Does a modifier-only key fire keypress?" }] },
+    },
+    {
+      on: "^decide C 1$",
+      reply: {
+        ...DECIDED,
+        citations: [],
+        basis: "memory",
+      },
+    },
   ],
   // adviser, decision outcomes, reading check, skip flags, warnings by file
   askServed: [
     {
       on: "^write A opus$",
-      reply: { asks: [{ kind: "test platform", question: "Does the test window activate on click?", context: "A section 2" }] },
+      reply: {
+        asks: [
+          {
+            kind: "test platform",
+            question: "Does the test window activate on click?",
+            context: "A section 2",
+          },
+        ],
+      },
     },
   ],
   askRepeat: [
     {
       on: "^write A asked$",
       nth: 1,
-      reply: { asks: [{ kind: "test platform", question: "Does the test window activate on click?", context: "still unclear" }] },
+      reply: {
+        asks: [
+          {
+            kind: "test platform",
+            question: "Does the test window activate on click?",
+            context: "still unclear",
+          },
+        ],
+      },
     },
     {
       on: "^write A opus$",
-      reply: { asks: [{ kind: "test platform", question: "Does the test window activate on click?", context: "A section 2" }] },
+      reply: {
+        asks: [
+          {
+            kind: "test platform",
+            question: "Does the test window activate on click?",
+            context: "A section 2",
+          },
+        ],
+      },
     },
   ],
   // a fixer asks; it continues as "fix A r1 asked" and still classifies its finding
@@ -269,31 +356,69 @@ const SCENARIOS = {
     { on: "^review A r1 ", reply: { production: [H(7)] } },
     {
       on: "^fix A r1$",
-      reply: { asks: [{ kind: "code reading", question: "Where does the harness set the pointer?", context: "Ar1-1" }] },
+      reply: {
+        asks: [
+          {
+            kind: "code reading",
+            question: "Where does the harness set the pointer?",
+            context: "Ar1-1",
+          },
+        ],
+      },
     },
   ],
   decideAdvice: [
-    { on: "^write A opus$", reply: { openQuestions: [{ title: "Does the platform deliver focus before click?" }] } },
-    { on: "^decide A 1$", reply: { ...DECIDED, outcome: "advice", adviceRequest: "What does the test platform do on activate?" } },
-  ],
-  decideMeasure: [
-    { on: "^write A opus$", reply: { openQuestions: [{ title: "Does the reference fire focus before click?" }] } },
+    {
+      on: "^write A opus$",
+      reply: { openQuestions: [{ title: "Does the platform deliver focus before click?" }] },
+    },
     {
       on: "^decide A 1$",
-      reply: { ...DECIDED, outcome: "measure", measureRequests: [{ id: "Q1", what: "focus and click order on a button", decides: "the order" }] },
+      reply: {
+        ...DECIDED,
+        outcome: "advice",
+        adviceRequest: "What does the test platform do on activate?",
+      },
+    },
+  ],
+  decideMeasure: [
+    {
+      on: "^write A opus$",
+      reply: { openQuestions: [{ title: "Does the reference fire focus before click?" }] },
+    },
+    {
+      on: "^decide A 1$",
+      reply: {
+        ...DECIDED,
+        outcome: "measure",
+        measureRequests: [
+          { id: "Q1", what: "focus and click order on a button", decides: "the order" },
+        ],
+      },
     },
   ],
   decideMeasureSkipped: [
-    { on: "^write A opus$", reply: { openQuestions: [{ title: "Does the reference fire focus before click?" }] } },
+    {
+      on: "^write A opus$",
+      reply: { openQuestions: [{ title: "Does the reference fire focus before click?" }] },
+    },
     {
       on: "^decide A 1$",
-      reply: { ...DECIDED, outcome: "measure", measureRequests: [{ id: "Q1", what: "focus and click order on a button", decides: "the order" }] },
+      reply: {
+        ...DECIDED,
+        outcome: "measure",
+        measureRequests: [
+          { id: "Q1", what: "focus and click order on a button", decides: "the order" },
+        ],
+      },
     },
   ],
   readsOk: [
     {
       on: "^write A opus$",
-      reply: { reads: [{ file: "RULES.md", linesRead: 40, totalLines: 40, quote: "a line near the end" }] },
+      reply: {
+        reads: [{ file: "RULES.md", linesRead: 40, totalLines: 40, quote: "a line near the end" }],
+      },
     },
   ],
   readsShort: [
@@ -309,24 +434,40 @@ const SCENARIOS = {
     },
   ],
   decideReadsShort: [
-    { on: "^write B ", reply: { openQuestions: [{ title: "Which module owns the reveal queue?" }] } },
+    {
+      on: "^write B ",
+      reply: { openQuestions: [{ title: "Which module owns the reveal queue?" }] },
+    },
     {
       on: "^decide B 1$",
-      reply: { ...DECIDED, reads: [{ file: "RULES.md", linesRead: 10, totalLines: 40, quote: "a line" }] },
+      reply: {
+        ...DECIDED,
+        reads: [{ file: "RULES.md", linesRead: 10, totalLines: 40, quote: "a line" }],
+      },
     },
   ],
   measureLoop: [
     { on: "^measure A g[12]$", reply: { answered: 1, resultFile: "measure-results.md" } },
   ],
   measureMac: [
-    { on: "^measure A g1$", reply: { answered: 0, notMeasured: [{ id: "R1", why: "needs a real keyboard", handout: true }] } },
+    {
+      on: "^measure A g1$",
+      reply: {
+        answered: 0,
+        notMeasured: [{ id: "R1", why: "needs a real keyboard", handout: true }],
+      },
+    },
   ],
   measureFailed: [
-    { on: "^measure B g1$", reply: { answered: 0, notMeasured: [{ id: "R2", why: "the page did not load", handout: false }] } },
+    {
+      on: "^measure B g1$",
+      reply: {
+        answered: 0,
+        notMeasured: [{ id: "R2", why: "the page did not load", handout: false }],
+      },
+    },
   ],
-  applyMeasureFails: [
-    { on: "^apply measure A g1( retry)?$", reply: null },
-  ],
+  applyMeasureFails: [{ on: "^apply measure A g1( retry)?$", reply: null }],
   specChanged: [
     { on: "^review A r1 ", reply: { production: [H(3, "a light finding of A")] } },
     { on: "^measure A g3$", reply: { answered: 1, resultFile: "measure-results.md" } },
@@ -341,20 +482,45 @@ const SCENARIOS = {
     {
       on: "^write A opus$",
       reply: {
-        asks: [{ kind: "code reading", question: "Which function runs the scroll?", context: "the design of A" }],
+        asks: [
+          {
+            kind: "code reading",
+            question: "Which function runs the scroll?",
+            context: "the design of A",
+          },
+        ],
         reads: [{ file: "RULES.md", linesRead: 10, totalLines: 40, quote: "a line" }],
       },
     },
   ],
   sharedDup: [
-    { on: "^reconcile$", reply: { items: [{ name: "scroll helper", definedIn: ["A", "B"], neededBy: ["C"], ownerProposal: "A", reason: "A owns scrolling" }] } },
-    { on: "^decide A 1$", reply: { ...DECIDED, designs: ["A", "B", "C"], decision: "A owns it; B and C cite it" } },
+    {
+      on: "^reconcile$",
+      reply: {
+        items: [
+          {
+            name: "scroll helper",
+            definedIn: ["A", "B"],
+            neededBy: ["C"],
+            ownerProposal: "A",
+            reason: "A owns scrolling",
+          },
+        ],
+      },
+    },
+    {
+      on: "^decide A 1$",
+      reply: { ...DECIDED, designs: ["A", "B", "C"], decision: "A owns it; B and C cite it" },
+    },
   ],
   skipWrite: [],
   skipMeasure: [],
   // the check of units.json fails once: the units writer fixes the table under its own role rules
   unitsCheckFails: [
-    { on: "^check units.json 1$", reply: { ok: false, errors: ["A-2: needs B-9, which is not a unit"], warnings: [] } },
+    {
+      on: "^check units.json 1$",
+      reply: { ok: false, errors: ["A-2: needs B-9, which is not a unit"], warnings: [] },
+    },
     { on: "^check units.json 2$", reply: { ok: true, errors: [], warnings: [] } },
   ],
   warningsGrouped: [
@@ -364,7 +530,11 @@ const SCENARIOS = {
         ok: true,
         errors: [],
         warnings: [
-          ...Array.from({ length: 12 }, (_, i) => `A-${i + 1} and B-${i + 1} both touch the shared file ${i % 3 ? "mods/a.src" : "mods/b.src"}`),
+          ...Array.from(
+            { length: 12 },
+            (_, i) =>
+              `A-${i + 1} and B-${i + 1} both touch the shared file ${i % 3 ? "mods/a.src" : "mods/b.src"}`,
+          ),
           "a warning of another form",
         ],
       },
@@ -380,10 +550,12 @@ const SCENARIO_ARGS = {
 // answers every scenario shares: a measure pass answers one request, so the designer applies it
 // and a fixer classifies every finding id of its prompt as fixed
 const idsIn = (prompt) => [...new Set([...prompt.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1]))];
-const basisOf = (prompt) => JSON.parse(/<<'BASIS_JSON'\n(.*)\nBASIS_JSON/s.exec(prompt)?.[1] || "{}");
+const basisOf = (prompt) =>
+  JSON.parse(/<<'BASIS_JSON'\n(.*)\nBASIS_JSON/s.exec(prompt)?.[1] || "{}");
 // the reading check: the mock stands in for check-reads.mjs, which has its own unit test; a read
 // fails when linesRead is short of totalLines or its quote is marked FIRSTLINE
-const readsOf = (prompt) => JSON.parse(/<<'READS_JSON'\n(.*)\nREADS_JSON/s.exec(prompt)?.[1] || "{}");
+const readsOf = (prompt) =>
+  JSON.parse(/<<'READS_JSON'\n(.*)\nREADS_JSON/s.exec(prompt)?.[1] || "{}");
 const gateAnswered = new Set(); // designs whose first measurement pass was answered
 const COMMON = [
   {
@@ -392,7 +564,8 @@ const COMMON = [
       const items = (readsOf(prompt).reads || []).map((r) => ({
         file: r.file,
         ok: r.linesRead === r.totalLines && !String(r.quote).includes("FIRSTLINE"),
-        reason: r.linesRead === r.totalLines ? "the quote is on line 1" : `linesRead ${r.linesRead}`,
+        reason:
+          r.linesRead === r.totalLines ? "the quote is on line 1" : `linesRead ${r.linesRead}`,
       }));
       return { output: JSON.stringify({ ok: items.every((x) => x.ok), items }) };
     },
@@ -421,7 +594,11 @@ const COMMON = [
         ok: !JSON.stringify(x).includes("WEAK"),
         reason: "",
       }));
-      return { ok: true, entry: "D?", verify: JSON.stringify({ ok: items.length > 0 && items.every((x) => x.ok), items }) };
+      return {
+        ok: true,
+        entry: "D?",
+        verify: JSON.stringify({ ok: items.length > 0 && items.every((x) => x.ok), items }),
+      };
     },
   },
   {
@@ -451,10 +628,7 @@ const src = fs
   .readFileSync(new URL("../../workflows/design.js", import.meta.url), "utf8")
   .replace(/^export const meta/m, "const meta");
 const args = JSON.parse(
-  fs.readFileSync(
-    process.argv[3] || new URL("./fixtures/designs.json", import.meta.url),
-    "utf8",
-  ),
+  fs.readFileSync(process.argv[3] || new URL("./fixtures/designs.json", import.meta.url), "utf8"),
 );
 // The designs.json of a real round may say skipWrite or skipMeasure: the scenarios run with writers and
 // measure passes, so their decisions happen, unless a scenario sets them.
@@ -467,7 +641,13 @@ args.rules ||= {
   roles: {
     decider: ["rules/decider.md"],
     writer: ["rules/writer.md"],
-    reviewer: ["rules/review.md", "rules/reviewer.md", "rules/REVIEW-CRITERIA.md", "rules/STYLE-RULES.md", "rules/TEST-RULES.md"],
+    reviewer: [
+      "rules/review.md",
+      "rules/reviewer.md",
+      "rules/REVIEW-CRITERIA.md",
+      "rules/STYLE-RULES.md",
+      "rules/TEST-RULES.md",
+    ],
     wholeReviewer: ["rules/review.md", "rules/whole-reviewer.md", "rules/REVIEW-CRITERIA.md"],
     measurer: ["rules/measurer.md"],
     adviser: ["rules/adviser.md"],
@@ -477,7 +657,8 @@ args.rules ||= {
 // the input of a real round (designs.json carries it): where things are, the kinds of ask, a goal file for each design
 args.root ||= process.cwd();
 args.outDir ||= `design/${args.version}`;
-args.flowDir ||= path.relative(args.root, new URL("../../skills/design", import.meta.url).pathname) || ".";
+args.flowDir ||=
+  path.relative(args.root, new URL("../../skills/design", import.meta.url).pathname) || ".";
 args.toolsDir ||= path.relative(args.root, new URL("../../tools", import.meta.url).pathname);
 args.askKinds ||= ["test platform", "library source", "code reading", "browser or standard text"];
 args.goal ||= `${args.outDir}/purpose.md`;
@@ -497,7 +678,10 @@ const answer = (label, prompt, schema) => {
     r.seen++;
     if (r.nth !== undefined && ![r.nth].flat().includes(r.seen)) continue;
     if (r.reply === null) return null;
-    return { ...def(schema), ...structuredClone(typeof r.reply === "function" ? r.reply(prompt) : r.reply) };
+    return {
+      ...def(schema),
+      ...structuredClone(typeof r.reply === "function" ? r.reply(prompt) : r.reply),
+    };
   }
   return def(schema);
 };
@@ -533,7 +717,14 @@ const agent = async (prompt, opts) => {
   }
   running[model] = (running[model] || 0) + 1;
   maxRunning[model] = Math.max(maxRunning[model] || 0, running[model]);
-  const c = { i: calls.length + 1, label: l, model, phase: opts.phase || phaseNow, prompt, start: ++clock };
+  const c = {
+    i: calls.length + 1,
+    label: l,
+    model,
+    phase: opts.phase || phaseNow,
+    prompt,
+    start: ++clock,
+  };
   calls.push(c);
   await new Promise((r) => setTimeout(r, model === "opus" || model === "fable" ? 3 : 1));
   c.reply = answer(l, prompt, opts.schema);
@@ -551,7 +742,9 @@ const fn = new AsyncFunction("args", "agent", "phase", "parallel", "log", "budge
 // so a state object that holds one fails here as it does in a real run.
 const parallel = async (thunks) =>
   (
-    await Promise.all(thunks.map((f) => f().catch((e) => (logs.push("thunk threw: " + e.message), null))))
+    await Promise.all(
+      thunks.map((f) => f().catch((e) => (logs.push("thunk threw: " + e.message), null))),
+    )
   ).map((v) => (v === undefined ? v : JSON.parse(JSON.stringify(v))));
 const timer = setTimeout(() => {
   console.log("HANG after", calls.length, "calls");

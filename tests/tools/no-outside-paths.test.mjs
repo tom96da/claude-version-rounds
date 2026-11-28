@@ -22,23 +22,36 @@ const PROJECT_TERMS =
   /\binca\b|inca-|incajs|\bcrates?\b|\bmbx\b|\bcargo\b|\bpnpm\b|playwright|chromium|\bchrome\b|\bgpui\b|rquickjs|quickjs|\bvue\b|\bvite\b|\bMac\b|macos|coderabbit|oxlint|oxfmt|vitest|xvfb|\brust\b|clippy|devcontainer|handbook\/|xauth|\bnvm\b|\bbun\b|\/tmp\/claude|\bthe host\b/i;
 
 // a term of this project that only a script or a tool would carry: a path, a file or a value of the project file
-const SCRIPT_TERMS = /\bspecs\/|["']NOTICE["']|third_party|Web standard|bundle\.js|RUSTFLAGS|CARGO_|\/tmp\/inca|int-checks\.sh|bench-build\.sh|bench-run\.sh/;
+const SCRIPT_TERMS =
+  /\bspecs\/|["']NOTICE["']|third_party|Web standard|bundle\.js|RUSTFLAGS|CARGO_|\/tmp\/inca|int-checks\.sh|bench-build\.sh|bench-run\.sh/;
 
 const walk = async (dir) =>
   (await readdir(dir, { recursive: true, withFileTypes: true }))
     .filter((e) => e.isFile())
     .map((e) => path.join(e.parentPath, e.name))
-    .filter((f) => f !== SELF && !path.relative(dir, f).split(path.sep).some((s) => SKIP.has(s)));
+    .filter(
+      (f) =>
+        f !== SELF &&
+        !path
+          .relative(dir, f)
+          .split(path.sep)
+          .some((s) => SKIP.has(s)),
+    );
 const hits = async (files, patterns) => {
   const out = [];
   for (const f of files)
     (await readFile(f, "utf8"))
       .split("\n")
-      .forEach((l, i) => patterns.some((r) => r.test(l)) && out.push(`${path.relative(ROOT, f)}:${i + 1}: ${l.trim().slice(0, 120)}`));
+      .forEach(
+        (l, i) =>
+          patterns.some((r) => r.test(l)) &&
+          out.push(`${path.relative(ROOT, f)}:${i + 1}: ${l.trim().slice(0, 120)}`),
+      );
   return out;
 };
 const script = (f) => /\.(m?js|sh)$/.test(f);
-const generic = (f) => /(^|\/)(SKILL\.md|roles\/[^/]+\.md|GOAL\.template\.md)$/.test(path.relative(ROOT, f));
+const generic = (f) =>
+  /(^|\/)(SKILL\.md|roles\/[^/]+\.md|GOAL\.template\.md)$/.test(path.relative(ROOT, f));
 
 test("no file of the workflows names a fixed place of the project", async () => {
   assert.deepEqual(await hits(await walk(ROOT), FIXED_PLACES), []);

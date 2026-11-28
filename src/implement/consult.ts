@@ -1,26 +1,15 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { oneDecision } from "../core/limit.ts";
 import { DIR, REPO } from "./config.ts";
 import { call } from "./core/call.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
-import { oneDecision } from "../core/limit.ts";
 import { readList, readingText } from "./core/reads.ts";
-import { judged } from "./decide.ts";
-import {
-  PLAN_RUN,
-  applyPlan,
-  checkCandidate,
-  clone,
-  deferIn,
-  plan,
-  planCandidate,
-  planWarnings,
-  unitById,
-} from "./plan.ts";
-import { recover } from "./recovery.ts";
+import { PLAN_RUN, clone, deferIn, plan, planWarnings, unitById } from "./plan.ts";
+import { applyPlan, checkCandidate, planCandidate } from "./replan.ts";
 import { PLAN_CHOICES, WAYS, consultSchema } from "./schemas.ts";
-import { records, report, running } from "./state.ts";
+import { records, report, running, judged } from "./state.ts";
 
 /**
  * ---------- consultation ---------- A failure that the checks do not decide goes to the decision
@@ -225,21 +214,3 @@ export const consult = (t) =>
     if (c.choice === "rewind") c.rewind = rv.rewind;
     return c;
   });
-/**
- * An answer that changes the purpose or the specification of a design is carried out by the
- * recovery role, which adapts the design files; the decision agent flagged it "report afterwards".
- */
-export const consultAndCarry = async (t) => {
-  const c = await consult(t);
-  if (String(c.designChange || "").trim() && c.choice !== "stop")
-    await recover({
-      event: "design change",
-      unit: t.unit,
-      lane: t.lane,
-      wt: t.wt,
-      phase: "Implement",
-      design: t.design,
-      what: `the decision agent answered ${c.choice} and changed a design: ${c.designChange}. Adapt the design files that the change touches (the later designs included) and say what you changed.`,
-    });
-  return c;
-};

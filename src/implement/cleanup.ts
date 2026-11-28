@@ -1,12 +1,13 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { OUT, REPO, ROOT } from "./config.ts";
+import { OUT, REPO, ROOT, P, TOOL } from "./config.ts";
 import { run } from "./core/run.ts";
+import { unitCommit } from "./core/runner.ts";
 import { lanes, targetOf, wtOf } from "./plan.ts";
+import { recover } from "./recovery.ts";
 import { CLEAN_SCHEMA, GATHER_SCHEMA } from "./schemas.ts";
-import { madeLines, report } from "./state.ts";
-import { audits } from "./unit.ts";
+import { madeLines, report, records, audits } from "./state.ts";
 
 export const gatherPrompt = (
   names,
@@ -81,3 +82,68 @@ export async function cleanupLanes(names, into, final) {
   });
   if (c) for (const k of c.kept) report.kept.push(k);
 }
+/**
+ * After each unit of every lane (failed and stopped ones too) and each PR stage of one lane,
+ * clean-unit.mjs removes the unit's audit worktrees and targets and the regenerable bulk of the
+ * lane target (args.cleanTarget), and logs the free disk; below args.minFreeGB it stops the lane.
+ * When a lane ends, its whole build output goes. The script runs no command, so an agent runs it,
+ * as with unit-commit.mjs.
+ */
+export const cleanStep = async (tag, unitId, lane, mode?) => {
+  const own = [...audits].filter((n) => unitId && n.startsWith(`audit-${unitId}-`));
+  const input = {
+    root: ROOT,
+    runPrefix: P.runDirPrefix,
+    regenerable: TOOL.regenerable,
+    repo: REPO,
+    mode: mode || args.cleanTarget || "regenerable",
+    minFreeGB: typeof args.minFreeGB === "number" ? args.minFreeGB : null,
+    laneTarget: targetOf(lane),
+    laneBranch: `lane/${args.version}/${lane}`,
+    audits: own.map((n) => ({
+      wt: wtOf(n),
+      target: targetOf(n),
+      branch: `lane/${args.version}/${n}`,
+    })),
+  };
+  const log = (v, at) => {
+    for (const n of own)
+      if ((v.removed || []).some((x) => x.startsWith(`${wtOf(n)} and `))) audits.delete(n);
+    const entry = {
+      at,
+      freeBefore: v.freeBefore,
+      freeAfter: v.freeAfter,
+      removedBytes: v.removedBytes || 0,
+      removed: v.removed || [],
+      kept: v.kept || [],
+      errors: v.errors,
+    };
+    report.disk.push(entry);
+    if (unitId && records[unitId]) records[unitId].disk = entry;
+  };
+  let v = await unitCommit(`clean ${tag}`, "Implement", "", input, "clean-unit.mjs");
+  log(v, tag);
+  // low disk: the recovery role removes regenerable files, and the lane stops only when that is not enough
+  if (v.stop) {
+    let r = null;
+    try {
+      r = await recover({
+        event: "low disk",
+        unit: unitId || tag,
+        lane,
+        wt: wtOf(lane),
+        phase: "Implement",
+        what: v.message,
+      });
+    } catch (e) {
+      if (e && e.rewind) throw e;
+      v = { ...v, message: `${v.message}; ${e && e.message ? e.message : e}` };
+    }
+    if (r) {
+      v = await unitCommit(`clean ${tag} again`, "Implement", "", input, "clean-unit.mjs");
+      log(v, `${tag} again`);
+    }
+  }
+  if (v.stop) report.stoppedLanes.push({ lane, unit: tag, reason: v.message });
+  return v;
+};

@@ -1,11 +1,11 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { oneFile } from "../../core/limit.ts";
 import { DIR, REPO } from "../config.ts";
 import { ADVICE_SCHEMA, GIT_SCHEMA } from "../schemas.ts";
 import { report } from "../state.ts";
 import { call } from "./call.ts";
-import { oneFile } from "../../core/limit.ts";
 import { readList, readingText } from "./reads.ts";
 import { run } from "./run.ts";
 

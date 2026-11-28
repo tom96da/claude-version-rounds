@@ -1,9 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { BASE } from "./config.ts";
+import { BASE, LEDGER } from "./config.ts";
 import { histOf, lineOf, plan, unitById } from "./plan.ts";
-import { guardStart } from "./recovery.ts";
 
 export const report = {
   commits: [],
@@ -128,3 +127,28 @@ export const byKeys =
       if (String(a[k]) !== String(b[k])) return String(a[k]) < String(b[k]) ? -1 : 1;
     return 0;
   };
+/** One line of the judgment list: the kind, the quoted basis and where it is recorded */
+export const judged = (kind, unit, question, decision, d, lg) =>
+  report.judgments.push({
+    kind,
+    unit,
+    question,
+    decision,
+    basis: d.basis || "",
+    quotes: (d.citations || []).map((c) => `${c.file}${c.line ? ":" + c.line : ""} "${c.quote}"`),
+    measurements: (d.measurements || []).map((m) => `${m.id} (${m.file})`),
+    recorded:
+      lg && lg.ok ? `${LEDGER} ${lg.entry || ""}`.trim() : "not recorded: the ledger call failed",
+  });
+export let guardStart = null;
+/** Sets the snapshot that every recovery and integrator call is compared with. */
+export const setGuardStart = (snapshot) => {
+  guardStart = snapshot;
+};
+export const slug = (x) => String(x).replace(/[^A-Za-z0-9]+/g, "-");
+/** The reason of a rewind, by the unit that is done again; its implementer reads it. */
+export const rewound = {};
+/**
+ * The throwaway worktrees of the audits, removed with force at the end (their edits are not kept)
+ */
+export const audits = new Set<string>();

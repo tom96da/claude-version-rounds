@@ -56,7 +56,9 @@ if (
   !/^[A-Za-z0-9._-]+$/.test(root.slice(prefix.length)) ||
   (await realpath(root).catch(() => null)) !== root
 ) {
-  errors.push(`the run directory ${root} is not a real directory ${prefix || "<runPrefix>"}<version>`);
+  errors.push(
+    `the run directory ${root} is not a real directory ${prefix || "<runPrefix>"}<version>`,
+  );
   done();
 }
 // a path is inside the run directory by its text and, when it exists, by its real path (no symbolic link leads out)
@@ -114,8 +116,15 @@ else if (a.laneTarget && mode !== "none") {
   else if (mode === "all") await remove(a.laneTarget, "the lane target");
   else if (await lstat(a.laneTarget).catch(() => null)) {
     const list = await readFile(String(a.regenerable || ""), "utf8").then(JSON.parse, () => null);
-    if (!list || !Number.isInteger(list.maxDepth) || !Array.isArray(list.dirs) || !Array.isArray(list.executablesIn))
-      errors.push(`the list of regenerable build output ${a.regenerable} is not {"maxDepth", "dirs", "executablesIn"}`);
+    if (
+      !list ||
+      !Number.isInteger(list.maxDepth) ||
+      !Array.isArray(list.dirs) ||
+      !Array.isArray(list.executablesIn)
+    )
+      errors.push(
+        `the list of regenerable build output ${a.regenerable} is not {"maxDepth", "dirs", "executablesIn"}`,
+      );
     else await walk(list, path.resolve(a.laneTarget), 0);
   }
 }

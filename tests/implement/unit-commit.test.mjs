@@ -1,10 +1,10 @@
+import assert from "node:assert/strict";
 // The checks of unit-commit.mjs on throwaway repositories under the system's temporary directory.
 import { execFileSync } from "node:child_process";
 import { mkdtemp, realpath, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import assert from "node:assert/strict";
 
 const TOOL = new URL("../../skills/implement/unit-commit.mjs", import.meta.url).pathname;
 const dirs = [];
@@ -13,7 +13,9 @@ after(async () => {
 });
 const tool = (args, input) => {
   try {
-    return JSON.parse(execFileSync("node", [TOOL, ...args], { input: JSON.stringify(input), encoding: "utf8" }));
+    return JSON.parse(
+      execFileSync("node", [TOOL, ...args], { input: JSON.stringify(input), encoding: "utf8" }),
+    );
   } catch (e) {
     return JSON.parse(e.stdout);
   }
@@ -92,19 +94,37 @@ const rebased = async () => {
 
 test("remap passes rebased commits in order with their subjects and file counts", async () => {
   const { d, base, o1, o2, n1, n2 } = await rebased();
-  const r = tool(["remap", d], { below: base, units: [{ unit: "U1", old: o1, new: n1 }, { unit: "U2", old: o2, new: n2 }] });
+  const r = tool(["remap", d], {
+    below: base,
+    units: [
+      { unit: "U1", old: o1, new: n1 },
+      { unit: "U2", old: o2, new: n2 },
+    ],
+  });
   assert.equal(r.ok, true, JSON.stringify(r.errors));
 });
 
 test("remap refuses new commits out of their order", async () => {
   const { d, base, o1, o2, n1, n2 } = await rebased();
-  const r = tool(["remap", d], { below: base, units: [{ unit: "U2", old: o2, new: n2 }, { unit: "U1", old: o1, new: n1 }] });
+  const r = tool(["remap", d], {
+    below: base,
+    units: [
+      { unit: "U2", old: o2, new: n2 },
+      { unit: "U1", old: o1, new: n1 },
+    ],
+  });
   assert.match(r.errors.join(), /not the new commits in order/);
 });
 
 test("remap refuses a new commit whose subject differs from the old one", async () => {
   const { d, base, o1, n1, n2 } = await rebased();
-  const r = tool(["remap", d], { below: base, units: [{ unit: "U1", old: o1, new: n1 }, { unit: "U2", old: o1, new: n2 }] });
+  const r = tool(["remap", d], {
+    below: base,
+    units: [
+      { unit: "U1", old: o1, new: n1 },
+      { unit: "U2", old: o1, new: n2 },
+    ],
+  });
   assert.match(r.errors.join(), /U2: the new commit .* has the subject "u2", the old one "u1"/);
 });
 
@@ -115,8 +135,17 @@ test("remap refuses a new commit that changes the file count otherwise", async (
   g("add", ".");
   g("commit", "-qm", "u2");
   const n2 = g("rev-parse", "HEAD");
-  const r = tool(["remap", d], { below: base, units: [{ unit: "U1", old: o1, new: n1 }, { unit: "U2", old: o2, new: n2 }] });
-  assert.match(r.errors.join(), /U2: the new commit .* changes the file count by 1, the old one by 0/);
+  const r = tool(["remap", d], {
+    below: base,
+    units: [
+      { unit: "U1", old: o1, new: n1 },
+      { unit: "U2", old: o2, new: n2 },
+    ],
+  });
+  assert.match(
+    r.errors.join(),
+    /U2: the new commit .* changes the file count by 1, the old one by 0/,
+  );
 });
 
 test("remap reads the new commits from the log when they are not given", async () => {
@@ -125,21 +154,43 @@ test("remap reads the new commits from the log when they are not given", async (
   await writeFile(path.join(d, "u/3.txt"), "3\n");
   g("add", ".");
   g("commit", "-q", "--amend", "--no-edit");
-  const r = tool(["remap", d], { below: base, units: [{ unit: "U1", old: o1 }, { unit: "U2", old: o2 }] });
+  const r = tool(["remap", d], {
+    below: base,
+    units: [
+      { unit: "U1", old: o1 },
+      { unit: "U2", old: o2 },
+    ],
+  });
   assert.equal(r.ok, true, JSON.stringify(r.errors));
-  assert.deepEqual(r.units.map((u) => u.new), [n1, g("rev-parse", "HEAD")]);
+  assert.deepEqual(
+    r.units.map((u) => u.new),
+    [n1, g("rev-parse", "HEAD")],
+  );
 });
 
 test("remap reading the log refuses a range with fewer commits than units", async () => {
   const { d, o1, o2, n1 } = await rebased();
-  const r = tool(["remap", d], { below: n1, units: [{ unit: "U1", old: o1 }, { unit: "U2", old: o2 }] });
+  const r = tool(["remap", d], {
+    below: n1,
+    units: [
+      { unit: "U1", old: o1 },
+      { unit: "U2", old: o2 },
+    ],
+  });
   assert.match(r.errors.join(), /U2: .* has no commit at its place 2/);
 });
 
 test("remap checks the range below the head it is given instead of HEAD", async () => {
   const { d, g, base, o1, o2, n1, n2 } = await rebased();
   g("switch", "-q", "--detach", n1);
-  const r = tool(["remap", d], { below: base, head: "other", units: [{ unit: "U1", old: o1, new: n1 }, { unit: "U2", old: o2, new: n2 }] });
+  const r = tool(["remap", d], {
+    below: base,
+    head: "other",
+    units: [
+      { unit: "U1", old: o1, new: n1 },
+      { unit: "U2", old: o2, new: n2 },
+    ],
+  });
   assert.equal(r.ok, true, JSON.stringify(r.errors));
   assert.equal(r.below, base);
 });
@@ -155,28 +206,50 @@ test("history refuses a head that is not the recorded one", async () => {
   const { d, commit } = await repo();
   const head = await commit("u1", ["u/1.txt"]);
   await commit("u2", ["u/2.txt"]);
-  assert.match(tool(["history", d], { base: "main", head, subjects: ["u1", "u2"] }).errors.join(), /not the recorded/);
+  assert.match(
+    tool(["history", d], { base: "main", head, subjects: ["u1", "u2"] }).errors.join(),
+    /not the recorded/,
+  );
 });
 
 test("history refuses a commit that no record names", async () => {
   const { d, commit } = await repo();
   await commit("stray", ["s.txt"]);
   const head = await commit("u1", ["u/1.txt"]);
-  assert.match(tool(["history", d], { base: "main", head, subjects: ["u1"] }).errors.join(), /no unit record names: \[".{8}: stray"\]/);
+  assert.match(
+    tool(["history", d], { base: "main", head, subjects: ["u1"] }).errors.join(),
+    /no unit record names: \[".{8}: stray"\]/,
+  );
 });
 
 test("history passes over a commit that only adds a standard submodule", async () => {
   const { d, commit } = await repo();
   await commit("add std", ["std/x/README", "LICENSES"]);
   const head = await commit("u1", ["u/1.txt"]);
-  assert.equal(tool(["history", d], { base: "main", head, subjects: ["u1"], standardsPaths: ["std/", "LICENSES"] }).ok, true);
+  assert.equal(
+    tool(["history", d], {
+      base: "main",
+      head,
+      subjects: ["u1"],
+      standardsPaths: ["std/", "LICENSES"],
+    }).ok,
+    true,
+  );
 });
 
 test("history refuses a commit that touches a path outside the standards paths", async () => {
   const { d, commit } = await repo();
   await commit("add std", ["std/x/README", "s.txt"]);
   const head = await commit("u1", ["u/1.txt"]);
-  assert.match(tool(["history", d], { base: "main", head, subjects: ["u1"], standardsPaths: ["std/"] }).errors.join(), /no unit record names: \[".{8}: add std"\]/);
+  assert.match(
+    tool(["history", d], {
+      base: "main",
+      head,
+      subjects: ["u1"],
+      standardsPaths: ["std/"],
+    }).errors.join(),
+    /no unit record names: \[".{8}: add std"\]/,
+  );
 });
 
 // a repository with a bare origin, and the snapshot taken at the start of a run

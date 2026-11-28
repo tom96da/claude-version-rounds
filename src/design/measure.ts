@@ -7,20 +7,17 @@ import { READS } from "./core/reads.ts";
 import { decideAll } from "./decide.ts";
 import { applyMeasurePrompt, measurePrompt, measurerHead, measurerReads } from "./prompts.ts";
 import { APPLY_MEASURE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
-import { absorb, fail, live } from "./state.ts";
+import { absorb, fail, live, handout, unmeasurable } from "./state.ts";
 
-/** Requests that the project hands out to the owner (they could not be measured here) */
-export const handout = [];
 export const wholeUnmeasured = [];
+export const seenUnmeasurable = new Set();
+export const gateSeq = {};
 /**
  * Measurement is a gate. A design is measured until a pass answers nothing new; an answered pass is
  * applied by a fixer, which may add requests. A request that cannot be measured here (it needs
  * another environment, or it could not run) becomes a question of kind "unmeasurable" for the
  * decision agent. Returns true when something was answered or queued.
  */
-export const unmeasurable = [];
-export const seenUnmeasurable = new Set();
-export const gateSeq = {};
 export const measureGate = async () => {
   if (SKIP_MEASURE) return false;
   phase("Measure");

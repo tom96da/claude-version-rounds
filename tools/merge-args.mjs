@@ -19,14 +19,18 @@ const args = JSON.parse(await fs.readFile(file, "utf8"));
 const project = args.rulesFile
   ? JSON.parse(await fs.readFile(path.resolve(args.root || ".", args.rulesFile), "utf8"))
   : { common: [], roles: {} };
-const projectCommon = IMPL ? [...(project.common || []), ...(project.implCommon || [])] : project.common;
+const projectCommon = IMPL
+  ? [...(project.common || []), ...(project.implCommon || [])]
+  : project.common;
 const projectRoles = (IMPL ? project.implRoles : project.roles) || {};
 const own = args.rules || { common: [], roles: {} };
 const union = (a = [], b = []) => [...new Set([...a, ...b])];
 const roles = {};
 for (const role of new Set([...Object.keys(projectRoles), ...Object.keys(own.roles || {})]))
   roles[role] = union(projectRoles[role], (own.roles || {})[role]);
-const chapters = [...(args.designs || []), ...(args.units ? [args.units] : [])].filter((d) => d.chapter);
+const chapters = [...(args.designs || []), ...(args.units ? [args.units] : [])].filter(
+  (d) => d.chapter,
+);
 if (chapters.length) {
   let goal;
   try {
@@ -38,11 +42,27 @@ if (chapters.length) {
   const headings = new Set([...goal.matchAll(/^#+[ \t]+(.*?)[ \t]*$/gm)].map((m) => m[1]));
   const missing = chapters.filter((d) => !headings.has(d.chapter));
   if (missing.length) {
-    for (const d of missing) console.error(`${d.letter || d.file}: the chapter "${d.chapter}" is no heading of ${args.goal}`);
+    for (const d of missing)
+      console.error(
+        `${d.letter || d.file}: the chapter "${d.chapter}" is no heading of ${args.goal}`,
+      );
     process.exit(1);
   }
 }
-const values = IMPL && args.projectFile ? { project: JSON.parse(await fs.readFile(path.resolve(args.root || ".", args.projectFile), "utf8")) } : {};
+const values =
+  IMPL && args.projectFile
+    ? {
+        project: JSON.parse(
+          await fs.readFile(path.resolve(args.root || ".", args.projectFile), "utf8"),
+        ),
+      }
+    : {};
 const { rulesFile, ...rest } = args;
 if (IMPL) delete rest.projectFile;
-console.log(JSON.stringify({ ...rest, ...values, rules: { common: union(projectCommon, own.common), roles } }));
+console.log(
+  JSON.stringify({
+    ...rest,
+    ...values,
+    rules: { common: union(projectCommon, own.common), roles },
+  }),
+);

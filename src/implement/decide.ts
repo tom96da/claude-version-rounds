@@ -1,31 +1,18 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { oneDecision } from "../core/limit.ts";
 import { BENCH_CPUS, DIR, LEDGER, PINNED, REPO, REST_CPUS } from "./config.ts";
 import { advise } from "./core/advice.ts";
 import { call } from "./core/call.ts";
 import { appendLedger, qSeq } from "./core/decision/ledger.ts";
 import { ENDED, afterwards, formProblem, hasBasis, qKey } from "./core/decision/rules.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA } from "./core/decision/schema.ts";
-import { oneDecision } from "../core/limit.ts";
 import { readList, readingText } from "./core/reads.ts";
 import { heavy } from "./heavy.ts";
 import { MEASURE_SCHEMA } from "./schemas.ts";
-import { byKeys, report } from "./state.ts";
+import { byKeys, report, judged } from "./state.ts";
 
-/** One line of the judgment list: the kind, the quoted basis and where it is recorded */
-export const judged = (kind, unit, question, decision, d, lg) =>
-  report.judgments.push({
-    kind,
-    unit,
-    question,
-    decision,
-    basis: d.basis || "",
-    quotes: (d.citations || []).map((c) => `${c.file}${c.line ? ":" + c.line : ""} "${c.quote}"`),
-    measurements: (d.measurements || []).map((m) => `${m.id} (${m.file})`),
-    recorded:
-      lg && lg.ok ? `${LEDGER} ${lg.entry || ""}`.trim() : "not recorded: the ledger call failed",
-  });
 export const decidePrompt = (
   q,
   results,

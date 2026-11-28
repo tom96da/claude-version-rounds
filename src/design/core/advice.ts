@@ -1,10 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { ADVISER_RULES, DIR, FLOW, GOAL, REPO, chapterText } from "../config.ts";
-import { call } from "./call.ts";
 import { limit } from "../../core/limit.ts";
-import { READS } from "./reads.ts";
+import { ADVISER_RULES, DIR, FLOW, GOAL, REPO, chapterText } from "../config.ts";
+import { READS, checkedCall } from "./reads.ts";
 import { run } from "./run.ts";
 
 export const ASK_KINDS = args.askKinds;
@@ -54,7 +53,7 @@ export const advise = async (letter, who, kind, question, context) => {
   const model = advised.has(key) ? "fable" : "opus";
   advised.add(key);
   const n = (askSeq[letter] = (askSeq[letter] || 0) + 1);
-  const a = await call(
+  const a = await checkedCall(
     model,
     `Work in ${REPO}. You are the adviser of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/adviser.md whole, then the project rules of your role: ${ADVISER_RULES.join(", ")}.

@@ -15,12 +15,23 @@ import { call } from "./core/call.ts";
 import { readFailures } from "./core/reads.ts";
 import { decideAll, decisions, impossible, reportAfterwards } from "./decide.ts";
 import { fixAll, unrouted } from "./fix.ts";
-import { handout, handoutPass, settle, wholeUnmeasured } from "./measure.ts";
+import { handoutPass, settle, wholeUnmeasured } from "./measure.ts";
 import { writerPrompt } from "./prompts.ts";
 import { reconcile, reconcileReport } from "./reconcile.ts";
 import { reviewOne, reviewWhole, wholeRuns } from "./review.ts";
 import { WRITE_SCHEMA } from "./schemas.ts";
-import { absorb, fail, idle, leftOf, live, newState, pending, roundOf, states } from "./state.ts";
+import {
+  absorb,
+  fail,
+  idle,
+  leftOf,
+  live,
+  newState,
+  pending,
+  roundOf,
+  states,
+  handout,
+} from "./state.ts";
 import { checkUnits, unitsTried, writeUnits } from "./units.ts";
 
 /** Runs the round and returns its report. */

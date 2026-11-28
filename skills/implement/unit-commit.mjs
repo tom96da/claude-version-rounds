@@ -45,8 +45,10 @@ const tryGit = (...a) => {
     return null;
   }
 };
-const countOf = (rev) => git("ls-tree", "-r", "--name-only", rev).split("\n").filter(Boolean).length;
-const under = (list) => (f) => list.some((p) => f === p || f.startsWith(String(p).replace(/\/$/, "") + "/"));
+const countOf = (rev) =>
+  git("ls-tree", "-r", "--name-only", rev).split("\n").filter(Boolean).length;
+const under = (list) => (f) =>
+  list.some((p) => f === p || f.startsWith(String(p).replace(/\/$/, "") + "/"));
 const standardsOnly = (f) => f === ".gitmodules" || under(a.standardsPaths || [])(f);
 const filesOf = (sha) =>
   git("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", sha)
@@ -62,8 +64,14 @@ try {
   errors.push(`the input is not JSON: ${e.message}`);
   out({});
 }
-if (!wt || !["record", "point", "remap", "history", "guard"].includes(mode) || (mode === "point" && !branch)) {
-  errors.push("usage: record|remap|history <worktree> | point <worktree> <branch> | guard <repository>");
+if (
+  !wt ||
+  !["record", "point", "remap", "history", "guard"].includes(mode) ||
+  (mode === "point" && !branch)
+) {
+  errors.push(
+    "usage: record|remap|history <worktree> | point <worktree> <branch> | guard <repository>",
+  );
   out({});
 }
 
@@ -93,9 +101,14 @@ if (mode === "record") {
   // a commit made from a truncated index deletes paths that nobody deleted; a file count misses one that another file
   // of the commit makes up for
   const declared = under([...listed, ...(a.changed || [])]);
-  const lost = git("diff", "--diff-filter=D", "--name-only", parent, sha).split("\n").filter(Boolean).filter((f) => !declared(f));
+  const lost = git("diff", "--diff-filter=D", "--name-only", parent, sha)
+    .split("\n")
+    .filter(Boolean)
+    .filter((f) => !declared(f));
   if (lost.length)
-    errors.push(`HEAD ${sha} deletes ${lost.length} paths outside the unit's files and the reported paths: ${JSON.stringify(lost.slice(0, 20))}`);
+    errors.push(
+      `HEAD ${sha} deletes ${lost.length} paths outside the unit's files and the reported paths: ${JSON.stringify(lost.slice(0, 20))}`,
+    );
   out({ sha, subject, files, ...(lost.length ? { truncated: true, lost } : {}) });
 }
 
@@ -128,24 +141,39 @@ if (mode === "remap") {
     }
     const so = git("log", "-1", "--format=%s", o);
     const sn = git("log", "-1", "--format=%s", n);
-    if (so !== sn) errors.push(`${u.unit}: the new commit ${n} has the subject "${sn}", the old one "${so}"`);
-    const delta = (c) => countOf(c) - (tryGit("rev-parse", "--verify", `${c}^`) ? countOf(`${c}^`) : 0);
-    if (!read && delta(o) !== delta(n)) errors.push(`${u.unit}: the new commit ${n} changes the file count by ${delta(n)}, the old one by ${delta(o)}`);
+    if (so !== sn)
+      errors.push(`${u.unit}: the new commit ${n} has the subject "${sn}", the old one "${so}"`);
+    const delta = (c) =>
+      countOf(c) - (tryGit("rev-parse", "--verify", `${c}^`) ? countOf(`${c}^`) : 0);
+    if (!read && delta(o) !== delta(n))
+      errors.push(
+        `${u.unit}: the new commit ${n} changes the file count by ${delta(n)}, the old one by ${delta(o)}`,
+      );
     units.push({ unit: u.unit, old: o, new: n, subject: sn });
   }
   const want = units.map((u) => u.new);
   if (JSON.stringify(logged) !== JSON.stringify(want))
-    errors.push(`the commits ${a.below}..${head} are not the new commits in order: expected ${JSON.stringify(want)}, found ${JSON.stringify(logged)}`);
+    errors.push(
+      `the commits ${a.below}..${head} are not the new commits in order: expected ${JSON.stringify(want)}, found ${JSON.stringify(logged)}`,
+    );
   out({ units, below });
 }
 
 if (mode === "history") {
   const head = git("rev-parse", "HEAD");
   const want = tryGit("rev-parse", "--verify", `${a.head}^{commit}`);
-  if (head !== want) errors.push(`the head of the lane is ${head}, not the recorded ${a.head} (${want || "not a commit"})`);
+  if (head !== want)
+    errors.push(
+      `the head of the lane is ${head}, not the recorded ${a.head} (${want || "not a commit"})`,
+    );
   const subjects = new Set(a.subjects || []);
-  const stray = commitsOf(a.base, "HEAD").filter((c) => !subjects.has(c.subject) && !filesOf(c.sha).every(standardsOnly));
-  if (stray.length) errors.push(`commits of the lane that no unit record names: ${JSON.stringify(stray.map((c) => `${c.sha.slice(0, 8)}: ${c.subject}`))}`);
+  const stray = commitsOf(a.base, "HEAD").filter(
+    (c) => !subjects.has(c.subject) && !filesOf(c.sha).every(standardsOnly),
+  );
+  if (stray.length)
+    errors.push(
+      `commits of the lane that no unit record names: ${JSON.stringify(stray.map((c) => `${c.sha.slice(0, 8)}: ${c.subject}`))}`,
+    );
   out({ head });
 }
 
@@ -160,7 +188,9 @@ if (mode === "guard") {
     .split("\n")
     .filter((l) => l.startsWith("worktree "))
     .map((l) => l.slice(9));
-  const remote = createHash("sha256").update(tryGit("ls-remote", "origin") ?? "(no remote)").digest("hex");
+  const remote = createHash("sha256")
+    .update(tryGit("ls-remote", "origin") ?? "(no remote)")
+    .digest("hex");
   const now = { branches, worktrees, remote };
   if (!a.start) out({ snapshot: now });
   const own = a.own || {};
@@ -168,10 +198,18 @@ if (mode === "guard") {
   const ownWt = (w) => !!own.worktrees && w.startsWith(own.worktrees);
   const s = a.start;
   for (const [b, sha] of Object.entries(s.branches || {}))
-    if (!ownBranch(b) && branches[b] !== sha) errors.push(`the branch ${b} ${branches[b] ? `moved from ${sha} to ${branches[b]}` : "was deleted"}`);
-  for (const b of Object.keys(branches)) if (!ownBranch(b) && !(b in (s.branches || {}))) errors.push(`the branch ${b} was made outside the run`);
-  for (const w of s.worktrees || []) if (!ownWt(w) && !worktrees.includes(w)) errors.push(`the worktree ${w} was removed`);
-  for (const w of worktrees) if (!ownWt(w) && !(s.worktrees || []).includes(w)) errors.push(`the worktree ${w} was made outside the run`);
+    if (!ownBranch(b) && branches[b] !== sha)
+      errors.push(
+        `the branch ${b} ${branches[b] ? `moved from ${sha} to ${branches[b]}` : "was deleted"}`,
+      );
+  for (const b of Object.keys(branches))
+    if (!ownBranch(b) && !(b in (s.branches || {})))
+      errors.push(`the branch ${b} was made outside the run`);
+  for (const w of s.worktrees || [])
+    if (!ownWt(w) && !worktrees.includes(w)) errors.push(`the worktree ${w} was removed`);
+  for (const w of worktrees)
+    if (!ownWt(w) && !(s.worktrees || []).includes(w))
+      errors.push(`the worktree ${w} was made outside the run`);
   if (remote !== s.remote) errors.push("git ls-remote origin differs from the start of the run");
   out({});
 }

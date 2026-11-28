@@ -80,7 +80,14 @@ test("a file name with a trailing (start-end) is read as that part", () => {
   const part = `${start}-${lines.length}`;
   const r = check({
     expected: [{ file, part }],
-    reads: [{ file: `${file} (${part})`, linesRead: lines.length - start + 1, totalLines: 0, quote: last }],
+    reads: [
+      {
+        file: `${file} (${part})`,
+        linesRead: lines.length - start + 1,
+        totalLines: 0,
+        quote: last,
+      },
+    ],
   });
   assert.equal(r.ok, true, JSON.stringify(r));
 });

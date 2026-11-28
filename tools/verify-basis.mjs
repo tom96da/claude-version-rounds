@@ -85,7 +85,11 @@ const id = `D${Math.max(0, ...[...old.matchAll(/^#+\s*D(\d+)\b/gm)].map((m) => N
 const provisional = !!e.provisional || (!ok && !e.recovery);
 const reasons = [
   ...(provisional ? ["provisional"] : []),
-  ...(e.reportAfterwards ?? []).filter((r) => r !== "provisional").map((r) => (r === "important kind" && e.importantKind ? `important kind (${e.importantKind})` : r)),
+  ...(e.reportAfterwards ?? [])
+    .filter((r) => r !== "provisional")
+    .map((r) =>
+      r === "important kind" && e.importantKind ? `important kind (${e.importantKind})` : r,
+    ),
 ];
 const cites = [
   ...(basis.citations ?? []).map((c) => `${c.file}${c.line ? ":" + c.line : ""}`),
@@ -99,11 +103,26 @@ const lines = [
   `**Decision:** ${flat(e.decision)}`,
   "",
   `**Basis:** ${flat(e.basis)}${cites.length ? " (" + cites.join(", ") + ")" : ""}`,
-  ...((e.options ?? []).length ? ["", `**Options considered:** ${e.options.map((o) => `${flat(o.option)}: ${flat(o.why)}`).join("; ")}`] : []),
+  ...((e.options ?? []).length
+    ? [
+        "",
+        `**Options considered:** ${e.options.map((o) => `${flat(o.option)}: ${flat(o.why)}`).join("; ")}`,
+      ]
+    : []),
   ...(provisional ? ["", "PROVISIONAL"] : []),
-  ...(e.impossible ? ["", ok && !e.provisional ? "IMPOSSIBLE FEATURE" : "IMPOSSIBILITY NOT VERIFIED: the feature stays"] : []),
+  ...(e.impossible
+    ? [
+        "",
+        ok && !e.provisional
+          ? "IMPOSSIBLE FEATURE"
+          : "IMPOSSIBILITY NOT VERIFIED: the feature stays",
+      ]
+    : []),
   ...(reasons.length ? ["", `REPORT AFTERWARDS (${reasons.join(", ")})`] : []),
   ...(e.proposedStandard ? ["", `PROPOSED STANDARD: ${JSON.stringify(e.proposedStandard)}`] : []),
 ];
-await appendFile(path.resolve(root, ledger), `${old && !old.endsWith("\n") ? "\n" : ""}\n${lines.join("\n")}\n`);
+await appendFile(
+  path.resolve(root, ledger),
+  `${old && !old.endsWith("\n") ? "\n" : ""}\n${lines.join("\n")}\n`,
+);
 console.log(JSON.stringify({ ok, items, entry: id }));

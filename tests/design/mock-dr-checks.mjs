@@ -4,7 +4,8 @@
 // design (whole<letter>r<N>-<n> for its Fable round) and whole<letters>r5-<n> for "whole review fable", production first.
 const SCHEDULE = ["sonnet", "sonnet", "opus", "sonnet", "fable", "sonnet", "sonnet", "sonnet"];
 
-const readsExpected = (prompt) => JSON.parse(/<<'READS_JSON'\n(.*)\nREADS_JSON/s.exec(prompt || "")?.[1] || "{}").expected || [];
+const readsExpected = (prompt) =>
+  JSON.parse(/<<'READS_JSON'\n(.*)\nREADS_JSON/s.exec(prompt || "")?.[1] || "{}").expected || [];
 
 export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases = [] }) {
   const results = [];
@@ -64,7 +65,8 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
             new RegExp(`^apply measure ${x} g\\d+$`).test(k.label) &&
             (k.reply?.changed || []).some((y) => y === "specification" || y === "approach"),
         );
-        if (seen++ && rv.model === "sonnet" && net <= 0 && !owedByMeasure) reBad.push(`${x} ${c.label}`);
+        if (seen++ && rv.model === "sonnet" && net <= 0 && !owedByMeasure)
+          reBad.push(`${x} ${c.label}`);
         lastIdx = calls.indexOf(c);
         if (fixRound !== null && rv.round !== fixRound + 1)
           nextBad.push(`${x}: fix r${fixRound} then ${c.label} (round ${rv.round})`);
@@ -90,10 +92,14 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
     // owner, 2026-11-19: a fix left at the cap goes to the decision agent (no ownerQuestions any more)
     if (fixRound !== null) {
       const decided = calls.some(
-        (c) => new RegExp(`^decide ${x} \\d+$`).test(c.label) && c.prompt.includes(`Question from design ${x} (afterCap)`),
+        (c) =>
+          new RegExp(`^decide ${x} \\d+$`).test(c.label) &&
+          c.prompt.includes(`Question from design ${x} (afterCap)`),
       );
       if (fixRound < 8 || !decided)
-        nextBad.push(`${x}: fix r${fixRound} never reviewed${decided ? "" : " and not decided as afterCap"}`);
+        nextBad.push(
+          `${x}: fix r${fixRound} never reviewed${decided ? "" : " and not decided as afterCap"}`,
+        );
     }
   }
   check("reReviewAnyOrigin", reBad);
@@ -165,22 +171,43 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   for (const c of calls.filter((k) => /^fix \S+ r\d+$/.test(k.label))) {
     const x = letterOf(c.label);
     // a call's answer includes its retry, reread and "asked" continuations
-    const family = (k) => (k ? calls.filter((x) => x === k || (x.label.startsWith(k.label + " ") && /^( (asked|retry|reread))+$/.test(x.label.slice(k.label.length)))) : []);
-    const answered = (k) => new Set(family(k).flatMap((x) => (x.reply?.resolutions || []).filter((r) => r.evidence).map((r) => r.id)));
-    const given = ids(c.prompt.split("\nThe adviser answered")[0].split("\nIn \"reads\"")[0]);
+    const family = (k) =>
+      k
+        ? calls.filter(
+            (x) =>
+              x === k ||
+              (x.label.startsWith(k.label + " ") &&
+                /^( (asked|retry|reread))+$/.test(x.label.slice(k.label.length))),
+          )
+        : [];
+    const answered = (k) =>
+      new Set(
+        family(k).flatMap((x) =>
+          (x.reply?.resolutions || []).filter((r) => r.evidence).map((r) => r.id),
+        ),
+      );
+    const given = ids(c.prompt.split("\nThe adviser answered")[0].split('\nIn "reads"')[0]);
     const missing = given.filter((id) => !answered(c).has(id));
     const again = calls.filter((k) => k.label === `${c.label} classify`);
-    if (missing.length !== 0 && again.length !== 1) cBad.push(`${c.label}: ${again.length} classify calls for ${missing}`);
-    if (!missing.length && again.length) cBad.push(`${c.label}: classify call with nothing missing`);
+    if (missing.length !== 0 && again.length !== 1)
+      cBad.push(`${c.label}: ${again.length} classify calls for ${missing}`);
+    if (!missing.length && again.length)
+      cBad.push(`${c.label}: classify call with nothing missing`);
     if (again.length === 1 && ids(again[0].prompt).sort().join() !== [...missing].sort().join())
       cBad.push(`${c.label} classify asks ${ids(again[0].prompt)} for missing ${missing}`);
     const still = missing.filter((id) => !answered(again[0]).has(id));
-    const recorded = (out?.designs?.find((d) => d.letter === x)?.unclassified || []).map((u) => u.id);
+    const recorded = (out?.designs?.find((d) => d.letter === x)?.unclassified || []).map(
+      (u) => u.id,
+    );
     for (const id of given) {
       if (still.includes(id) !== recorded.includes(id))
-        uBad2.push(`${id}: ${still.includes(id) ? "unanswered but not" : "answered but"} recorded as unclassified`);
+        uBad2.push(
+          `${id}: ${still.includes(id) ? "unanswered but not" : "answered but"} recorded as unclassified`,
+        );
     }
-    const next = calls.find((k) => k.i > c.i && reviews.some((r) => r.c === k && r.letters.includes(x)));
+    const next = calls.find(
+      (k) => k.i > c.i && reviews.some((r) => r.c === k && r.letters.includes(x)),
+    );
     const round = +/r(\d+)$/.exec(c.label)[1];
     for (const id of still) {
       const rv = next && reviews.find((r) => r.c === next);
@@ -216,10 +243,23 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   // noOwnerQuestions: nothing but `impossible` asks the owner to act; it is the first key after version
   check("noOwnerQuestions", [
     ...(out && "ownerQuestions" in out ? ["the result has ownerQuestions"] : []),
-    ...(out && Object.keys(out)[1] !== "impossible" ? [`second key is ${Object.keys(out)[1]}`] : []),
-    ...(out?.designs || []).filter((d) => "openQuestions" in d).map((d) => `${d.letter} has openQuestions`),
-    ...(out?.decisions || []).filter((d) => !["decided", "impossible"].includes(d.outcome)).map((d) => `${d.id} outcome ${d.outcome}`),
-    ...(out?.impossible || []).filter((e) => !(out.decisions || []).some((d) => d.outcome === "impossible" && d.question === e.feature)).map((e) => `impossible "${e.feature}" is no impossible decision`),
+    ...(out && Object.keys(out)[1] !== "impossible"
+      ? [`second key is ${Object.keys(out)[1]}`]
+      : []),
+    ...(out?.designs || [])
+      .filter((d) => "openQuestions" in d)
+      .map((d) => `${d.letter} has openQuestions`),
+    ...(out?.decisions || [])
+      .filter((d) => !["decided", "impossible"].includes(d.outcome))
+      .map((d) => `${d.id} outcome ${d.outcome}`),
+    ...(out?.impossible || [])
+      .filter(
+        (e) =>
+          !(out.decisions || []).some(
+            (d) => d.outcome === "impossible" && d.question === e.feature,
+          ),
+      )
+      .map((e) => `impossible "${e.feature}" is no impossible decision`),
     ...((out?.unrouted || []).length ? ["unrouted findings left undecided"] : []),
   ]);
 
@@ -234,7 +274,8 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
     const lg = ledgers.filter((l) => l.label === `ledger ${tail}`);
     if (lg.length !== 1) qBad.push(`${c.label}: ${lg.length} ledger appends`);
   }
-  if (ledgers.length !== decideCalls.length) qBad.push(`${ledgers.length} ledger appends for ${decideCalls.length} decisions`);
+  if (ledgers.length !== decideCalls.length)
+    qBad.push(`${ledgers.length} ledger appends for ${decideCalls.length} decisions`);
   check("oneDecisionPerQuestion", qBad);
 
   // decisionsSerial: no decide or ledger call starts while another decision's call is running
@@ -242,27 +283,36 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   const sBad2 = [];
   for (const a of ledgers)
     for (const b of dc)
-      if (b !== a && b.start > a.start && b.start < a.end) sBad2.push(`${b.label} starts during ${a.label}`);
+      if (b !== a && b.start > a.start && b.start < a.end)
+        sBad2.push(`${b.label} starts during ${a.label}`);
   check("decisionsSerial", sBad2);
 
   // everyQuestionDecidedAndApplied: each open question of a reply is decided (or gets an earlier decision), and every
   // decision that is not a failure is applied by a "fix X r<N> decisions" call of each live target after its ledger
   const aBad = [];
-  const asked = calls.filter((c) => c.reply?.openQuestions?.length && /^(write|fix|apply measure) /.test(c.label));
+  const asked = calls.filter(
+    (c) => c.reply?.openQuestions?.length && /^(write|fix|apply measure) /.test(c.label),
+  );
   for (const c of asked)
     for (const q of c.reply.openQuestions)
-      if (!(out?.decisions || []).some((d) => norm(d.question) === norm(q.title))) aBad.push(`"${q.title}" not decided`);
+      if (!(out?.decisions || []).some((d) => norm(d.question) === norm(q.title)))
+        aBad.push(`"${q.title}" not decided`);
   for (const d of out?.decisions || []) {
     if (d.kind === "failure") continue;
     const targets = d.outcome === "impossible" ? d.designs : [d.design, ...(d.designs || [])];
     for (const x of new Set(targets)) {
       if (!allWritten.includes(x)) continue;
       const dcall = decideCalls.find((c) => norm(qOf(c)[3]) === norm(d.question));
-      const lg = dcall && ledgers.find((l) => l.label === `ledger ${dcall.label.slice("decide ".length)}`);
+      const lg =
+        dcall && ledgers.find((l) => l.label === `ledger ${dcall.label.slice("decide ".length)}`);
       const apply = calls.find(
-        (c) => new RegExp(`^fix ${x} r\\d+ decisions$`).test(c.label) && c.prompt.includes(`"id":"${d.id}"`) && (!lg || c.i > lg.i),
+        (c) =>
+          new RegExp(`^fix ${x} r\\d+ decisions$`).test(c.label) &&
+          c.prompt.includes(`"id":"${d.id}"`) &&
+          (!lg || c.i > lg.i),
       );
-      if (!apply && (d.designs.includes(x) || d.design === x)) aBad.push(`${d.id} not applied to ${x}`);
+      if (!apply && (d.designs.includes(x) || d.design === x))
+        aBad.push(`${d.id} not applied to ${x}`);
     }
   }
   check("everyQuestionDecidedAndApplied", aBad);
@@ -270,16 +320,29 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   // impossibleOnlyVerified: an "impossible" answer whose ledger check holds is listed in `impossible` and its targets
   // get "impossible" to apply; one whose check fails is a provisional ordinary decision that keeps the feature
   const iBad = [];
-  for (const c of calls.filter((c) => /^decide /.test(c.label) && c.reply?.outcome === "impossible")) {
+  for (const c of calls.filter(
+    (c) => /^decide /.test(c.label) && c.reply?.outcome === "impossible",
+  )) {
     const tail = c.label.slice("decide ".length).replace(/ fable$/, "");
     const lg = ledgers.find((l) => l.label === `ledger ${tail}`);
     const ok = lg && JSON.parse(lg.reply?.verify || "{}").ok === true;
     const d = (out?.decisions || []).find((x) => norm(x.question) === norm(qOf(c)[3]));
-    if (!d) { iBad.push(`${c.label}: no decision`); continue; }
-    if (ok && (d.outcome !== "impossible" || !(out.impossible || []).some((e) => e.feature === d.question)))
+    if (!d) {
+      iBad.push(`${c.label}: no decision`);
+      continue;
+    }
+    if (
+      ok &&
+      (d.outcome !== "impossible" || !(out.impossible || []).some((e) => e.feature === d.question))
+    )
       iBad.push(`${d.id}: verified impossibility not listed`);
-    if (!ok && (d.outcome === "impossible" || !d.provisional || !/^Keep the feature/.test(d.decision)))
-      iBad.push(`${d.id}: unverified impossibility accepted (${d.outcome}, provisional ${d.provisional})`);
+    if (
+      !ok &&
+      (d.outcome === "impossible" || !d.provisional || !/^Keep the feature/.test(d.decision))
+    )
+      iBad.push(
+        `${d.id}: unverified impossibility accepted (${d.outcome}, provisional ${d.provisional})`,
+      );
   }
   check("impossibleOnlyVerified", iBad);
 
@@ -288,15 +351,28 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   const pBad = [];
   for (const e of out?.impossible || []) {
     const dcall = decideCalls.find((c) => norm(qOf(c)[3]) === norm(e.feature));
-    const lg = dcall && ledgers.find((l) => l.label === `ledger ${dcall.label.slice("decide ".length)}`);
+    const lg =
+      dcall && ledgers.find((l) => l.label === `ledger ${dcall.label.slice("decide ".length)}`);
     for (const x of allWritten) {
       if (e.removedFrom.includes(x)) {
-        if (!calls.some((c) => new RegExp(`^fix ${x} r\\d+ decisions$`).test(c.label) && c.prompt.includes('"outcome":"impossible"')))
+        if (
+          !calls.some(
+            (c) =>
+              new RegExp(`^fix ${x} r\\d+ decisions$`).test(c.label) &&
+              c.prompt.includes('"outcome":"impossible"'),
+          )
+        )
           pBad.push(`${x}: removal not applied`);
         continue;
       }
       // a review of the design itself (the whole review covers every written design, so it does not count)
-      const later = reviews.filter((r) => r.letters.includes(x) && r.c.i > (lg?.i || 0) && r.c.label.startsWith("review ") && r.c.reply);
+      const later = reviews.filter(
+        (r) =>
+          r.letters.includes(x) &&
+          r.c.i > (lg?.i || 0) &&
+          r.c.label.startsWith("review ") &&
+          r.c.reply,
+      );
       if (!later.length) pBad.push(`${x} not reviewed after the impossible decision`);
       if (!out.designs.find((d) => d.letter === x)?.settled) pBad.push(`${x} did not settle`);
     }
@@ -306,11 +382,30 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   // failureRetriedThenDecided: a write, review or fix call with no answer is run once more; when that fails too, a
   // decision of kind failure for that design names the label
   const fBad = [];
-  for (const c of calls.filter((c) => c.reply === null && !/retry/.test(c.label) && /^(write|review|whole review|fix) /.test(c.label) && !/ classify$/.test(c.label))) {
-    const retryLabel = /^(review|whole review) /.test(c.label) ? `retry ${c.label}` : `${c.label} retry`;
+  for (const c of calls.filter(
+    (c) =>
+      c.reply === null &&
+      !/retry/.test(c.label) &&
+      /^(write|review|whole review|fix) /.test(c.label) &&
+      !/ classify$/.test(c.label),
+  )) {
+    const retryLabel = /^(review|whole review) /.test(c.label)
+      ? `retry ${c.label}`
+      : `${c.label} retry`;
     const r = calls.filter((k) => k.label === retryLabel && k.i > c.i);
-    if (r.length !== 1) { fBad.push(`${c.label}: ${r.length} retries`); continue; }
-    if (r[0].reply === null && !decideCalls.some((k) => k.i > r[0].i && /\(failure\)/.test(k.prompt) && k.prompt.includes(`"${c.label}"`)) && !(out?.decisions || []).some((d) => d.kind === "failure" && d.question.includes(`"${c.label}"`)))
+    if (r.length !== 1) {
+      fBad.push(`${c.label}: ${r.length} retries`);
+      continue;
+    }
+    if (
+      r[0].reply === null &&
+      !decideCalls.some(
+        (k) => k.i > r[0].i && /\(failure\)/.test(k.prompt) && k.prompt.includes(`"${c.label}"`),
+      ) &&
+      !(out?.decisions || []).some(
+        (d) => d.kind === "failure" && d.question.includes(`"${c.label}"`),
+      )
+    )
       fBad.push(`${c.label}: failed twice and not decided`);
   }
   check("failureRetriedThenDecided", fBad);
@@ -327,7 +422,10 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
     const got = (out.reportAfterwards || []).find((x) => x.id === d.id);
     if (want.length && !got) imBad.push(`${d.id} not in reportAfterwards`);
     if (!want.length && got) imBad.push(`${d.id} in reportAfterwards without a reason`);
-    if (got && JSON.stringify(got.reportAfterwards) !== JSON.stringify(want)) imBad.push(`${d.id} reasons ${JSON.stringify(got.reportAfterwards)} want ${JSON.stringify(want)}`);
+    if (got && JSON.stringify(got.reportAfterwards) !== JSON.stringify(want))
+      imBad.push(
+        `${d.id} reasons ${JSON.stringify(got.reportAfterwards)} want ${JSON.stringify(want)}`,
+      );
   }
   check("reportListed", imBad);
 
@@ -337,7 +435,8 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   for (const c of decideCalls) {
     const r = c.reply;
     const bad =
-      !!r && ["decided", "impossible"].includes(r.outcome) &&
+      !!r &&
+      ["decided", "impossible"].includes(r.outcome) &&
       ((r.questionKind === "approval" && !["yes", "no"].includes(r.approval)) ||
         (r.questionKind === "method" && (r.options || []).length < 2));
     const has = calls.some((k) => k.label === `${c.label} form`);
@@ -350,14 +449,17 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   const fbBad = [];
   for (const c of decideCalls) {
     const r = c.reply;
-    const want = !!r && ((r.citations || []).length + (r.measurements || []).length === 0 || r.provisional === true);
+    const want =
+      !!r &&
+      ((r.citations || []).length + (r.measurements || []).length === 0 || r.provisional === true);
     const has = calls.some((k) => k.label === `${c.label} fable`);
     if (want !== has) fbBad.push(`${c.label}: fable ${has ? "called" : "missing"}`);
   }
   check("fableWhenNoBasis", fbBad);
   // ---------- adviser, decision outcomes, reading check, skip flags (owner, 2026-11-19) ----------
   const asks = calls.filter((c) => /^ask \S+ \d+$/.test(c.label));
-  const designerCall = (c) => /^(write|fix|apply measure) /.test(c.label) && !/^fix units\.json/.test(c.label);
+  const designerCall = (c) =>
+    /^(write|fix|apply measure) /.test(c.label) && !/^fix units\.json/.test(c.label);
 
   // askServed: every ask of a designer reply gets one adviser call (Opus, or Fable for a question this designer asked
   // before), then the same designer continues with a "... asked" call that carries the advice; all are in out.advice
@@ -367,17 +469,27 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   for (const c of calls.filter((c) => designerCall(c) && c.reply?.asks?.length)) {
     const x = letterOf(c.label);
     for (const a of c.reply.asks) {
-      const ad = asks.find((k, idx) => idx >= used && k.i > c.i && k.prompt.includes(`Question: ${a.question}`));
-      if (!ad) { askBad.push(`${c.label}: "${a.question}" not served`); continue; }
+      const ad = asks.find(
+        (k, idx) => idx >= used && k.i > c.i && k.prompt.includes(`Question: ${a.question}`),
+      );
+      if (!ad) {
+        askBad.push(`${c.label}: "${a.question}" not served`);
+        continue;
+      }
       used = asks.indexOf(ad) + 1;
       const key = `${x}|${a.question}`;
-      if (ad.model !== (seenAsk.has(key) ? "fable" : "opus")) askBad.push(`${ad.label}: ${ad.model} for "${a.question}"`);
+      if (ad.model !== (seenAsk.has(key) ? "fable" : "opus"))
+        askBad.push(`${ad.label}: ${ad.model} for "${a.question}"`);
       seenAsk.add(key);
-      const next = calls.find((k) => k.i > ad.i && letterOf(k.label) === x && / asked$/.test(k.label));
-      if (!next || !next.prompt.includes(JSON.stringify(a.question))) askBad.push(`${ad.label}: the advice does not return to ${x}`);
+      const next = calls.find(
+        (k) => k.i > ad.i && letterOf(k.label) === x && / asked$/.test(k.label),
+      );
+      if (!next || !next.prompt.includes(JSON.stringify(a.question)))
+        askBad.push(`${ad.label}: the advice does not return to ${x}`);
     }
   }
-  if (out && out.advice?.calls !== asks.length) askBad.push(`advice.calls ${out.advice?.calls}, ask calls ${asks.length}`);
+  if (out && out.advice?.calls !== asks.length)
+    askBad.push(`advice.calls ${out.advice?.calls}, ask calls ${asks.length}`);
   for (const [k, ad] of asks.entries())
     if (out?.advice?.entries?.[k]?.model !== ad.model) askBad.push(`advice entry ${k} model`);
   check("askServed", askBad);
@@ -386,23 +498,34 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   // followed by a decision that quotes it unless the decision agent asked for it
   const advBad = [];
   for (const ad of asks)
-    for (const d of out?.decisions || []) if (ad.reply && d.decision === ad.reply.advice) advBad.push(`${d.id} is the advice of ${ad.label}`);
+    for (const d of out?.decisions || [])
+      if (ad.reply && d.decision === ad.reply.advice)
+        advBad.push(`${d.id} is the advice of ${ad.label}`);
   check("adviserDecidesNothing", advBad);
 
   // decideOutcomesServed: "advice" is followed by an adviser call and a new round; "measure" by a measure call and a new
   // round, or under skipMeasure by no measure call and a provisional decision that carries the requests
   const oBad = [];
-  for (const c of calls.filter((c) => /^decide \S+ \d+( round\d)?$/.test(c.label) && ["advice", "measure"].includes(c.reply?.outcome))) {
+  for (const c of calls.filter(
+    (c) =>
+      /^decide \S+ \d+( round\d)?$/.test(c.label) &&
+      ["advice", "measure"].includes(c.reply?.outcome),
+  )) {
     const [, x, n] = /^decide (\S+) (\d+)/.exec(c.label);
-    const nextRound = calls.find((k) => k.i > c.i && new RegExp(`^decide ${x} ${n} round\\d$`).test(k.label));
+    const nextRound = calls.find(
+      (k) => k.i > c.i && new RegExp(`^decide ${x} ${n} round\\d$`).test(k.label),
+    );
     if (!nextRound) oBad.push(`${c.label}: no next round`);
     const between = calls.filter((k) => k.i > c.i && (!nextRound || k.i < nextRound.i));
-    if (c.reply.outcome === "advice" && !between.some((k) => /^ask /.test(k.label))) oBad.push(`${c.label}: no adviser call`);
+    if (c.reply.outcome === "advice" && !between.some((k) => /^ask /.test(k.label)))
+      oBad.push(`${c.label}: no adviser call`);
     if (c.reply.outcome === "measure") {
       const m = between.some((k) => k.label === `measure ${x} decide${n}`);
-      if (args.skipMeasure ? m : !m) oBad.push(`${c.label}: measure call ${m ? "made" : "missing"}`);
+      if (args.skipMeasure ? m : !m)
+        oBad.push(`${c.label}: measure call ${m ? "made" : "missing"}`);
       const d = (out?.decisions || []).find((e) => norm(e.question) === norm(qOf(c)[3]));
-      if (args.skipMeasure && !(d?.provisional && d.measureRequests?.length)) oBad.push(`${c.label}: not provisional with its requests`);
+      if (args.skipMeasure && !(d?.provisional && d.measureRequests?.length))
+        oBad.push(`${c.label}: not provisional with its requests`);
     }
   }
   check("decideOutcomesServed", oBad);
@@ -410,10 +533,20 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   // rereadOnce: a reply that fails the reading check gets exactly one "<label> reread" call; when that fails too, the
   // label is in designs[].readFailures and the run goes on
   const rBad3 = [];
-  const failing = calls.filter((c) => /^readcheck /.test(c.label) && c.reply && JSON.parse(c.reply.output || "{}").ok === false);
+  const failing = calls.filter(
+    (c) =>
+      /^readcheck /.test(c.label) && c.reply && JSON.parse(c.reply.output || "{}").ok === false,
+  );
   for (const rc of failing) {
     const src = calls
-      .filter((k) => k.reply && k.end < rc.start && Array.isArray(k.reply.reads) && rc.prompt.includes(JSON.stringify(k.reply.reads)) && k.reply.reads.length)
+      .filter(
+        (k) =>
+          k.reply &&
+          k.end < rc.start &&
+          Array.isArray(k.reply.reads) &&
+          rc.prompt.includes(JSON.stringify(k.reply.reads)) &&
+          k.reply.reads.length,
+      )
       .at(-1);
     if (!src) continue;
     const base = src.label.replace(/ reread$/, "");
@@ -421,7 +554,8 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
     if (rr.length !== 1) rBad3.push(`${base}: ${rr.length} reread calls`);
     if (src.label.endsWith(" reread")) {
       const x = letterOf(base);
-      if (!out?.designs?.find((d) => d.letter === x)?.readFailures?.some((f) => f.label === base)) rBad3.push(`${base}: second failure not recorded`);
+      if (!out?.designs?.find((d) => d.letter === x)?.readFailures?.some((f) => f.label === base))
+        rBad3.push(`${base}: second failure not recorded`);
     }
   }
   if (calls.some((c) => / reread reread$/.test(c.label))) rBad3.push("a second reread");
@@ -435,7 +569,8 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   if (!args.skipMeasure && !args.measureLoopMax)
     for (const c of gateCalls) {
       const [, x, n] = /^measure (\w) g(\d+)$/.exec(c.label);
-      if (c.reply.answered > 0 && !calls.some((k) => k.label === `measure ${x} g${Number(n) + 1}`)) msBad.push(`${c.label}: answered, no further pass`);
+      if (c.reply.answered > 0 && !calls.some((k) => k.label === `measure ${x} g${Number(n) + 1}`))
+        msBad.push(`${c.label}: answered, no further pass`);
     }
   check("measureSettled", msBad);
   // unmeasurableDecided: a request that needs another environment or could not run is a question of the decision agent, decided
@@ -444,11 +579,14 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   for (const c of gateCalls) {
     const x = /^measure (\w)/.exec(c.label)[1];
     for (const r of c.reply.notMeasured || []) {
-      const d = (out?.decisions || []).find((y) => y.kind === "unmeasurable" && y.question.includes(`Request ${r.id} of design ${x} `));
+      const d = (out?.decisions || []).find(
+        (y) => y.kind === "unmeasurable" && y.question.includes(`Request ${r.id} of design ${x} `),
+      );
       if (!d) umBad.push(`${c.label}: ${r.id} not decided`);
       else {
         if (!d.provisional) umBad.push(`${d.id} not provisional`);
-        if (!(out.reportAfterwards || []).some((y) => y.id === d.id)) umBad.push(`${d.id} not in reportAfterwards`);
+        if (!(out.reportAfterwards || []).some((y) => y.id === d.id))
+          umBad.push(`${d.id} not in reportAfterwards`);
       }
     }
   }
@@ -456,27 +594,48 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   // handoutOnlyWhenTrue: the handout call runs once when a request came back with handout true, and not otherwise; the report
   // lists exactly the requests with handout true
   const hoBad = [];
-  const handedOut = gateCalls.flatMap((c) => (c.reply.notMeasured || []).filter((r) => r.handout).map((r) => `${/^measure (\w)/.exec(c.label)[1]}:${r.id}`));
+  const handedOut = gateCalls.flatMap((c) =>
+    (c.reply.notMeasured || [])
+      .filter((r) => r.handout)
+      .map((r) => `${/^measure (\w)/.exec(c.label)[1]}:${r.id}`),
+  );
   const hoCalls = calls.filter((c) => c.label === "handout").length;
-  if (hoCalls !== (handedOut.length && !args.skipMeasure ? 1 : 0)) hoBad.push(`${hoCalls} handout calls for ${handedOut.length} requests`);
+  if (hoCalls !== (handedOut.length && !args.skipMeasure ? 1 : 0))
+    hoBad.push(`${hoCalls} handout calls for ${handedOut.length} requests`);
   const listed = (out?.handout || []).map((r) => `${r.design}:${r.id}`);
   for (const k of handedOut) if (!listed.includes(k)) hoBad.push(`${k} not in handout`);
-  for (const k of listed) if (!handedOut.includes(k)) hoBad.push(`${k} in handout without handout true`);
+  for (const k of listed)
+    if (!handedOut.includes(k)) hoBad.push(`${k} in handout without handout true`);
   check("handoutOnlyWhenTrue", hoBad);
   // reviewAfterSpecChange: a measured result that changed the specification or the approach is followed by a review of that
   // design in its next round; a change of the test viewpoints alone is not
   const rvBad = [];
-  const reviewsOf = (x) => calls.filter((k) => new RegExp(`^review ${x} r\\d+ `).test(k.label) && !/ fable$/.test(k.label) || (k.label === `review ${x} r5 fable` || (k.label === "whole review fable")));
+  const reviewsOf = (x) =>
+    calls.filter(
+      (k) =>
+        (new RegExp(`^review ${x} r\\d+ `).test(k.label) && !/ fable$/.test(k.label)) ||
+        k.label === `review ${x} r5 fable` ||
+        k.label === "whole review fable",
+    );
   for (const c of calls.filter((k) => /^apply measure [A-Z] g\d+$/.test(k.label) && k.reply)) {
     const x = /^apply measure (\w)/.exec(c.label)[1];
     const spec = (c.reply.changed || []).some((y) => y === "specification" || y === "approach");
     const roundOfLabel = (k) => Number(/ r(\d+)/.exec(k.label)?.[1] || 5);
-    const before = calls.filter((k) => /^review \w+ r\d+/.test(k.label) && k.label.startsWith(`review ${x} `) && k.end <= c.start);
-    const after = calls.filter((k) => /^review \w+ r\d+/.test(k.label) && k.label.startsWith(`review ${x} `) && k.start >= c.end);
+    const before = calls.filter(
+      (k) =>
+        /^review \w+ r\d+/.test(k.label) && k.label.startsWith(`review ${x} `) && k.end <= c.start,
+    );
+    const after = calls.filter(
+      (k) =>
+        /^review \w+ r\d+/.test(k.label) && k.label.startsWith(`review ${x} `) && k.start >= c.end,
+    );
     if (!before.length || !after.length) continue;
     const a = Math.max(...before.map(roundOfLabel));
     const b = Math.min(...after.map(roundOfLabel));
-    if (spec && b !== a + 1) rvBad.push(`${c.label}: changed the specification, next review is round ${b} after round ${a}`);
+    if (spec && b !== a + 1)
+      rvBad.push(
+        `${c.label}: changed the specification, next review is round ${b} after round ${a}`,
+      );
   }
   check("reviewAfterSpecChange", rvBad);
 
@@ -484,24 +643,51 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   const roleBad = [];
   for (const c of calls) {
     const w = /^write (\w+) /.exec(c.label);
-    const unitsWriter = new RegExp(`^(write ${U}|fix units\\.json \\d+)( retry| asked| reread)*$`).test(c.label);
-    const role = unitsWriter ? "unitsWriter"
-      : w && w[1] !== U ? "writer"
-      : /^decide \S+ \d+/.test(c.label) ? "decider"
-      : /^(retry )?review \w+ r\d+ (sonnet|opus)( reread)?$/.test(c.label) ? "reviewer"
-      : /^(retry )?(whole review fable|review \w+ r\d+ fable)( reread)?$/.test(c.label) ? "wholeReviewer"
-      : /^(fix [A-Z] r\d+( classify| decisions)?( asked)?|apply measure \w+ g\d+)( reread)?$/.test(c.label) ? "fixer"
-      : /^(measure [A-Z] (g\d+|decide\d+)|handout)( reread)?$/.test(c.label) ? "measurer"
-      : /^ask [A-Z] \d+( reread)?$/.test(c.label) ? "adviser"
-      : /^reconcile( reread)?$/.test(c.label) ? "reconciler"
-      : null;
-    const file = { unitsWriter: "units-writer", writer: "writer", decider: "decider", reviewer: "reviewer", wholeReviewer: "whole-reviewer", fixer: "fixer", measurer: "measurer", adviser: "adviser", reconciler: "reconciler" }[role];
+    const unitsWriter = new RegExp(
+      `^(write ${U}|fix units\\.json \\d+)( retry| asked| reread)*$`,
+    ).test(c.label);
+    const role = unitsWriter
+      ? "unitsWriter"
+      : w && w[1] !== U
+        ? "writer"
+        : /^decide \S+ \d+/.test(c.label)
+          ? "decider"
+          : /^(retry )?review \w+ r\d+ (sonnet|opus)( reread)?$/.test(c.label)
+            ? "reviewer"
+            : /^(retry )?(whole review fable|review \w+ r\d+ fable)( reread)?$/.test(c.label)
+              ? "wholeReviewer"
+              : /^(fix [A-Z] r\d+( classify| decisions)?( asked)?|apply measure \w+ g\d+)( reread)?$/.test(
+                    c.label,
+                  )
+                ? "fixer"
+                : /^(measure [A-Z] (g\d+|decide\d+)|handout)( reread)?$/.test(c.label)
+                  ? "measurer"
+                  : /^ask [A-Z] \d+( reread)?$/.test(c.label)
+                    ? "adviser"
+                    : /^reconcile( reread)?$/.test(c.label)
+                      ? "reconciler"
+                      : null;
+    const file = {
+      unitsWriter: "units-writer",
+      writer: "writer",
+      decider: "decider",
+      reviewer: "reviewer",
+      wholeReviewer: "whole-reviewer",
+      fixer: "fixer",
+      measurer: "measurer",
+      adviser: "adviser",
+      reconciler: "reconciler",
+    }[role];
     if (!role || !c.prompt) continue;
     const project = (args.rules.roles[role] || [])[0] || ""; // the fixer has no project rules in the mock
     const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const told = new RegExp(`Read ${esc(args.flowDir)}/roles/common\\.md and ${esc(args.flowDir)}/roles/${file}\\.md whole${project ? `, then the project rules of your role: [^\\n]*${esc(project)}` : (args.rules.common || []).length ? ", then the project rules of your role: " : "\\."}`);
+    const told = new RegExp(
+      `Read ${esc(args.flowDir)}/roles/common\\.md and ${esc(args.flowDir)}/roles/${file}\\.md whole${project ? `, then the project rules of your role: [^\\n]*${esc(project)}` : (args.rules.common || []).length ? ", then the project rules of your role: " : "\\."}`,
+    );
     // the project rules that every agent reads (rules.common) are in the same line
-    for (const f of args.rules.common || []) if (!new RegExp(`your role: [^\\n]*${esc(f)}`).test(c.prompt)) roleBad.push(`${c.label}: the prompt does not name ${f}`);
+    for (const f of args.rules.common || [])
+      if (!new RegExp(`your role: [^\\n]*${esc(f)}`).test(c.prompt))
+        roleBad.push(`${c.label}: the prompt does not name ${f}`);
     if (!told.test(c.prompt))
       roleBad.push(`${c.label}: the prompt does not name the role rules and ${project}`);
   }
@@ -510,9 +696,16 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   // askServedFirst: a designer reply that asks the adviser is followed by the adviser call and not by a reading check or a
   // reread of that reply
   const asBad = [];
-  for (const c of calls.filter((k) => k.reply?.asks?.length && /^(write|fix|apply measure) /.test(k.label) && !/ asked$/.test(k.label))) {
+  for (const c of calls.filter(
+    (k) =>
+      k.reply?.asks?.length &&
+      /^(write|fix|apply measure) /.test(k.label) &&
+      !/ asked$/.test(k.label),
+  )) {
     const x = /^(?:write|fix|apply measure) (\w+)/.exec(c.label)[1];
-    const served = calls.some((k) => new RegExp(`^ask ${x} \\d+$`).test(k.label) && k.start > c.end);
+    const served = calls.some(
+      (k) => new RegExp(`^ask ${x} \\d+$`).test(k.label) && k.start > c.end,
+    );
     const reread = calls.some((k) => k.label === `${c.label} reread`);
     if (!served) asBad.push(`${c.label}: the ask was not served`);
     if (reread) asBad.push(`${c.label}: reread before the ask was served`);
@@ -523,15 +716,22 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   // reviewer in Review, a whole review in Whole review, the adviser in Advise, the decision agent and its ledger in Decide)
   const phBad = [];
   const want = (label) =>
-    /^fix units\.json/.test(label) ? "Units"
-    : /^fix /.test(label) ? "Fix"
-    : /^ask /.test(label) ? "Advise"
-    : /^(decide |ledger )/.test(label) ? "Decide"
-    : /^(retry )?(whole review fable|review \w+ r5 fable)/.test(label) ? "Whole review"
-    : /^(retry )?review /.test(label) ? "Review"
-    : null;
+    /^fix units\.json/.test(label)
+      ? "Units"
+      : /^fix /.test(label)
+        ? "Fix"
+        : /^ask /.test(label)
+          ? "Advise"
+          : /^(decide |ledger )/.test(label)
+            ? "Decide"
+            : /^(retry )?(whole review fable|review \w+ r5 fable)/.test(label)
+              ? "Whole review"
+              : /^(retry )?review /.test(label)
+                ? "Review"
+                : null;
   for (const c of calls) {
-    if (declaredPhases.length && c.phase && !declaredPhases.includes(c.phase)) phBad.push(`${c.label}: phase ${c.phase} is not in meta.phases`);
+    if (declaredPhases.length && c.phase && !declaredPhases.includes(c.phase))
+      phBad.push(`${c.label}: phase ${c.phase} is not in meta.phases`);
     const w = want(c.label);
     if (w && c.phase && c.phase !== w) phBad.push(`${c.label}: phase ${c.phase}, want ${w}`);
   }
@@ -553,14 +753,20 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   const wroteDesigns = calls.filter((c) => /^write [A-Z] /.test(c.label) && c.label[6] !== U);
   const firstReview = calls.find((c) => /^review [A-Z] r1 /.test(c.label));
   const nDesigns = args.skipWrite ? args.designs.length : wroteDesigns.length; // with skipWrite the designs exist already
-  if (rcCalls.length !== (nDesigns >= 2 ? 1 : 0)) rcBad.push(`${rcCalls.length} reconcile calls for ${nDesigns} designs`);
+  if (rcCalls.length !== (nDesigns >= 2 ? 1 : 0))
+    rcBad.push(`${rcCalls.length} reconcile calls for ${nDesigns} designs`);
   for (const c of rcCalls) {
     if (wroteDesigns.some((w) => w.end > c.start)) rcBad.push("reconcile before a writer finished");
     if (firstReview && firstReview.start < c.end) rcBad.push("reconcile after the first review");
     for (const it of c.reply?.items || []) {
-      const d = (out?.decisions || []).find((y) => y.kind === "shared" && y.question.includes(`Shared item "${it.name}"`));
+      const d = (out?.decisions || []).find(
+        (y) => y.kind === "shared" && y.question.includes(`Shared item "${it.name}"`),
+      );
       if (!d) rcBad.push(`${it.name}: not decided`);
-      else for (const x of d.designs) if (!calls.some((k) => new RegExp(`^fix ${x} r\\d+ decisions$`).test(k.label))) rcBad.push(`${it.name}: design ${x} not fixed`);
+      else
+        for (const x of d.designs)
+          if (!calls.some((k) => new RegExp(`^fix ${x} r\\d+ decisions$`).test(k.label)))
+            rcBad.push(`${it.name}: design ${x} not fixed`);
     }
   }
   check("reconcileEarly", rcBad);
@@ -573,21 +779,53 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
     const m = /^(write|fix|review|decide) (\w+)\b/.exec(c.label);
     if (!m || !c.prompt) continue;
     const ch = args.designs.find((d) => d.letter === m[2])?.chapter;
-    if (!new RegExp(`goal[^\\n]*${escG(args.goal)}`).test(c.prompt)) gBad.push(`${c.label}: the prompt does not say that ${args.goal} is the goal`);
-    if (ch && !c.prompt.includes(`The chapter of this design is "${ch}"`) && !/^review whole/.test(c.label)) gBad.push(`${c.label}: the prompt does not name the chapter "${ch}"`);
+    if (!new RegExp(`goal[^\\n]*${escG(args.goal)}`).test(c.prompt))
+      gBad.push(`${c.label}: the prompt does not say that ${args.goal} is the goal`);
+    if (
+      ch &&
+      !c.prompt.includes(`The chapter of this design is "${ch}"`) &&
+      !/^review whole/.test(c.label)
+    )
+      gBad.push(`${c.label}: the prompt does not name the chapter "${ch}"`);
   }
   check("goalGiven", gBad);
 
   // toolsFromToolsDir: every reading check runs the shared checker of toolsDir
-  check("toolsFromToolsDir", calls.filter((c) => /^readcheck /.test(c.label) && !c.prompt.includes(`node ${args.root}/${args.toolsDir}/check-reads.mjs ${args.root} <<`)).map((c) => c.label));
+  check(
+    "toolsFromToolsDir",
+    calls
+      .filter(
+        (c) =>
+          /^readcheck /.test(c.label) &&
+          !c.prompt.includes(`node ${args.root}/${args.toolsDir}/check-reads.mjs ${args.root} <<`),
+      )
+      .map((c) => c.label),
+  );
 
   // everyReplyReadChecked: each writer, fixer, reviewer and decision agent reply is followed by a reading check
   // (a decision reply is a "decide <letter> <n>" call with an optional "round<k>", "fable" or "form" ending)
   const rcCount = calls.filter((c) => /^readcheck /.test(c.label)).length;
   // a reply that asks the adviser is not read-checked (the reply that continues with the advice is)
-  const asksAdviser = (c) => c.reply?.asks?.length && /^(write|fix|apply measure) /.test(c.label) && !/ asked$/.test(c.label);
-  const replies = calls.filter((c) => c.reply && !asksAdviser(c) && (designerCall(c) || /^(retry )?(review|whole review) /.test(c.label) || /^fix units\.json/.test(c.label) || /^decide \S+ \d+( round\d)?( fable| form)?( reread)?$/.test(c.label) || /^(measure [A-Z] (g\d+|decide\d+)|handout)( reread)?$/.test(c.label) || /^ask [A-Z] \d+( reread)?$/.test(c.label) || /^reconcile( reread)?$/.test(c.label))).length;
-  check("everyReplyReadChecked", rcCount === replies ? [] : [`${rcCount} checks for ${replies} replies`]);
+  const asksAdviser = (c) =>
+    c.reply?.asks?.length &&
+    /^(write|fix|apply measure) /.test(c.label) &&
+    !/ asked$/.test(c.label);
+  const replies = calls.filter(
+    (c) =>
+      c.reply &&
+      !asksAdviser(c) &&
+      (designerCall(c) ||
+        /^(retry )?(review|whole review) /.test(c.label) ||
+        /^fix units\.json/.test(c.label) ||
+        /^decide \S+ \d+( round\d)?( fable| form)?( reread)?$/.test(c.label) ||
+        /^(measure [A-Z] (g\d+|decide\d+)|handout)( reread)?$/.test(c.label) ||
+        /^ask [A-Z] \d+( reread)?$/.test(c.label) ||
+        /^reconcile( reread)?$/.test(c.label)),
+  ).length;
+  check(
+    "everyReplyReadChecked",
+    rcCount === replies ? [] : [`${rcCount} checks for ${replies} replies`],
+  );
 
   // noVersionRulesFile: the rules file of a version is dissolved (owner, 2026-11-26); no prompt names it and no reading check
   // expects it: the reading list of a prompt comes from the project rules and the goal file
@@ -596,9 +834,13 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   for (const c of calls) {
     // a reread prompt quotes the reasons of the failed check, which name what the reply listed
     const own = String(c.prompt || "").split("\nYour last reply failed the reading check")[0];
-    if (/rules file of the (round|version)/.test(own)) vrBad.push(`${c.label}: names a rules file of the round`);
+    if (/rules file of the (round|version)/.test(own))
+      vrBad.push(`${c.label}: names a rules file of the round`);
     const expected = /^readcheck /.test(c.label) ? readsExpected(c.prompt) : [];
-    if (expected.some((e) => e.file === rulesFile) || (!/^(readcheck|ledger) /.test(c.label) && own.includes(rulesFile)))
+    if (
+      expected.some((e) => e.file === rulesFile) ||
+      (!/^(readcheck|ledger) /.test(c.label) && own.includes(rulesFile))
+    )
       vrBad.push(`${c.label}: names ${rulesFile}`);
   }
   check("noVersionRulesFile", vrBad);
@@ -606,13 +848,22 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   // unitsPromptTaskOnly: the units writer's prompts give the shape of units.json with the field "branch" and carry no rule of
   // its role (the PR cut and its limit are in roles/units-writer.md and its project rules); its reading list holds its role rules
   const upBad = [];
-  for (const c of calls.filter((k) => new RegExp(`^(write ${U}|fix units\\.json \\d+)$`).test(k.label))) {
-    if (!c.prompt.includes('"branch": "<name>')) upBad.push(`${c.label}: the shape has no unit field "branch"`);
-    for (const rule of ["PR cut (owner rule)", "100 distinct paths", "Follow RULES.md"]) if (c.prompt.includes(rule)) upBad.push(`${c.label}: carries "${rule}"`);
-    const rc = c.reply && calls.find((k) => k.label.startsWith(`readcheck ${U} `) && k.start > c.end);
+  for (const c of calls.filter((k) =>
+    new RegExp(`^(write ${U}|fix units\\.json \\d+)$`).test(k.label),
+  )) {
+    if (!c.prompt.includes('"branch": "<name>'))
+      upBad.push(`${c.label}: the shape has no unit field "branch"`);
+    for (const rule of ["PR cut (owner rule)", "100 distinct paths", "Follow RULES.md"])
+      if (c.prompt.includes(rule)) upBad.push(`${c.label}: carries "${rule}"`);
+    const rc =
+      c.reply && calls.find((k) => k.label.startsWith(`readcheck ${U} `) && k.start > c.end);
     if (!c.reply) continue; // a failed call is not read-checked
     const exp = rc ? readsExpected(rc.prompt).map((e) => e.file) : [];
-    for (const f of [`${args.flowDir}/roles/units-writer.md`, ...(args.rules.roles.unitsWriter || []), args.goal])
+    for (const f of [
+      `${args.flowDir}/roles/units-writer.md`,
+      ...(args.rules.roles.unitsWriter || []),
+      args.goal,
+    ])
       if (!exp.includes(f)) upBad.push(`${c.label}: the reading check does not expect ${f}`);
   }
   if (!calls.some((k) => k.label === `write ${U}`)) upBad.push(`no write ${U}`);
@@ -622,24 +873,34 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   // measure call, no apply of a measurement and no handout
   const kBad = [];
   if (args.skipWrite) {
-    for (const c of calls) if (/^write /.test(c.label) && letterOf(c.label) !== U) kBad.push(`${c.label} under skipWrite`);
+    for (const c of calls)
+      if (/^write /.test(c.label) && letterOf(c.label) !== U)
+        kBad.push(`${c.label} under skipWrite`);
     for (const d of args.designs || [])
-      if (!calls.some((c) => c.label === `review ${d.letter} r1 sonnet`)) kBad.push(`${d.letter} has no round 1`);
+      if (!calls.some((c) => c.label === `review ${d.letter} r1 sonnet`))
+        kBad.push(`${d.letter} has no round 1`);
   }
   if (args.skipMeasure)
-    for (const c of calls) if (/^(measure |apply measure |handout)/.test(c.label)) kBad.push(`${c.label} under skipMeasure`);
+    for (const c of calls)
+      if (/^(measure |apply measure |handout)/.test(c.label))
+        kBad.push(`${c.label} under skipMeasure`);
   check("skipFlags", kBad);
 
   // warningsByFile: more than 10 shared-file warnings are grouped by file with their counts; warnings stay as they were
   const wBad = [];
   const uc = calls.filter((c) => /^check units\.json /.test(c.label)).at(-1)?.reply;
-  const shared = (uc?.warnings || []).filter((w) => /^\S+ and \S+ both touch the shared file .+$/.test(w));
+  const shared = (uc?.warnings || []).filter((w) =>
+    /^\S+ and \S+ both touch the shared file .+$/.test(w),
+  );
   if (out?.unitsJson && uc) {
-    if (JSON.stringify(out.unitsJson.warnings) !== JSON.stringify(uc.warnings)) wBad.push("warnings changed");
+    if (JSON.stringify(out.unitsJson.warnings) !== JSON.stringify(uc.warnings))
+      wBad.push("warnings changed");
     if (shared.length > 10) {
       const g = out.unitsJson.warningsByFile || [];
       if (g.reduce((a, e) => a + e.count, 0) !== shared.length) wBad.push("counts do not add up");
-      for (const e of g) if (shared.filter((w) => w.endsWith(` ${e.file}`)).length !== e.count) wBad.push(`${e.file} count ${e.count}`);
+      for (const e of g)
+        if (shared.filter((w) => w.endsWith(` ${e.file}`)).length !== e.count)
+          wBad.push(`${e.file} count ${e.count}`);
     } else if (out.unitsJson.warningsByFile) wBad.push("grouped with 10 or fewer warnings");
   }
   check("warningsByFile", wBad);

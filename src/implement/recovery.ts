@@ -1,17 +1,16 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { oneDecision } from "../core/limit.ts";
 import { DIR, RECOVERY_MODEL, REPO, ROOT } from "./config.ts";
-import { consultAndCarry } from "./consult.ts";
+import { consult } from "./consult.ts";
 import { call } from "./core/call.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
-import { oneDecision } from "../core/limit.ts";
 import { readList, readingText } from "./core/reads.ts";
 import { unitCommit } from "./core/runner.ts";
-import { judged } from "./decide.ts";
 import { plan } from "./plan.ts";
 import { GIT_SCHEMA, PLAN_CHOICES, RECOVERY_SCHEMA } from "./schemas.ts";
-import { records, report } from "./state.ts";
+import { records, report, slug, guardStart, setGuardStart, judged } from "./state.ts";
 
 /**
  * ---------- the recovery role ---------- After every recovery and integrator call a runner
@@ -23,11 +22,10 @@ export const OWN = {
   branches: [`lane/${args.version}/`, "backup-", ...args.prs.map((p) => p.branch)],
   worktrees: `${ROOT}/`,
 };
-export let guardStart = null;
 /** Takes the snapshot that every recovery and integrator call is compared with. */
 export const guardAtStart = async () => {
   const gs = await unitCommit("guard start", "Setup", `guard ${REPO}`, { own: OWN });
-  if (gs.ok && gs.snapshot) guardStart = gs.snapshot;
+  if (gs.ok && gs.snapshot) setGuardStart(gs.snapshot);
   else
     report.unresolved.push({
       stage: "guard",
@@ -74,7 +72,6 @@ export const logRecovery = async (e) => {
     judged("recovery", e.unit, q.question, d.decision, d, await appendLedger(q, d)),
   );
 };
-export const slug = (x) => String(x).replace(/[^A-Za-z0-9]+/g, "-");
 /** Ev: {event, unit (the key of its feedback copy), lane, wt, phase, design, what} */
 export const recover = async (ev) => {
   const recs = plan.units
@@ -222,4 +219,22 @@ Final reply: ok, and the patch path as "note".`,
     patch: g && g.ok ? g.note : `not saved: ${g ? g.note : "no answer"}`,
   });
   return g;
+};
+/**
+ * An answer that changes the purpose or the specification of a design is carried out by the
+ * recovery role, which adapts the design files; the decision agent flagged it "report afterwards".
+ */
+export const consultAndCarry = async (t) => {
+  const c = await consult(t);
+  if (String(c.designChange || "").trim() && c.choice !== "stop")
+    await recover({
+      event: "design change",
+      unit: t.unit,
+      lane: t.lane,
+      wt: t.wt,
+      phase: "Implement",
+      design: t.design,
+      what: `the decision agent answered ${c.choice} and changed a design: ${c.designChange}. Adapt the design files that the change touches (the later designs included) and say what you changed.`,
+    });
+  return c;
 };

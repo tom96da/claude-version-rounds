@@ -59,47 +59,22 @@
     {
       "id": "PR1",
       "branch": "feature/standard-type-names",
-      "units": [
-        "D-1",
-        "D-2",
-        "B-0",
-        "D-3"
-      ]
+      "units": ["D-1", "D-2", "B-0", "D-3"]
     },
     {
       "id": "PR2",
       "branch": "feature/comment-node",
-      "units": [
-        "C-1",
-        "C-2",
-        "C-3",
-        "C-4",
-        "A-1"
-      ]
+      "units": ["C-1", "C-2", "C-3", "C-4", "A-1"]
     },
     {
       "id": "PR3",
       "branch": "feature/rust-node-members",
-      "units": [
-        "B-1",
-        "B-2",
-        "B-3",
-        "B-4"
-      ]
+      "units": ["B-1", "B-2", "B-3", "B-4"]
     },
     {
       "id": "PR4",
       "branch": "feature/node-semantics",
-      "units": [
-        "A-2",
-        "A-3",
-        "A-4",
-        "E-1",
-        "E-2",
-        "E-3",
-        "E-4",
-        "E-5"
-      ]
+      "units": ["A-2", "A-3", "A-4", "E-1", "E-2", "E-3", "E-4", "E-5"]
     }
   ],
   "units": [
@@ -125,10 +100,7 @@
         "tests/tests/host-globals.test.mts"
       ],
       "checks": [],
-      "measureRequests": [
-        "D36",
-        "D35"
-      ]
+      "measureRequests": ["D36", "D35"]
     },
     {
       "id": "D-2",
@@ -136,9 +108,7 @@
       "section": "7",
       "model": "sonnet",
       "lane": "WD",
-      "needs": [
-        "D-1"
-      ],
+      "needs": ["D-1"],
       "kind": "commit",
       "title": "feat(core): give the types their Web standard names",
       "files": [
@@ -228,9 +198,7 @@
       "section": "8",
       "model": "sonnet",
       "lane": "WD",
-      "needs": [
-        "D-2"
-      ],
+      "needs": ["D-2"],
       "kind": "commit",
       "title": "feat(jsenv): add DOMRect and DOMRectReadOnly",
       "files": [
@@ -252,9 +220,7 @@
         "cargo test -j1 -p inca-jsenv",
         "cargo clippy -p inca-jsenv --all-targets -- -D warnings"
       ],
-      "measureRequests": [
-        "B15"
-      ]
+      "measureRequests": ["B15"]
     },
     {
       "id": "D-3",
@@ -262,18 +228,11 @@
       "section": "7",
       "model": "sonnet",
       "lane": "WD",
-      "needs": [
-        "D-2"
-      ],
+      "needs": ["D-2"],
       "kind": "commit",
       "title": "refactor(core): drop the app type of the Vue helper",
-      "files": [
-        "packages/core/src/vue/createApp.mts",
-        "packages/core/src/vue/index.mts"
-      ],
-      "checks": [
-        "git grep -nE \"\\bInca(App|Core|Native)\\b\" -- packages docs README.md"
-      ],
+      "files": ["packages/core/src/vue/createApp.mts", "packages/core/src/vue/index.mts"],
+      "checks": ["git grep -nE \"\\bInca(App|Core|Native)\\b\" -- packages docs README.md"],
       "measureRequests": []
     },
     {
@@ -315,9 +274,7 @@
       "section": "5",
       "model": "sonnet",
       "lane": "WC",
-      "needs": [
-        "C-1"
-      ],
+      "needs": ["C-1"],
       "kind": "commit",
       "title": "refactor(node): keep character data in the node",
       "files": [
@@ -384,9 +341,7 @@
       "section": "5",
       "model": "sonnet",
       "lane": "WC",
-      "needs": [
-        "C-2"
-      ],
+      "needs": ["C-2"],
       "kind": "commit",
       "title": "refactor(node): leave comments out of layout",
       "files": [
@@ -408,9 +363,7 @@
       "section": "5",
       "model": "sonnet",
       "lane": "WC",
-      "needs": [
-        "C-3"
-      ],
+      "needs": ["C-3"],
       "kind": "commit",
       "title": "refactor(core): stop hiding comments",
       "files": [
@@ -450,18 +403,10 @@
       "section": "9",
       "model": "sonnet",
       "lane": "WM",
-      "needs": [
-        "D-3",
-        "B-0",
-        "C-4",
-        "A-1"
-      ],
+      "needs": ["D-3", "B-0", "C-4", "A-1"],
       "kind": "measure",
       "title": "",
-      "files": [
-        "tmp/design/v0.0.34/bench",
-        "tmp/design/v0.0.35/measure-results-host.md"
-      ],
+      "files": ["tmp/design/v0.0.34/bench", "tmp/design/v0.0.35/measure-results-host.md"],
       "checks": [],
       "measureRequests": [],
       "bench": "baseline"
@@ -472,12 +417,7 @@
       "section": "8",
       "model": "sonnet",
       "lane": "WB",
-      "needs": [
-        "M-0",
-        "C-2",
-        "C-4",
-        "D-2"
-      ],
+      "needs": ["M-0", "C-2", "C-4", "D-2"],
       "kind": "commit",
       "title": "refactor(bridge): make each node an instance of a host class",
       "files": [
@@ -545,10 +485,7 @@
       "section": "8",
       "model": "sonnet",
       "lane": "WB",
-      "needs": [
-        "B-0",
-        "B-1"
-      ],
+      "needs": ["B-0", "B-1"],
       "kind": "commit",
       "title": "fix(bridge): read the layout of a removed node as zero",
       "files": [
@@ -612,10 +549,7 @@
       "section": "8",
       "model": "sonnet",
       "lane": "WB",
-      "needs": [
-        "B-1",
-        "B-2"
-      ],
+      "needs": ["B-1", "B-2"],
       "kind": "commit",
       "title": "fix(core): release the nodes of a removed subtree at once",
       "files": [
@@ -638,9 +572,7 @@
         "handbook/BACKLOG.md"
       ],
       "checks": [],
-      "measureRequests": [
-        "B10"
-      ],
+      "measureRequests": ["B10"],
       "bench": "gate"
     },
     {
@@ -649,10 +581,7 @@
       "section": "8",
       "model": "sonnet",
       "lane": "WB",
-      "needs": [
-        "B-1",
-        "B-2"
-      ],
+      "needs": ["B-1", "B-2"],
       "kind": "commit",
       "title": "perf(core): read a collection item by item from the host",
       "files": [
@@ -683,10 +612,7 @@
       "section": "8",
       "model": "sonnet",
       "lane": "WA",
-      "needs": [
-        "B-2",
-        "C-1"
-      ],
+      "needs": ["B-2", "C-1"],
       "kind": "commit",
       "title": "feat(node): read the tab index default of each element kind",
       "files": [
@@ -714,13 +640,7 @@
       "section": "8",
       "model": "sonnet",
       "lane": "WA",
-      "needs": [
-        "A-2",
-        "B-1",
-        "B-2",
-        "C-2",
-        "D-2"
-      ],
+      "needs": ["A-2", "B-1", "B-2", "C-2", "D-2"],
       "kind": "commit",
       "title": "feat(node): reflect role and the aria attributes on elements",
       "files": [
@@ -763,9 +683,7 @@
       "section": "8",
       "model": "sonnet",
       "lane": "WA",
-      "needs": [
-        "A-2"
-      ],
+      "needs": ["A-2"],
       "kind": "commit",
       "title": "feat(node): focus an a element with href from the keyboard",
       "files": [
@@ -807,9 +725,7 @@
       "section": "7",
       "model": "sonnet",
       "lane": "WE",
-      "needs": [
-        "E-1"
-      ],
+      "needs": ["E-1"],
       "kind": "commit",
       "title": "feat(cli): let an app turn HMR off in its config",
       "files": [
@@ -844,9 +760,7 @@
       "section": "7",
       "model": "sonnet",
       "lane": "WE",
-      "needs": [
-        "E-2"
-      ],
+      "needs": ["E-2"],
       "kind": "commit",
       "title": "feat(cli): remove the experimental HMR flag and variable",
       "files": [
@@ -872,9 +786,7 @@
       "section": "7",
       "model": "sonnet",
       "lane": "WE",
-      "needs": [
-        "E-3"
-      ],
+      "needs": ["E-3"],
       "kind": "commit",
       "title": "refactor(cli): transform the entry before the host starts",
       "files": [
@@ -895,9 +807,7 @@
       "section": "7",
       "model": "sonnet",
       "lane": "WE",
-      "needs": [
-        "E-4"
-      ],
+      "needs": ["E-4"],
       "kind": "commit",
       "title": "fix(cli): retry a failed first load once the saved files settle",
       "files": [
