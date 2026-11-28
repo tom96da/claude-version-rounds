@@ -8,8 +8,8 @@ import { call } from "./core/call.ts";
 import { appendLedger, qSeq } from "./core/decision/ledger.ts";
 import { ENDED, afterwards, formProblem, hasBasis, qKey } from "./core/decision/rules.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA } from "./core/decision/schema.ts";
-import { readList, readingText } from "./core/reads.ts";
 import { heavy } from "./heavy.ts";
+import { readList, readingText } from "./reading.ts";
 import { MEASURE_SCHEMA } from "./schemas.ts";
 import { byKeys, report, judged } from "./state.ts";
 

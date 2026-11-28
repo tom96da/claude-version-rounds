@@ -1,6 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { readsSchema } from "../core/reads.ts";
+
 // ---------- schemas ----------
 export const STR = { type: "string" };
 export const STRS = { type: "array", items: STR };
@@ -452,3 +454,5 @@ export const AUDIT_SCHEMA = {
  * out first); rewind goes back in the lane.
  */
 export const PLAN_CHOICES = ["defer", "move", "split", "rewind"];
+/** The `reads` field of a reply. */
+export const READS = readsSchema('"start-end" for a file read in part');

@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { Model } from "../../core/limit.ts";
+import type { ObjectSchema } from "../../core/reads.ts";
+import { readCheck, readsText, withReads } from "../../core/reads.ts";
 import type { RunOptions } from "../../core/run.ts";
+import { REPO, TOOLS } from "../config.ts";
+import { READ_CHECK, readFailures } from "../reading.ts";
 import { run } from "../run.ts";
-import { readCheck, readFailures, readsText, withReads } from "./reads.ts";
+import { READS } from "../schemas.ts";
 
 /**
  * A reply that asks (questions, adviser requests, the outcome "advice") has stopped early: it is
@@ -19,13 +23,24 @@ export const asking = (out) =>
 export const call = async (
   model: Model,
   prompt: string,
-  { reads, ...opts }: RunOptions & { reads: string[]; schema: object },
+  { reads, ...opts }: RunOptions & { reads: string[]; schema: ObjectSchema },
 ) => {
-  const full = prompt + readsText(reads);
-  const o = { ...opts, schema: withReads(opts.schema) };
+  const expected = reads.map((file) => ({ file }));
+  const check = (label: string, got: unknown[] | undefined) =>
+    readCheck({
+      label: `readcheck ${label}`,
+      phase: opts.phase,
+      repo: REPO,
+      checker: `${TOOLS}/check-reads.mjs`,
+      expected,
+      reads: got,
+      form: READ_CHECK,
+    });
+  const full = prompt + readsText(expected);
+  const o = { ...opts, schema: withReads(opts.schema, READS) };
   const out = await run(model, full, o);
   if (!out || asking(out)) return out;
-  const first = await readCheck(opts.label, reads, out.reads, opts.phase);
+  const first = await check(opts.label, out.reads);
   if (first.ok) return out;
   const again = await run(
     model,
@@ -33,9 +48,7 @@ export const call = async (
     { ...o, label: `${opts.label} reread` },
   );
   if (again && asking(again)) return again;
-  const second = again
-    ? await readCheck(`${opts.label} reread`, reads, again.reads, opts.phase)
-    : first;
+  const second = again ? await check(`${opts.label} reread`, again.reads) : first;
   if (!second.ok) readFailures.push({ label: opts.label, reasons: second.reasons });
   return again || out;
 };

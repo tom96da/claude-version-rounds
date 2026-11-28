@@ -4,7 +4,7 @@
 import { limit } from "../../core/limit.ts";
 import { once } from "../../core/run.ts";
 import { ADVISER_RULES, DIR, FLOW, GOAL, REPO, chapterText } from "../config.ts";
-import { READS, checkedCall } from "./reads.ts";
+import { READS, checkedCall } from "../reading.ts";
 
 export const ASK_KINDS = args.askKinds;
 export const ASKS = {

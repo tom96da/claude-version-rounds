@@ -4,9 +4,9 @@
 import { CHECK_ROUNDS, EXPECTED_STEPS, OUT, PINNED, REPO, REST_CPUS, TOOL } from "./config.ts";
 import { advise } from "./core/advice.ts";
 import { call } from "./core/call.ts";
-import { readList, readingText } from "./core/reads.ts";
 import { fixPass, settle } from "./fix.ts";
 import { heavy } from "./heavy.ts";
+import { readList, readingText } from "./reading.ts";
 import { twoFailures } from "./recovery.ts";
 import { askClaim } from "./review.ts";
 import { run } from "./run.ts";

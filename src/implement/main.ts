@@ -4,11 +4,11 @@
 import { checkLoop, nextCheckSeq } from "./checks.ts";
 import { cleanupLanes } from "./cleanup.ts";
 import { BASE, DIR, P, REPO, ROOT, TOOLS } from "./config.ts";
-import { readFailures } from "./core/reads.ts";
 import { copyFeedback, unitCommit } from "./core/runner.ts";
 import { STAGE_TARGET, STAGE_WT, cleaned, held, integrate, prOutcome } from "./integrate.ts";
 import { laneRuns, refusedRewinds, schedule } from "./lanes.ts";
 import { ONE_LANE, lanes, plan, planWarnings } from "./plan.ts";
+import { readFailures } from "./reading.ts";
 import { guardAtStart } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import { run } from "./run.ts";

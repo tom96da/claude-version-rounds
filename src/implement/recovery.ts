@@ -6,9 +6,9 @@ import { DIR, RECOVERY_MODEL, REPO, ROOT } from "./config.ts";
 import { consult } from "./consult.ts";
 import { call } from "./core/call.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
-import { readList, readingText } from "./core/reads.ts";
 import { unitCommit } from "./core/runner.ts";
 import { plan } from "./plan.ts";
+import { readList, readingText } from "./reading.ts";
 import { GIT_SCHEMA, PLAN_CHOICES, RECOVERY_SCHEMA } from "./schemas.ts";
 import { records, report, slug, guardStart, setGuardStart, judged } from "./state.ts";
 

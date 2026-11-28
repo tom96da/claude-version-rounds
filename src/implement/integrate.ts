@@ -8,7 +8,6 @@ import { BASE, P, UNIT_CHECK_ROUNDS } from "./config.ts";
 import { consult } from "./consult.ts";
 import { call } from "./core/call.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
-import { readList, readingText } from "./core/reads.ts";
 import { copyFeedback, unitCommit } from "./core/runner.ts";
 import {
   ONE_LANE,
@@ -21,6 +20,7 @@ import {
   unitById,
   wtOf,
 } from "./plan.ts";
+import { readList, readingText } from "./reading.ts";
 import { guard, recover } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import { run } from "./run.ts";

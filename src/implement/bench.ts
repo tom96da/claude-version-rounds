@@ -3,10 +3,10 @@
 
 import { BENCH_CPUS, DIR, P, PINNED, REST_CPUS, ROOT, TOOL } from "./config.ts";
 import { call } from "./core/call.ts";
-import { readList, readingText } from "./core/reads.ts";
 import { fixPass } from "./fix.ts";
 import { benchExec } from "./heavy.ts";
 import { targetOf, wtOf } from "./plan.ts";
+import { readList, readingText } from "./reading.ts";
 import { twoFailures } from "./recovery.ts";
 import { BENCH_SCHEMA } from "./schemas.ts";
 import { report } from "./state.ts";

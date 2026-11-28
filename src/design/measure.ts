@@ -3,9 +3,9 @@
 
 import { DIR, FIXER_RULES, FLOW, GOAL, MEASURE_LOOP_MAX, SKIP_MEASURE, U } from "./config.ts";
 import { call } from "./core/call.ts";
-import { READS } from "./core/reads.ts";
 import { decideAll } from "./decide.ts";
 import { applyMeasurePrompt, measurePrompt, measurerHead, measurerReads } from "./prompts.ts";
+import { READS } from "./reading.ts";
 import { APPLY_MEASURE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
 import { absorb, fail, live, handout, unmeasurable } from "./state.ts";
 

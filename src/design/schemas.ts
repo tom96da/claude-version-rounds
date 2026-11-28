@@ -3,7 +3,7 @@
 
 import { ASKS } from "./core/advice.ts";
 import { PREVIOUS } from "./core/findings.ts";
-import { READS } from "./core/reads.ts";
+import { READS } from "./reading.ts";
 
 export const DESIGN_FIELD = {
   type: "string",

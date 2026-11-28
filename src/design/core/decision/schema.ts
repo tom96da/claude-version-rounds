@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { READS } from "../reads.ts";
+import { READS } from "../../reading.ts";
 
 /**
  * The decision agent always decides. Outcome "impossible" (a feature to realize is technically

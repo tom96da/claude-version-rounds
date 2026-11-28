@@ -3,9 +3,9 @@
 
 import { CONFIRM_ROUNDS, DIR, SCORE_MIN, SECOND_OPUS_AT, UNIT_ROUNDS } from "./config.ts";
 import { call } from "./core/call.ts";
-import { readList, readingText } from "./core/reads.ts";
 import { decide } from "./decide.ts";
 import { fixPass } from "./fix.ts";
+import { readList, readingText } from "./reading.ts";
 import { twoFailures } from "./recovery.ts";
 import { REVIEW_SCHEMA } from "./schemas.ts";
 import { byKeys, report } from "./state.ts";

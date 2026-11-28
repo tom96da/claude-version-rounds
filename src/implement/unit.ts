@@ -22,13 +22,13 @@ import {
 import { advise } from "./core/advice.ts";
 import { call } from "./core/call.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
-import { notices, readList, readingText } from "./core/reads.ts";
 import { copyFeedback, unitCommit } from "./core/runner.ts";
 import { decide, measurePrompt } from "./decide.ts";
 import { foldText, settle } from "./fix.ts";
 import { benchExec, heavy } from "./heavy.ts";
 import { fetchLine, joinBranches } from "./integrate.ts";
 import { dependentsOf, lineOf, targetOf, unitById, wtOf } from "./plan.ts";
+import { notices, readList, readingText } from "./reading.ts";
 import {
   guard,
   leaveOutPart,
