@@ -18,7 +18,7 @@ import { fixAll, unrouted } from "./fix.ts";
 import { args } from "./input.ts";
 import { handoutPass, settle, wholeUnmeasured } from "./measure.ts";
 import { writerPrompt } from "./prompts.ts";
-import { readFailures } from "./reading.ts";
+import { readFailures, readUnchecked } from "./reading.ts";
 import { reconcile, reconcileReport } from "./reconcile.ts";
 import { reviewOne, reviewWhole, wholeRuns } from "./review.ts";
 import { WRITE_SCHEMA } from "./schemas.ts";
@@ -166,6 +166,8 @@ export async function main() {
       failures: s.failed,
       // replies that failed the reading check twice; the reply was used as it was
       readFailures: readFailures[s.letter] || [],
+      // calls whose reading check gave no answer after its retry; the reply was used unchecked
+      readUnchecked: readUnchecked[s.letter] || [],
     })),
   };
 }

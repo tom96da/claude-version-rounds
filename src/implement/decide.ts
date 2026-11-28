@@ -130,7 +130,6 @@ export const decide = (q: ImplementQuestion) =>
           label,
           role: "decider",
           schema: last ? DECIDE_LAST : DECIDE_SCHEMA,
-          retry: false,
           reads: readList("decider", q.fb),
         });
       d = await ask("opus", end, `decide ${q.unit} ${round}`);
@@ -173,7 +172,6 @@ export const decide = (q: ImplementQuestion) =>
           label: `measure ${tag}`,
           role: "measurer",
           schema: MEASURE_SCHEMA,
-          retry: false,
         }),
       );
       results += m

@@ -103,7 +103,6 @@ export const askDecider = <const S extends object>(
     ...opts,
     role: "decider",
     reads: [...DECIDER_READS, GOAL].map((file) => ({ file })),
-    retry: false,
   });
 export const decide = (q: DesignQuestion) =>
   oneDecision(async () => {
@@ -189,7 +188,6 @@ Final reply: the schema.`,
           schema: MEASURE_SCHEMA,
           letter: q.letter,
           reads: measurerReads,
-          retry: false,
         },
       );
       if (m)

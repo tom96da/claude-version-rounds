@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { once } from "../core/run.ts";
+import { run } from "../core/run.ts";
 import { call } from "./asks.ts";
 import { DIR, GOAL, REPO, U, chapterText } from "./config.ts";
 import { unrouted } from "./fix.ts";
@@ -54,7 +54,7 @@ export async function checkUnits() {
   let unitsCheck = null;
   for (let i = 1; i <= 3; i++) {
     phase("Units");
-    unitsCheck = await once(
+    unitsCheck = await run(
       "haiku",
       `Work in ${REPO}. Run \`node ${REPO}/${args.toolsDir}/check-units.mjs ${UNITS_JSON}\`, edit nothing, and return the JSON that it prints as it is (ok, errors, warnings). When the command cannot run, return ok false and the error text in errors.`,
       {
@@ -79,7 +79,6 @@ Edit only those two files. Keep them equal. Final reply: the schema.`,
         letter: U,
         reads: unitsReads(UNITS_JSON, `${DIR}/${args.units.file}`),
         asks: true,
-        retry: false,
       },
     );
   }

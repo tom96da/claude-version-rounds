@@ -51,8 +51,6 @@ export interface RunOptions extends AgentOptions {
   phase?: string;
   /** The JSON Schema the reply must satisfy. */
   schema: object;
-  /** False keeps `run` from calling the agent again after no answer. */
-  retry?: boolean;
 }
 
 /** The options of a call whose reply takes the form of `S`. */
@@ -76,7 +74,7 @@ export function phaseOf(opts: Pick<RunOptions, "role" | "phase">) {
  * @param opts - the options of the call
  * @returns the reply of the agent, or null when it gave none
  */
-export function once<const S extends object>(
+function once<const S extends object>(
   model: Model,
   prompt: string,
   opts: WithSchema<RunOptions, S>,
@@ -87,8 +85,9 @@ export function once<const S extends object>(
 }
 
 /**
- * Calls one agent, and once more with " retry" at the end of its label when it gave no answer. A
- * Haiku call and a call with `retry: false` are not run again.
+ * Calls one agent, and once more with " retry" at the end of its label when it gave no answer.
+ * Workflow returns null both for an API error and for an agent the owner skipped, so a skip is
+ * retried too and a skip of the retry ends the call.
  *
  * @param model - the model, where `measure` runs Sonnet under the measurement limit
  * @param prompt - the prompt of the agent
@@ -101,6 +100,7 @@ export async function run<const S extends object>(
   opts: WithSchema<RunOptions, S>,
 ): Promise<FromSchema<S> | null> {
   const out = await once(model, prompt, opts);
-  if (out || model === "haiku" || opts.retry === false) return out;
+  if (out !== null) return out;
+  log(`${opts.label} gave no answer, so it runs once more`);
   return once(model, prompt, { ...opts, label: `${opts.label} retry` });
 }

@@ -5,7 +5,7 @@ import type { Advice } from "../core/advice.ts";
 import { ADVICE_SCHEMA, advise as askAdviser } from "../core/advice.ts";
 import { oneFile } from "../core/limit.ts";
 import { withReads } from "../core/reads.ts";
-import { once } from "../core/run.ts";
+import { run } from "../core/run.ts";
 import { checkedCall } from "./call.ts";
 import { ADVISER_RULES, DIR, FLOW, GOAL, REPO, chapterText } from "./config.ts";
 import { args } from "./input.ts";
@@ -49,7 +49,7 @@ export interface AdviceEntry extends Advice {
 }
 export const appendAdvice = (entry: AdviceEntry & { asker: string; n: number }) =>
   oneFile(() =>
-    once(
+    run(
       "haiku",
       `Work in ${REPO}. Read only, except the one file you append to. Append one entry to ${DIR}/ADVICE.md (create it when it does not exist): the next id (A1, A2, ... after the last one in the file), then these fields, each on its own line: design, asker, kind, model, question, advice, basis. Edit nothing else and run no git command.
 Entry: ${JSON.stringify(entry)}
@@ -94,7 +94,6 @@ Final reply: the schema.`,
             ...ADVISER_RULES,
             GOAL,
           ].map((file) => ({ file })),
-          retry: false,
         },
       ),
     record: (model, answer) => {

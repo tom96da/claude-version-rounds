@@ -10,7 +10,7 @@ import type { RunOptions, WithSchema } from "../core/run.ts";
 import { phaseOf, run } from "../core/run.ts";
 import { count, field } from "../core/schema.ts";
 import { REPO, TOOLS } from "./config.ts";
-import { READ_CHECK, readFailures } from "./reading.ts";
+import { READ_CHECK, readFailures, readUnchecked } from "./reading.ts";
 import { READS } from "./schemas.ts";
 
 /**
@@ -32,7 +32,6 @@ const runUnread: AgentCall<CallOptions> = (model, prompt, opts) => {
 /** The reading check of a call; a second failure goes to the one list of the run. */
 const IMPLEMENT_CALL: CallForm<CallOptions> = {
   run: runUnread,
-  reread: runUnread,
   check: (opts, reads, again) =>
     readCheck({
       label: `readcheck ${opts.label}${again ? " reread" : ""}`,
@@ -44,6 +43,7 @@ const IMPLEMENT_CALL: CallForm<CallOptions> = {
       form: READ_CHECK,
     }),
   failed: (opts, reasons) => readFailures.push({ label: opts.label, reasons }),
+  unchecked: (opts) => readUnchecked.push(opts.label),
   asking: (out) => asking(out),
   rereadAsking: asking,
   rereadHint: "",

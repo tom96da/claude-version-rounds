@@ -39,7 +39,6 @@ export const measureGate = async () => {
             schema: MEASURE_SCHEMA,
             letter: st.letter,
             reads: measurerReads,
-            retry: false,
           });
           if (!m) {
             fail(st, `measure ${st.letter} ${tag}`);
@@ -116,7 +115,6 @@ Final reply: the schema.`,
           required: ["file", "reads"],
         },
         reads: measurerReads,
-        retry: false,
       },
     );
   }

@@ -51,6 +51,8 @@ export const readingText = (list: string[], key: string | undefined) => {
   return `Read these files whole first, in this order: ${list.join(", ")}. The decision record is ${LEDGER}. The chapter${cs.length > 1 ? "s" : ""} of the goal file for this work: ${cs.join(", ")}.`;
 };
 export const readFailures: { label: string; reasons: string[] }[] = [];
+/** The labels of the calls whose reading check gave no answer; their replies were used unchecked. */
+export const readUnchecked: string[] = [];
 /** The reply of the runner of a reading check. */
 export const READ_CHECK: ReadCheckForm = {
   field: "note",

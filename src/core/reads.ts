@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { RunOptions } from "./run.ts";
-import { once } from "./run.ts";
+import { run } from "./run.ts";
 import { field } from "./schema.ts";
 
 /** A file of a reading list, with the line range to read when only a part is named. */
@@ -114,6 +114,8 @@ export interface ReadCheckOptions {
 
 /** The result of a reading check. */
 export interface ReadResult {
+  /** Whether the checker gave an answer. */
+  ran: boolean;
   /** Whether every file named was read. */
   ok: boolean;
   /** Why each file failed, as `<file>: <reason>`. */
@@ -129,7 +131,7 @@ interface CheckItem {
 
 /**
  * Has a runner check the `reads` field of a reply with check-reads.mjs. A check whose runner gave
- * no answer passes, so it does not hold the work up.
+ * no answer after its retry did not run, and it fails.
  *
  * @param check - the call and the files to check
  * @returns the result of the check
@@ -142,7 +144,7 @@ export async function readCheck(check: ReadCheckOptions): Promise<ReadResult> {
     phase: check.phase,
     schema: form.schema,
   };
-  const r = await once(
+  const r = await run(
     "haiku",
     `Work in ${repo}. Edit nothing. Run this command exactly as written and return its output (one JSON line), unchanged, ${form.ask}:
 node ${check.checker} ${repo} <<'READS_JSON'
@@ -150,14 +152,15 @@ ${JSON.stringify({ expected: check.expected, reads: check.reads || [] })}
 READS_JSON${form.closing}`,
     opts,
   );
-  if (!r) return { ok: true, reasons: [] };
+  if (r === null) return { ran: false, ok: false, reasons: ["the reading check gave no answer"] };
   const output = String(field(r, form.field));
   let v: { ok?: boolean; items?: CheckItem[] } | null = null;
   try {
     v = JSON.parse(output.trim().split("\n").pop() ?? "");
   } catch {}
-  if (!v) return { ok: false, reasons: [`the checker gave no JSON: ${output}`] };
+  if (!v) return { ran: true, ok: false, reasons: [`the checker gave no JSON: ${output}`] };
   return {
+    ran: true,
     ok: v.ok === true,
     reasons: (v.items || []).filter((x) => !x.ok).map((x) => `${x.file}: ${x.reason}`),
   };

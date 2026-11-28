@@ -39,7 +39,6 @@ Final reply: the schema.`,
         GOAL,
         ...files,
       ].map((file) => ({ file })),
-      retry: false,
     },
   );
   if (!r) {

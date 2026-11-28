@@ -88,6 +88,9 @@ const SCENARIOS = {
   ],
   // the review and its retry fail (one retry, then a decision)
   failedReviewer: [{ on: "^review B r1 ", reply: null }],
+  // the first reading check of A gives no answer once (its retry answers), or neither does its retry
+  readcheckRetry: [{ on: "^readcheck A 1$", reply: null }],
+  readcheckNoAnswer: [{ on: "^readcheck A 1( retry)?$", reply: null }],
   // ids follow workflows/design.js (<letter>r<N>-<n>)
   secondOpusRejected: [
     { on: "^review B r3 opus", reply: { production: [H(7, "f1"), H(6, "f2"), H(8, "f3")] } },

@@ -810,7 +810,10 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
 
   // everyReplyReadChecked: each writer, fixer, reviewer and decision agent reply is followed by a reading check
   // (a decision reply is a "decide <letter> <n>" call with an optional "round<k>", "fable" or "form" ending)
-  const rcCount = calls.filter((c) => c.label.startsWith("readcheck ")).length;
+  // a reading check and its retry are one check
+  const rcCount = calls.filter(
+    (c) => c.label.startsWith("readcheck ") && !c.label.endsWith(" retry"),
+  ).length;
   // a reply that asks the adviser is not read-checked (the reply that continues with the advice is)
   const asksAdviser = (c) =>
     c.reply?.asks?.length &&
@@ -823,15 +826,44 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
       (designerCall(c) ||
         /^(review|whole review) /.test(c.label) ||
         c.label.startsWith("fix units.json") ||
-        /^decide \S+ \d+( round\d)?( fable| form)?( reread)?$/.test(c.label) ||
-        /^(measure [A-Z] (g\d+|decide\d+)|handout)( reread)?$/.test(c.label) ||
-        /^ask [A-Z] \d+( reread)?$/.test(c.label) ||
-        /^reconcile( reread)?$/.test(c.label)),
+        /^decide \S+ \d+( round\d)?( fable| form)?( reread)?( retry)?$/.test(c.label) ||
+        /^(measure [A-Z] (g\d+|decide\d+)|handout)( reread)?( retry)?$/.test(c.label) ||
+        /^ask [A-Z] \d+( reread)?( retry)?$/.test(c.label) ||
+        /^reconcile( reread)?( retry)?$/.test(c.label)),
   ).length;
   check(
     "everyReplyReadChecked",
     rcCount === replies ? [] : [`${rcCount} checks for ${replies} replies`],
   );
+
+  // everyNullRetried: a call that gives no answer is run once more as "<label> retry", and a retry is not run again
+  const nrBad = [];
+  const failed = calls.filter((k) => k.reply === null && !k.label.endsWith(" retry"));
+  for (const l of new Set(failed.map((k) => k.label))) {
+    const nulls = failed.filter((k) => k.label === l).length;
+    const retries = calls.filter((k) => k.label === `${l} retry`).length;
+    if (retries !== nulls) nrBad.push(`${l}: ${retries} retries for ${nulls} failures`);
+  }
+  for (const c of calls.filter((k) => k.label.endsWith(" retry retry"))) nrBad.push(c.label);
+  check("everyNullRetried", nrBad);
+
+  // uncheckedReadsReported: a reading check whose retry gives no answer either goes to readUnchecked of its design, and
+  // the reply it was to check is used without a reread
+  const ucBad = [];
+  const deadChecks = {};
+  for (const c of calls.filter((k) => /^readcheck [A-Z] \d+$/.test(k.label) && k.reply === null))
+    if (calls.find((k) => k.label === `${c.label} retry`)?.reply === null) {
+      const x = c.label.split(" ")[1];
+      deadChecks[x] = (deadChecks[x] || 0) + 1;
+    }
+  for (const d of out?.designs || []) {
+    const n = (d.readUnchecked || []).length;
+    if (n !== (deadChecks[d.letter] || 0))
+      ucBad.push(`${d.letter}: ${n} unchecked for ${deadChecks[d.letter] || 0} dead checks`);
+    for (const l of d.readUnchecked || [])
+      if (calls.some((k) => k.label === `${l} reread`)) ucBad.push(`${l} reread`);
+  }
+  check("uncheckedReadsReported", ucBad);
 
   // noVersionRulesFile: the rules file of a version is dissolved (owner, 2026-11-26); no prompt names it and no reading check
   // expects it: the reading list of a prompt comes from the project rules and the goal file

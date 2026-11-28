@@ -51,7 +51,6 @@ export async function fixCall(
     const again = await call(st.model, classifyPrompt(st.d, reports, missing), {
       ...opts,
       label: `${label} classify`,
-      retry: false,
     });
     absorb(st, again);
     take(again);

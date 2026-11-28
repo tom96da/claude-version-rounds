@@ -17,7 +17,10 @@ const SCENARIOS = [
   "nochangeLoop",
   "failA1",
   "retryA1",
-  "noRetry",
+  "readcheckRetry",
+  "readcheckNoAnswer",
+  "retryRunner",
+  "noAnswerRunner",
   "skipC3",
   "advice",
   "repeat",
@@ -749,9 +752,15 @@ const agent0 = async (prompt, opts) => {
       await poll(() => prompts.some((p) => p.l === "integrate PR1"));
     if (l.startsWith("feedback ")) return { ok: true, note: "" };
     // the mock stands in for check-reads.mjs (it has its own test): a read is short when linesRead is not totalLines
+    // the reading check of the implementer of A-1 gives no answer once, or neither does its retry
+    if (scenario === "readcheckRetry" && l === "readcheck impl A-1") return null;
+    if (scenario === "readcheckNoAnswer" && /^readcheck impl A-1( retry)?$/.test(l)) return null;
     if (l.startsWith("readcheck ")) {
       const inp = readsOf(prompt);
-      readChecks.push({ target: l.slice(10), expected: inp.expected.map((e) => e.file) });
+      readChecks.push({
+        target: l.slice(10).replace(/ retry$/, ""),
+        expected: inp.expected.map((e) => e.file),
+      });
       const items = (inp.reads || []).map((x) => ({
         file: x.file,
         ok: x.linesRead === x.totalLines,
@@ -896,15 +905,21 @@ const agent0 = async (prompt, opts) => {
     if (["failA1", "after"].includes(scenario) && l.startsWith("impl A-1")) return null;
     // no answer once: the retry answers
     if (scenario === "retryA1" && l === "impl A-1") return null;
-    // a runner and the decision agent give no answer once: neither is run again
+    // a runner and the decision agent give no answer once (retryRunner), or neither does their retry
+    // (noAnswerRunner)
     if (
-      scenario === "noRetry" &&
-      (l === "tip A-1" || l.startsWith("decide ")) &&
+      ((scenario === "retryRunner" && (l === "tip A-1" || /^decide \S+ \d+$/.test(l))) ||
+        (scenario === "noAnswerRunner" && /^(tip A-1|decide \S+ \d+)( retry)?$/.test(l))) &&
       !globalThis["__nr" + l] &&
       (globalThis["__nr" + l] = 1)
     )
       return null;
-    if (scenario === "noRetry" && l === "impl A-1" && !globalThis.__nrq && (globalThis.__nrq = 1))
+    if (
+      ["retryRunner", "noAnswerRunner"].includes(scenario) &&
+      l === "impl A-1" &&
+      !globalThis.__nrq &&
+      (globalThis.__nrq = 1)
+    )
       return {
         report: "",
         changedPaths: [],
@@ -1021,7 +1036,7 @@ const agent0 = async (prompt, opts) => {
       };
     if (scenario === "stableOrder" && l.startsWith("decide "))
       return { ...DECIDED, questionKind: "approval", approval: "yes" };
-    if (scenario === "consultNoAnswer" && l === "consult C-3") return null;
+    if (scenario === "consultNoAnswer" && /^consult C-3( retry)?$/.test(l)) return null;
     if (scenario === "skipCascade" && l === "consult B-1")
       return {
         choice: "continue",
@@ -2193,15 +2208,46 @@ if (
     !labels.includes("commit A-1"))
 )
   bad("RETRY NOT USED " + labels.filter((x) => x.includes("A-1")));
+// every call that gives no answer is run once more as "<label> retry", and a retry is not run again
+const nullsOf = (l) => replies.filter((x) => x.l === l && x.r === null).length;
+const notRetried = [
+  ...new Set(replies.filter((x) => x.r === null && !x.l.endsWith(" retry")).map((x) => x.l)),
+].filter((l) => replies.filter((y) => y.l === `${l} retry`).length !== nullsOf(l));
+if (notRetried.length || labels.some((x) => x.endsWith(" retry retry")))
+  bad("NULL NOT RETRIED ONCE " + notRetried.slice(0, 5));
+// a reading check whose retry gives no answer either is reported, and the reply is used without a reread
 if (
-  scenario === "noRetry" &&
-  (labels.some((x) => /^(tip A-1|decide .*) retry$/.test(x)) ||
+  scenario === "readcheckRetry" &&
+  (!labels.includes("readcheck impl A-1 retry") || out.readUnchecked.length)
+)
+  bad("READ CHECK RETRY NOT USED " + JSON.stringify(out.readUnchecked));
+if (
+  scenario === "readcheckNoAnswer" &&
+  (out.readUnchecked.join() !== "impl A-1" || labels.includes("impl A-1 reread"))
+)
+  bad("UNCHECKED READ NOT REPORTED " + JSON.stringify(out.readUnchecked));
+if (scenario !== "readcheckNoAnswer" && out.readUnchecked?.length)
+  bad("READ UNCHECKED " + JSON.stringify(out.readUnchecked));
+// a runner and the decision agent that give no answer are run once more; the answer of the retry is used
+if (
+  scenario === "retryRunner" &&
+  (!labels.includes("tip A-1 retry") ||
+    !labels.includes("decide A-1 0 retry") ||
+    labels.includes("consult A-1") ||
+    !labels.includes("record A-1"))
+)
+  bad("RUNNER OR DECIDER NOT RETRIED " + labels.filter((x) => x.includes("A-1")));
+// when the retry gives no answer either, the decision is provisional and the runner goes to the decision agent
+if (
+  scenario === "noAnswerRunner" &&
+  (!labels.includes("tip A-1 retry") ||
+    !labels.includes("decide A-1 0 retry") ||
     !labels.includes("consult A-1") ||
     !out.reportAfterwards.some(
       (d) => d.unit === "A-1" && d.reportAfterwards.includes("provisional"),
     ))
 )
-  bad("RUNNER OR DECIDER RUN AGAIN " + labels.filter((x) => x.includes("A-1")));
+  bad("NO ANSWER AFTER THE RETRY NOT HANDLED " + labels.filter((x) => x.includes("A-1")));
 // the places come from the input: no prompt names another project path
 if (scenario === "places") {
   const all = prompts.map((p) => p.prompt).join("\n");
@@ -2346,7 +2392,7 @@ for (const [i, p] of prompts.entries()) {
 // a reply that asks is served first: no reading check follows it, only the reply that continues
 for (const [i, e] of events.entries()) {
   if (!e.start || !e.start.startsWith("readcheck ")) continue;
-  const target = e.start.slice(10);
+  const target = e.start.slice(10).replace(/ retry$/, "");
   const last = events
     .slice(0, i)
     .reverse()
@@ -2517,8 +2563,10 @@ if (!["impossibleOk"].includes(scenario) && out.impossible.length)
   bad("IMPOSSIBLE WITHOUT A CLAIM");
 // a consultation without an answer, or whose basis does not hold, is reported afterwards as provisional; no other is
 const consults = replies
-  .filter((x) => x.l.startsWith("consult "))
-  .map((x) => !x.r || scenario === "unverified");
+  .filter((x) => x.l.startsWith("consult ") && !x.l.endsWith(" retry"))
+  .map(
+    (x) => (!x.r && !replies.find((y) => y.l === `${x.l} retry`)?.r) || scenario === "unverified",
+  );
 if (
   out.reportAfterwards.filter(
     (x) => x.kind === "consultation" && x.reportAfterwards.join() === "provisional",

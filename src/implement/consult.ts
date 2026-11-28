@@ -167,7 +167,6 @@ export const consult = (t: ConsultTicket) =>
     const opts = {
       role: "decider" as const,
       schema: consultSchema(t.choices, deps),
-      retry: false,
       reads: readList("decider", t.fb),
     };
     let d = await call("opus", consultPrompt(t), { ...opts, label: `consult ${t.unit}` });

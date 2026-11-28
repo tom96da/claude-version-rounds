@@ -5,9 +5,9 @@ import type { CallForm, CallOptions } from "../core/call.ts";
 import { call } from "../core/call.ts";
 import type { Model } from "../core/limit.ts";
 import type { WithSchema } from "../core/run.ts";
-import { once, phaseOf, run } from "../core/run.ts";
+import { phaseOf, run } from "../core/run.ts";
 import { count } from "../core/schema.ts";
-import { checkReads, readFailures } from "./reading.ts";
+import { checkReads, readFailures, readUnchecked } from "./reading.ts";
 
 /** The options of a designer's call. */
 export interface DesignCallOptions extends CallOptions {
@@ -21,14 +21,20 @@ export interface DesignCallOptions extends CallOptions {
   serve?: boolean;
 }
 
-/** The reading check of a designer's call; a second failure goes to the record of each owner. */
+/**
+ * The reading check of a designer's call; a second failure and a check that gave no answer go to
+ * the record of each owner.
+ */
 const DESIGN_CALL: CallForm<DesignCallOptions> = {
   run,
-  reread: once,
   check: (opts, reads) => checkReads(opts.letter, opts.reads || [], reads, phaseOf(opts)),
   failed: (opts, reasons) => {
     for (const x of opts.owners || [opts.letter])
       (readFailures[String(x)] ||= []).push({ label: opts.label, reasons });
+  },
+  unchecked: (opts) => {
+    for (const x of opts.owners || [opts.letter])
+      (readUnchecked[String(x)] ||= []).push(opts.label);
   },
   asking: (out, opts) => !!opts.asks && opts.serve !== false && count(out, "asks") > 0,
   rereadAsking: () => false,

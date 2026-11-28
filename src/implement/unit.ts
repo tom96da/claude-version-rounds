@@ -402,7 +402,6 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
             label: `measure for ${u.id}`,
             role: "measurer",
             schema: MEASURE_SCHEMA,
-            retry: false,
             reads: readList("measurer", u.id),
           },
         ),

@@ -10,6 +10,8 @@ import { args } from "./input.ts";
 export const READS = readsSchema('"start-end" for a file the prompt names in part');
 /** The calls of each design whose reply failed the reading check twice. */
 export const readFailures: Record<string, { label: string; reasons: string[] }[]> = {};
+/** The labels of the calls of each design whose reading check gave no answer. */
+export const readUnchecked: Record<string, string[]> = {};
 /** The count of reading checks of each design. */
 export const rcSeq: Record<string, number> = {};
 export const READCHECK_SCHEMA = {
