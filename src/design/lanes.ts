@@ -4,10 +4,9 @@
 import type { Model } from "#core";
 
 import { MAX_ROUNDS, OPUS_ROUND, U, WHOLE_ROUND } from "./config.ts";
-import { applyDecisions, decideFor } from "./decide.ts";
+import { applyDecisions, decideFor, settle } from "./decide.ts";
 import { copyFor } from "./feedback.ts";
 import { fixInbox, route } from "./fix.ts";
-import { settle } from "./measure.ts";
 import { reviewOne, reviewWhole } from "./review.ts";
 import type { DesignState } from "./state.ts";
 import { idle, live, pending, states } from "./state.ts";

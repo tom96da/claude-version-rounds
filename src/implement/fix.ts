@@ -75,12 +75,11 @@ export interface FixSite extends SettleSite {
   afterFold?: ((resolutions: Resolution[], ctx: FixSite) => Promise<unknown>) | null;
 }
 
-/** The outcome of a fixer run: its reply, or a skip that saved its edits. */
+/** The outcome of a fixer run, its reply or a skip that saved its edits. */
 type FixerOutcome =
   | (FixReply & { skipped?: undefined; note?: string })
   | { skipped: true; note: string };
 
-// ---------- the fix pass, fixups and the fold ----------
 export const fixPrompt = (
   ctx: FixSite,
   findings: ReviewFinding[],
@@ -112,7 +111,15 @@ export const settlePrompt = (
 The job: settling the uncommitted changes in the range ${site.base}..HEAD${runFormat ? `, after the formatters ${P.formatCommands.join(" and ")}` : ""}.
 ${foldText({ ...site, backupTag: `${(site.wt || "").split("/").pop()}-${site.label}-settle-${site.tag || "x"}`.replace(/[^A-Za-z0-9-]+/g, "-") })}
 Final reply: ok, and the remaining paths in "detail".`;
-export const settle = async (site: SettleSite, runFormat: boolean) => {
+
+/**
+ * Has a committer settle the uncommitted changes of a worktree.
+ *
+ * @param site - the worktree and its range
+ * @param runFormat - whether the formatters run first
+ * @returns the reply of the committer, or null when it gave none
+ */
+export async function settle(site: SettleSite, runFormat: boolean) {
   const r = await call("sonnet", settlePrompt(site, runFormat), {
     label: `settle ${site.label}`,
     role: "committer",
@@ -129,7 +136,7 @@ export const settle = async (site: SettleSite, runFormat: boolean) => {
       what: `the settling of ${site.label} gave no answer after its retry`,
     });
   return r;
-};
+}
 
 /**
  * Serves the asks of an implementer or a fixer, sending each question to the decision agent and
@@ -175,8 +182,8 @@ export async function serveAsks(
 
 /**
  * Questions go to the decision agent and advice requests to the adviser; both restart the fixer
- * (MAX_RESTARTS). A fixer that reaches the limit, or dies, keeps its edits: the decision agent
- * chooses what happens to them.
+ * (MAX_RESTARTS). A fixer that reaches the limit, or dies, keeps its edits, and the decision
+ * agent chooses what happens to them.
  */
 export async function runFixer(
   ctx: FixSite,
@@ -251,7 +258,7 @@ export async function runFixer(
       reason: `the fixer stopped at its limit; the decision agent chose ${c.choice}`,
     });
   if (last) return last;
-  // no reply to work from: the edits go into the commits that touched their paths last
+  // with no reply to work from, the edits go into the commits that touched their paths last
   await settle(
     {
       wt: ctx.wt,

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { NO_ANSWER, createDecider, qKey, reportReasons } from "#core";
+import { NO_ANSWER, appendText, createDecider, qKey, reportReasons } from "#core";
 import type { FromSchema, Model, ObjectSchema, WithSchema } from "#core";
 
 import { advise } from "./advice.ts";
@@ -10,16 +10,23 @@ import type { DesignCallOptions } from "./asks.ts";
 import {
   DECIDER_RULES,
   DIR,
+  FIXER_RULES,
   FLOW,
   GOAL,
   LEDGER,
   MAX_ROUNDS,
+  MEASURE_LOOP_MAX,
+  REPO,
   SKIP_MEASURE,
   U,
+  UNITS_JSON,
+  chapterText,
   environmentsText,
 } from "./config.ts";
 import { fixCall, unrouted } from "./fix.ts";
-import { applyPrompt, decidePrompt, measurerHead, measurerReads } from "./prompts.ts";
+import { args } from "./input.ts";
+import type { DesignSpec } from "./input.ts";
+import { measureOne, measurerHead, measurerReads } from "./measure.ts";
 import { sharedQ } from "./reconcile.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
 import type { DesignState } from "./state.ts";
@@ -115,6 +122,34 @@ export const DECIDER_READS = [
   `${FLOW}/roles/decider.md`,
   ...DECIDER_RULES,
 ];
+export const decidePrompt = (
+  q: DesignQuestion,
+  extra: string,
+  earlier: { question: string; decision: string }[],
+) => `Work in ${REPO}. You are the decision agent of the design round of ${args.version}.
+Read ${FLOW}/roles/common.md and ${FLOW}/roles/decider.md whole, then the project rules of your role: ${DECIDER_RULES.join(", ")}.
+The files of this version are ${DIR}/00-PLAN.md, the design files of ${DIR} and the decision record ${LEDGER}. ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+Question from design ${q.letter} (${q.kind}): ${q.question}
+The goal of the round is in ${GOAL}: read it whole.${chapterText(q.letter)}
+${q.context ? "Context: " + q.context : ""}
+${earlier.length ? "Decisions already taken for design " + q.letter + " (when the question is the same one, give the same answer): " + JSON.stringify(earlier) : ""}
+${extra || ""}
+${SKIP_MEASURE ? "Measuring is off in this run, so a request for a measurement is answered without the result and you decide provisionally." : "A request for a measurement is run now and you are asked again with the result."} Name the kind of the question in "questionKind".
+${appendText(`design ${q.letter} (${q.kind})`, q.question).slice(1)}
+Final reply: the schema.`;
+/** The prompt of a measurement that the decision agent asked for. */
+export const measurePrompt = (q: DesignQuestion, requests: unknown[], n: number) => `${measurerHead}
+Case: requests of the decision agent for design ${q.letter}. The requests: ${JSON.stringify(requests)}. The measure-requests file is ${DIR}/measure-requests-${q.letter}.md. Write the answers to ${DIR}/measure-results-decide${n}-${q.letter}.md.${environmentsText}
+Final reply: the schema.`;
+export const applyPrompt = (
+  d: DesignSpec,
+  items: unknown[],
+) => `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
+Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+Case: decisions of the decision agent. Read the design and ${LEDGER} whole.
+The decisions, each with its id: ${JSON.stringify(items)}${d.letter === U ? ` Also edit ${UNITS_JSON} and keep it equal to the units file.` : ""}
+Final reply: the schema.`;
 /** Calls the decision agent, which reads the goal file besides the rules of its role. */
 export const askDecider = <const S extends ObjectSchema>(
   model: Model,
@@ -158,19 +193,13 @@ export const decide = createDecider<DesignQuestion, DecideAnswer, DesignDecision
       unmeasured.set(k, [...(unmeasured.get(k) || []), ...(d.measureRequests || [])]);
       return `\nMeasuring is off in this run: the requests ${JSON.stringify(d.measureRequests || [])} are not measured; decide provisionally without them.`;
     }
-    const m = await call(
-      "measure",
-      `${measurerHead}
-Case: requests of the decision agent for design ${q.letter}. The requests: ${JSON.stringify(d.measureRequests || [])}. The measure-requests file is ${DIR}/measure-requests-${q.letter}.md. Write the answers to ${DIR}/measure-results-decide${n}-${q.letter}.md.${environmentsText}
-Final reply: the schema.`,
-      {
-        label: `measure ${q.letter} decide${n}`,
-        role: "measurer",
-        schema: MEASURE_SCHEMA,
-        letter: q.letter,
-        reads: measurerReads,
-      },
-    );
+    const m = await call("measure", measurePrompt(q, d.measureRequests || [], n), {
+      label: `measure ${q.letter} decide${n}`,
+      role: "measurer",
+      schema: MEASURE_SCHEMA,
+      letter: q.letter,
+      reads: measurerReads,
+    });
     if (m)
       for (const x of m.notMeasured)
         if (x.handout && !handout.some((y) => y.design === q.letter && y.id === x.id))
@@ -224,7 +253,8 @@ Final reply: the schema.`,
       ledger: lg ? `${LEDGER} ${lg.entry}` : null,
       reportAfterwards: [],
     };
-    // "report afterwards" (roles/decider.md): the decision is applied; the owner reads it at the end, with the reasons
+    // the decision is applied and the owner reads it at the end with the reasons ("report
+    // afterwards", roles/decider.md)
     entry.reportAfterwards = reportReasons(entry.provisional, entry);
     decisions.push(entry);
     if (isImpossible) impossible.push(entry);
@@ -370,5 +400,20 @@ export async function decideFor(designs: DesignState[], final: boolean, own: boo
       }
     }
     await Promise.all([...toApply].map(([st, dl]) => applyDecisions(st, dl)));
+  }
+}
+/**
+ * Measures a set of designs at once, then decides what the measurement and the fixers raised for
+ * them, until neither has anything new. With `own`, the set is one design whose lane runs, and a
+ * decision for another design waits for that design's next fix.
+ *
+ * @param designs - the designs
+ * @param own - whether the set is the design of the calling lane
+ */
+export async function settle(designs: DesignState[], own: boolean) {
+  for (let i = 1; MEASURE_LOOP_MAX === null || i <= MEASURE_LOOP_MAX; i++) {
+    const measured = (await Promise.all(designs.map((st) => measureOne(st)))).some(Boolean);
+    const decided = await decideFor(designs, false, own);
+    if (!measured && !decided) return;
   }
 }

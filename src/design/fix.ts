@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { call } from "./asks.ts";
-import { DIR, FIXER_RULES, FLOW, GOAL } from "./config.ts";
-import { classifyPrompt, fixPrompt } from "./prompts.ts";
+import { DIR, FIXER_RULES, FLOW, GOAL, REPO, U, UNITS_JSON, chapterText } from "./config.ts";
+import { args } from "./input.ts";
+import type { DesignSpec } from "./input.ts";
 import { FIX_SCHEMA } from "./schemas.ts";
 import type { DesignReply, DesignState, Finding } from "./state.ts";
 import { absorb, fail, live } from "./state.ts";
@@ -11,11 +12,51 @@ import { news } from "./wait.ts";
 
 /** The fixer's answer to one finding id. */
 type Resolution = NonNullable<DesignReply["resolutions"]>[number];
+/** The findings of one review run and the report they are in. */
+export interface ReviewResult {
+  /** The report file of the review. */
+  report: string;
+  /** The findings, with their ids. */
+  findings: Finding[];
+  /** The design whose own review left claims unmeasured. */
+  own: DesignState | null;
+}
+
+/** Findings with no written design to go to, waiting for a decision. */
+export const unrouted: (Finding & { report: string })[] = [];
+
+export const fixPrompt = (
+  d: DesignSpec,
+  reports: string[],
+  findings: Finding[],
+) => `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
+Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+Case: after a review. Read the design and ${reports.join(", ")} whole.
+The findings your design must answer, with their ids: ${JSON.stringify(findings)}${d.letter === U ? ` Also edit ${UNITS_JSON} and keep it equal to the units file.` : ""}
+Final reply: the schema.`;
+export const classifyPrompt = (
+  d: DesignSpec,
+  reports: string[],
+  findings: { id: string }[],
+) => `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
+Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+Case: when your reply left findings without a resolution. Read the design and ${reports.join(", ")} whole.
+Your last reply gave no resolution for these findings: ${JSON.stringify(findings)}${d.letter === U ? ` Also edit ${UNITS_JSON} and keep it equal to the units file.` : ""}
+Final reply: the schema.`;
 
 /**
- * One fixer call whose reply must classify every id. resolutions come from `resolutions` alone; ids
- * the reply leaves out go back to the same fixer once ("<label> classify"), and one still missing
- * stays unclassified.
+ * One fixer call whose reply must classify every id. The resolutions come from `resolutions`
+ * alone; ids the reply leaves out go back to the same fixer once ("<label> classify"), and one
+ * still missing stays unclassified.
+ *
+ * @param st - the design
+ * @param label - the label of the call
+ * @param prompt - the prompt of the fixer
+ * @param items - the findings or decisions to classify, by id
+ * @param reports - the files the fixer reads besides the design
+ * @returns the resolution of each id the fixer classified
  */
 export async function fixCall(
   st: DesignState,
@@ -57,17 +98,6 @@ export async function fixCall(
     take(again);
   }
   return resolved;
-}
-/** Findings with no written design to go to, waiting for a decision. */
-export const unrouted: (Finding & { report: string })[] = [];
-/** The findings of one review run and the report they are in. */
-export interface ReviewResult {
-  /** The report file of the review. */
-  report: string;
-  /** The findings, with their ids. */
-  findings: Finding[];
-  /** The design whose own review left claims unmeasured. */
-  own: DesignState | null;
 }
 /**
  * A finding goes to the inbox of the design it names, and waits for that design's next fix; a

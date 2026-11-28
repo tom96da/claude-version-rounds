@@ -5,25 +5,94 @@ import { isHeavy, SECOND_OPUS_AT } from "#core";
 import type { Model } from "#core";
 
 import { call } from "./asks.ts";
-import { DIR, FLOW, GOAL, OPUS_ROUND, REVIEWER_RULES, WHOLE_ROUND, WHOLE_RULES } from "./config.ts";
+import {
+  DIR,
+  FLOW,
+  GOAL,
+  OPUS_ROUND,
+  REPO,
+  REVIEWER_RULES,
+  TOOLS,
+  U,
+  UNITS_JSON,
+  WHOLE_ROUND,
+  WHOLE_RULES,
+  chapterText,
+} from "./config.ts";
 import type { ReviewResult } from "./fix.ts";
+import { args } from "./input.ts";
+import type { DesignSpec } from "./input.ts";
 import { wholeUnmeasured } from "./measure.ts";
-import { reviewPrompt, wholePrompt } from "./prompts.ts";
 import { REVIEW_SCHEMA, WHOLE_SCHEMA } from "./schemas.ts";
-import type { DesignState, Finding } from "./state.ts";
+import type { DesignState, Finding, RoutedFinding } from "./state.ts";
 import { fail, live } from "./state.ts";
 
 /** A finding as a reviewer gives it, before the script gives it an id. */
-type ReviewItem = {
+interface ReviewItem {
+  /** What is wrong. */
   content: string;
+  /** Why it is wrong. */
   evidence: string;
+  /** The letter of the design it names. */
   design?: string;
+  /** A finding or a suggestion. */
   kind?: string;
+  /** Frequency times severity. */
   score?: number;
-};
+}
 
 /**
- * Ids are given by the script: <reviewed letter or "whole">r<round>-<n>, production first, then
+ * One Fable run covers every design written first, at its round 5, and reads the whole set. U's
+ * own round 5 is a whole review again; its label keeps U's own round.
+ */
+export const wholeRuns: {
+  designs: string[];
+  report: string;
+  production: number;
+  other: number;
+  round: number;
+}[] = [];
+
+/**
+ * The definition of a finding and the score anchors are in the project rules of the reviewers. A
+ * round may replace them with designs.json `criteria` (for a round whose designs are tests).
+ */
+export const CRITERIA_TEXT =
+  typeof args.criteria === "string" && args.criteria.trim()
+    ? `For this round the definition of a finding and the score anchors of the project rules are replaced by this text: ${args.criteria}`
+    : "";
+/** The findings of the reviews before, for a reviewer to give each a state. */
+export const previousText = (previous: RoutedFinding[]) =>
+  previous.length
+    ? `Findings of the reviews before, with the resolution of the fixer and its evidence (resolutionEvidence): ${JSON.stringify(previous)}
+Return the state of every one of them in "previous" (see "Findings before" in the rules of your role).`
+    : "";
+export const reviewPrompt = (
+  d: DesignSpec,
+  round: number,
+  model: string,
+  previous: RoutedFinding[],
+) => `Work in ${REPO}. You review ${DIR}/${d.file} (letter ${d.letter}), round ${round}, as a ${model} reviewer.
+Read ${FLOW}/roles/common.md and ${FLOW}/roles/reviewer.md whole, then the project rules of your role: ${REVIEWER_RULES.join(", ")}.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.${d.letter === U ? ` Also read ${UNITS_JSON} and check that it holds the same units, lanes, needs, titles and files as the units file, and run \`node ${TOOLS}/check-units.mjs ${UNITS_JSON}\`.` : ""}
+${previousText(previous)}
+${CRITERIA_TEXT}
+Save the report to ${DIR}/reviews/round-${round}-${d.letter}.md.
+Final reply: the schema (report path, production, other, previous, unmeasured).`;
+export const wholePrompt = (
+  files: string,
+  report: string,
+  previous: RoutedFinding[],
+) => `Work in ${REPO}. You review the whole version design set once: ${files} of ${DIR}, and 00-PLAN.md.
+Read ${FLOW}/roles/common.md and ${FLOW}/roles/whole-reviewer.md whole, then the project rules of your role: ${WHOLE_RULES.join(", ")}.
+The goal of the round is in ${GOAL}. ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+${previousText(previous)}
+${CRITERIA_TEXT}
+Save the report to ${report}.
+Final reply: the schema.`;
+
+/**
+ * The script gives the ids, `<reviewed letter or "whole">r<round>-<n>`, production first, then
  * other.
  */
 export const idsOf = (
@@ -56,6 +125,7 @@ export const takePrevious = (
   }
   st.previous = [];
 };
+/** Records a review of a design in its history. */
 export const record = (st: DesignState, r: number, model: string, findings: Finding[]) => {
   const own = findings.filter((f) => f.design === st.letter);
   st.reviews++;
@@ -70,7 +140,14 @@ export const record = (st: DesignState, r: number, model: string, findings: Find
   });
 };
 
-/** One review of one design at its own round r. */
+/**
+ * One review of one design at its own round.
+ *
+ * @param st - the design
+ * @param r - the round of the design
+ * @param model - the model of the reviewer
+ * @returns the findings and the report, or null when the reviewer gave no answer
+ */
 export async function reviewOne(
   st: DesignState,
   r: number,
@@ -107,16 +184,11 @@ export async function reviewOne(
   return { report: rev.report, findings, own: rev.unmeasured.length ? st : null };
 }
 /**
- * One Fable run covers every design written first, at its round 5, and reads the whole set. U's
- * own round 5 is a whole review again; its label keeps U's own round.
+ * One Fable whole review of a group of designs.
+ *
+ * @param group - the designs the review covers
+ * @returns the findings and the report, or null when the reviewer gave no answer
  */
-export const wholeRuns: {
-  designs: string[];
-  report: string;
-  production: number;
-  other: number;
-  round: number;
-}[] = [];
 export async function reviewWhole(group: DesignState[]): Promise<ReviewResult | null> {
   const letters = group.map((s) => s.letter);
   const report = `${DIR}/reviews/whole-fable${wholeRuns.length ? "-" + letters.join("") : ""}.md`;

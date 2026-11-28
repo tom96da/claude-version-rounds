@@ -29,6 +29,8 @@ export const GOAL = inRoot(REPO, args.goal);
 /** The directory of the tools both rounds share. */
 export const TOOLS = inRoot(REPO, args.toolsDir);
 export const LEDGER = `${DIR}/DECISIONS.md`;
+/** The table that the script of the implementation round reads, with the units of the units file. */
+export const UNITS_JSON = `${DIR}/units.json`;
 setReadCheck(REPO, `${TOOLS}/check-reads.mjs`);
 setLedger({ tool: `${TOOLS}/verify-basis.mjs`, root: REPO, file: LEDGER });
 

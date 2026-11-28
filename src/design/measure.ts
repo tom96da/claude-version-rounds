@@ -2,9 +2,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { call } from "./asks.ts";
-import { DIR, FIXER_RULES, FLOW, GOAL, MEASURE_LOOP_MAX, SKIP_MEASURE, U } from "./config.ts";
-import { decideFor } from "./decide.ts";
-import { applyMeasurePrompt, measurePrompt, measurerHead, measurerReads } from "./prompts.ts";
+import {
+  DIR,
+  FIXER_RULES,
+  FLOW,
+  GOAL,
+  MEASURER_RULES,
+  MEASURE_LOOP_MAX,
+  REPO,
+  SKIP_MEASURE,
+  U,
+  chapterText,
+  environmentsText,
+} from "./config.ts";
+import { args } from "./input.ts";
+import type { DesignSpec } from "./input.ts";
 import { APPLY_MEASURE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
 import type { DesignState } from "./state.ts";
 import { absorb, fail, handout, unmeasurable } from "./state.ts";
@@ -15,6 +27,28 @@ export const wholeUnmeasured: string[] = [];
 export const seenUnmeasurable = new Set<string>();
 /** The count of measurement passes of each design. */
 export const gateSeq: Record<string, number> = {};
+
+export const measurerHead = `Work in ${REPO}. You are the measurer of the round.
+Read ${FLOW}/roles/common.md and ${FLOW}/roles/measurer.md whole, then the project rules of your role: ${MEASURER_RULES.join(", ")}.
+The goal of the round is in ${GOAL}: read it whole.`;
+export const measurerReads = [
+  `${FLOW}/roles/common.md`,
+  `${FLOW}/roles/measurer.md`,
+  ...MEASURER_RULES,
+  GOAL,
+].map((file) => ({ file }));
+export const measurePrompt = (d: DesignSpec, tag: string) => `${measurerHead}
+Case: a measurement pass for design ${d.letter}. Its requests are in ${DIR}/measure-requests-${d.letter}.md. Write the answers to ${DIR}/measure-results-${tag}-${d.letter}.md.${environmentsText}
+Final reply: the schema.`;
+export const applyMeasurePrompt = (
+  d: DesignSpec,
+  file: string,
+) => `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
+Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+Case: measured results. Read the design and ${file} whole.
+Final reply: the schema.`;
+
 /**
  * Measurement is a gate. A design is measured until a pass answers nothing new; an answered pass is
  * applied by a fixer, which may add requests. A request that cannot be measured here (it needs
@@ -80,24 +114,8 @@ export async function measureOne(st: DesignState) {
   return progress;
 }
 /**
- * Measures a set of designs at once, then decides what the measurement and the fixers raised for
- * them, until neither has anything new. With `own`, the set is one design whose lane runs, and a
- * decision for another design waits for that design's next fix.
- *
- * @param designs - the designs
- * @param own - whether the set is the design of the calling lane
- */
-export async function settle(designs: DesignState[], own: boolean) {
-  for (let i = 1; MEASURE_LOOP_MAX === null || i <= MEASURE_LOOP_MAX; i++) {
-    const measured = (await Promise.all(designs.map((st) => measureOne(st)))).some(Boolean);
-    const decided = await decideFor(designs, false, own);
-    if (!measured && !decided) return;
-  }
-}
-
-/**
- * One handout for the recipient that the project rules name: every request that the measurer handed
- * out, in one file.
+ * One handout for the recipient that the project rules name, with every request that the measurer
+ * handed out in one file.
  */
 export async function handoutPass() {
   if (handout.length && !SKIP_MEASURE) {

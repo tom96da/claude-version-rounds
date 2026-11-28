@@ -5,20 +5,43 @@ import { readFailures, readUnchecked } from "#core";
 
 import { adviceLog } from "./advice.ts";
 import { call } from "./asks.ts";
-import { FLOW, GOAL, MAX_ROUNDS, SKIP_WRITE, WRITER_RULES } from "./config.ts";
-import { applyDecisions, decideFor, decisions, impossible, reportAfterwards } from "./decide.ts";
+import {
+  DIR,
+  FLOW,
+  GOAL,
+  MAX_ROUNDS,
+  REPO,
+  SKIP_WRITE,
+  WRITER_RULES,
+  chapterText,
+} from "./config.ts";
+import {
+  applyDecisions,
+  decideFor,
+  decisions,
+  impossible,
+  reportAfterwards,
+  settle,
+} from "./decide.ts";
 import { copyFor, feedbackFailures } from "./feedback.ts";
 import { fixInbox, unrouted } from "./fix.ts";
 import { args } from "./input.ts";
+import type { DesignSpec } from "./input.ts";
 import { runLanes } from "./lanes.ts";
-import { handoutPass, settle, wholeUnmeasured } from "./measure.ts";
-import { writerPrompt } from "./prompts.ts";
+import { handoutPass, wholeUnmeasured } from "./measure.ts";
 import { reconcile, reconcileReport } from "./reconcile.ts";
 import { wholeRuns } from "./review.ts";
 import { WRITE_SCHEMA } from "./schemas.ts";
 import { absorb, fail, leftOf, live, newState, states, handout } from "./state.ts";
 import type { DesignState } from "./state.ts";
 import { checkUnits } from "./units.ts";
+
+const writerPrompt = (
+  d: DesignSpec,
+) => `Work in ${REPO}. You are the writer of ${DIR}/${d.file} (letter ${d.letter}). Scope: ${d.scope}.
+Read ${FLOW}/roles/common.md and ${FLOW}/roles/writer.md whole, then the project rules of your role: ${WRITER_RULES.join(", ")}.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+Final reply: the schema.`;
 
 /** Runs the round and returns its report. */
 export async function main() {

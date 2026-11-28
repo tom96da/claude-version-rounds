@@ -47,10 +47,6 @@ interface RoundResult {
   previous?: (ReviewFinding & { resolution?: string; resolutionEvidence?: string })[];
 }
 
-export const reviewRole = (ctx: StageContext, model: Model) =>
-  ctx.kind === "whole" && model === "fable" ? "wholeReviewer" : "reviewer";
-
-// ---------- the review stage ----------
 export const reviewPrompt = (
   ctx: StageContext,
   round: number,
@@ -67,11 +63,16 @@ ${ctx.declared && ctx.declared.length ? "The implementer declared these paths ou
 ${previous ? "Findings of the round before with the resolution of the fixer and its evidence (resolutionEvidence): " + JSON.stringify(previous) + '\nFor every one of them return its state in "previous": fixed, not-fixed, rejection-ok (the evidence of the rejection convinces you) or rejection-disputed. A finding that is not fixed and a rejection that does not convince also go into the lists below as new findings.' : ""}
 Final reply: the schema.`;
 
+/** The role of a reviewer, the whole reviewer for the Fable review of the whole version. */
+export const reviewRole = (ctx: StageContext, model: Model) =>
+  ctx.kind === "whole" && model === "fable" ? "wholeReviewer" : "reviewer";
+/** The departures from the design that the decision agent accepted, in a stable order. */
 export const accDeviations = () =>
   report.designDeviations
     .filter((d) => d.accepted)
     .map((d) => ({ unit: d.unit, what: d.what, section: d.section }))
     .sort(byKeys("unit", "what"));
+/** The resolution of a finding when its fix changed production code. */
 export const accepted = (res: Resolution[], id: string) =>
   res.find((r) => r.id === id && r.resolution === "fixed" && r.productionChanged);
 
@@ -79,12 +80,17 @@ export const accepted = (res: Resolution[], id: string) =>
  * A claim of a reviewer about the reference behaviour (REFERENCE BEHAVIOUR of the decider's rules)
  * that no measurement answers goes to the decision agent. When the answer says that the code has to
  * change, the claim becomes a finding (score 6) for the fix pass of the same round.
+ *
+ * @param ctx - the stage that reviews
+ * @param claim - the claim of the reviewer
+ * @param id - the id the finding gets
+ * @returns the finding, or null when the code needs no change
  */
-export const askClaim = async (
+export async function askClaim(
   ctx: Pick<FixSite, "label" | "design" | "fb">,
   claim: string,
   id: string,
-): Promise<ReviewFinding | null> => {
+): Promise<ReviewFinding | null> {
   const d = await decide({
     unit: ctx.label,
     design: ctx.design,
@@ -111,7 +117,7 @@ export const askClaim = async (
     score: SCORE_MIN,
     scoreReason: "the decision agent decided that the code has to follow the behaviour",
   };
-};
+}
 
 /**
  * A commit is reviewed by Sonnet and the round repeats while a heavy finding changed production
