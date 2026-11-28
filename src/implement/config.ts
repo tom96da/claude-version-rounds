@@ -103,11 +103,9 @@ for (const u of args.units)
  * picked into the PR as they are.
  */
 export const BASE = args.base || "main";
-export const SCORE_MIN = 6;
 export const UNIT_ROUNDS = 3;
 export const CONFIRM_ROUNDS = 3;
 export const CHECK_ROUNDS = 3;
-export const SECOND_OPUS_AT = 3;
 export const MAX_RESTARTS = 4;
 /**
  * The three limits of the run, each set by the input: lanes in progress, units running across all

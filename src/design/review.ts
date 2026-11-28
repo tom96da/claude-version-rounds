@@ -1,18 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { isHeavy, SECOND_OPUS_AT } from "../core/findings.ts";
 import { call } from "./asks.ts";
-import {
-  DIR,
-  FLOW,
-  GOAL,
-  OPUS_ROUND,
-  REVIEWER_RULES,
-  SECOND_OPUS_AT,
-  WHOLE_ROUND,
-  WHOLE_RULES,
-} from "./config.ts";
-import { heavy } from "./core/findings.ts";
+import { DIR, FLOW, GOAL, OPUS_ROUND, REVIEWER_RULES, WHOLE_ROUND, WHOLE_RULES } from "./config.ts";
 import { wholeUnmeasured } from "./measure.ts";
 import { reviewPrompt, wholePrompt } from "./prompts.ts";
 import { REVIEW_SCHEMA, WHOLE_SCHEMA } from "./schemas.ts";
@@ -52,7 +43,7 @@ export const record = (st, r, model, findings) => {
     round: r,
     model,
     production: own.filter((f) => f.list === "production").length,
-    heavy: own.filter(heavy).length,
+    heavy: own.filter(isHeavy).length,
     suggestions: own.filter((f) => f.kind === "suggestion").length,
     other: own.filter((f) => f.list === "other").length,
   });
@@ -86,7 +77,7 @@ export async function reviewOne(st, r, model) {
   // 3 or more heavy findings of the Opus round are reviewed by Opus again in the next round.
   if (model === "opus" && r === OPUS_ROUND)
     st.secondOpus =
-      findings.filter((f) => f.design === st.letter && f.list === "production" && heavy(f))
+      findings.filter((f) => f.design === st.letter && f.list === "production" && isHeavy(f))
         .length >= SECOND_OPUS_AT;
   return { report: rev.report, findings, own: rev.unmeasured.length ? st : null };
 }

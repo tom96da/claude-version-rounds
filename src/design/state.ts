@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { isHeavy } from "../core/findings.ts";
 import { MAX_ROUNDS, WHOLE_ROUND } from "./config.ts";
-import { heavy } from "./core/findings.ts";
 
 export const newState = (d) => ({
   letter: d.letter,
@@ -49,13 +49,13 @@ export const absorb = (st, out) => {
  */
 export const pending = (st) =>
   st.previous.some(
-    (f) => heavy(f) && (f.resolution === "fixed" || f.resolution === "unclassified"),
+    (f) => isHeavy(f) && (f.resolution === "fixed" || f.resolution === "unclassified"),
   );
 /**
  * A heavy finding is left at the end when no review confirmed its fix, or when it stayed
  * unclassified; the decision agent decides it.
  */
-export const leftOf = (st) => st.previous.filter((f) => heavy(f) && f.resolution !== "rejected");
+export const leftOf = (st) => st.previous.filter((f) => isHeavy(f) && f.resolution !== "rejected");
 /**
  * An agent that failed twice is decided by the decision agent; the script never stops for it. The
  * failure of an apply call of decisions is decided but not applied again (that would loop).

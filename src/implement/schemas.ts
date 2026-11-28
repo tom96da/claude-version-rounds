@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { DECIDE_FIELDS, decideLast } from "../core/decision.ts";
+import { PREVIOUS } from "../core/findings.ts";
 import { readsSchema } from "../core/reads.ts";
 
 // ---------- schemas ----------
@@ -111,17 +112,7 @@ export const REVIEW_SCHEMA = {
     report: STR,
     production: { type: "array", items: SCORED },
     other: { type: "array", items: SCORED },
-    previous: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          id: STR,
-          state: { enum: ["fixed", "not-fixed", "rejection-ok", "rejection-disputed"] },
-        },
-        required: ["id", "state"],
-      },
-    },
+    previous: PREVIOUS,
     unmeasured: STRS,
   },
   required: ["report", "production", "other", "previous", "unmeasured"],

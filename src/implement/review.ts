@@ -1,8 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { SCORE_MIN, SECOND_OPUS_AT, isHeavy } from "../core/findings.ts";
 import { call } from "./call.ts";
-import { CONFIRM_ROUNDS, DIR, SCORE_MIN, SECOND_OPUS_AT, UNIT_ROUNDS } from "./config.ts";
+import { CONFIRM_ROUNDS, DIR, UNIT_ROUNDS } from "./config.ts";
 import { decide } from "./decide.ts";
 import { fixPass } from "./fix.ts";
 import { readList, readingText } from "./reading.ts";
@@ -114,7 +115,7 @@ export async function reviewStage(ctx) {
     const pre = (f) => ({ ...f, id: `${ctx.label}/${model}${n}/${f.id}` });
     const production = [...rev.production.map(pre), ...claimFindings, ...extra];
     const findings = [...production, ...rev.other.map(pre)];
-    const heavyF = production.filter((f) => f.kind !== "suggestion" && f.score >= SCORE_MIN);
+    const heavyF = production.filter(isHeavy);
     if (!findings.length) return { empty: true, trigger: false, heavy: [], found: 0 };
     passes++;
     const { resolutions } = await fixPass({ ...ctx, tag: `${model}${n}` }, findings);

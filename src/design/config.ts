@@ -104,13 +104,6 @@ export const MAX_ROUNDS = 8;
  */
 export const OPUS_ROUND = 3;
 export const WHOLE_ROUND = 5;
-/**
- * A design is reviewed again only for a production finding scored at or above this; lower ones are
- * still fixed in the same pass.
- */
-export const SCORE_MIN = 6;
-/** An Opus review with this many heavy findings is followed by a second Opus review. */
-export const SECOND_OPUS_AT = 3;
 export const U = args.units.letter;
 /**
  * SkipWrite (the designs exist: no writer, every design starts at its round 1) and skipMeasure (no

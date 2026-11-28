@@ -19,7 +19,6 @@ import {
   chapterText,
   environmentsText,
 } from "./config.ts";
-import { previousText } from "./core/findings.ts";
 import { live } from "./state.ts";
 
 export const UNITS_HEAD = `Work in ${REPO}. You are the units writer of the design round of ${args.version}.
@@ -162,3 +161,9 @@ Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.lengt
 The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
 Case: measured results. Read the design and ${file} whole.
 Final reply: the schema.`;
+/** The findings of the reviews before, for a reviewer to give each a state. */
+export const previousText = (previous) =>
+  previous.length
+    ? `Findings of the reviews before, with the resolution of the fixer and its evidence (resolutionEvidence): ${JSON.stringify(previous)}
+Return the state of every one of them in "previous" (see "Findings before" in the rules of your role).`
+    : "";

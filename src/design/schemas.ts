@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { DECIDE_FIELDS, decideLast } from "../core/decision.ts";
+import { PREVIOUS } from "../core/findings.ts";
 import { ASKS } from "./advice.ts";
-import { PREVIOUS } from "./core/findings.ts";
 import { READS } from "./reading.ts";
 
 export const DESIGN_FIELD = {
