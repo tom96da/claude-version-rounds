@@ -3,7 +3,7 @@
   "compilerOptions": {
     "composite": true,
     "tsBuildInfoFile": "./node_modules/.cache/tsconfig.node.tsbuildinfo",
-    "types": ["node"]
+    "types": ["node", "vite/client"]
   },
-  "include": ["build", "*.ts"]
+  "include": ["build", "tests/tools", "*.ts"]
 }
