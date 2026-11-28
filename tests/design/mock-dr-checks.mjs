@@ -1,6 +1,6 @@
 // Extra checks of mock-dr.mjs for the review schedule, the second Opus review, the fixer's resolutions
 // and the routing of findings.
-// They read the calls of the harness only. Finding ids follow design-round.js: <letter>r<N>-<n> for a review of one
+// They read the calls of the harness only. Finding ids follow workflows/design.js: <letter>r<N>-<n> for a review of one
 // design (whole<letter>r<N>-<n> for its Fable round) and whole<letters>r5-<n> for "whole review fable", production first.
 const SCHEDULE = ["sonnet", "sonnet", "opus", "sonnet", "fable", "sonnet", "sonnet", "sonnet"];
 

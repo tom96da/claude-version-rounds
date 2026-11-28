@@ -1,4 +1,4 @@
-// Mock harness of design-round.js: fake agents answer from a scenario, the trace and the checks go to stdout.
+// Mock harness of workflows/design.js: fake agents answer from a scenario, the trace and the checks go to stdout.
 // usage: node mock-dr.mjs <scenario> [designs.json]   (node mock-dr.mjs list prints the scenarios)
 // Label convention the checks read: "write X ...", "review X r<N> <model>", "fix X ...", "apply measure X ...",
 // "whole review fable", "fix units.json <i>" (edits U). N is the round of design X.
@@ -88,7 +88,7 @@ const SCENARIOS = {
   ],
   // the review and its retry fail (one retry, then a decision)
   failedReviewer: [{ on: "^(retry )?review B r1 ", reply: null }],
-  // ids follow design-round.js (<letter>r<N>-<n>)
+  // ids follow workflows/design.js (<letter>r<N>-<n>)
   secondOpusRejected: [
     { on: "^review B r3 opus", reply: { production: [H(7, "f1"), H(6, "f2"), H(8, "f3")] } },
     {
@@ -448,7 +448,7 @@ if (scenario === "list" || !SCENARIOS[scenario]) {
   process.exit(scenario === "list" ? 0 : 1);
 }
 const src = fs
-  .readFileSync(new URL("../../workflows/design-round.js", import.meta.url), "utf8")
+  .readFileSync(new URL("../../workflows/design.js", import.meta.url), "utf8")
   .replace(/^export const meta/m, "const meta");
 const args = JSON.parse(
   fs.readFileSync(

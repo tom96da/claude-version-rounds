@@ -8,7 +8,7 @@ if (scenario === 'list') { console.log(SCENARIOS.join('\n')); process.exit(0) }
 const HERE = path.dirname(new URL(import.meta.url).pathname)
 // the root of the fake project: the fixtures, copies of a real input
 const REPO = path.join(HERE, 'fixtures')
-const src = fs.readFileSync(path.join(HERE, '../../workflows/impl-round.js'), 'utf8').replace(/^export const meta/m, 'const meta')
+const src = fs.readFileSync(path.join(HERE, '../../workflows/implement.js'), 'utf8').replace(/^export const meta/m, 'const meta')
 // the one-lane table: six units in one lane L, two to a PR
 const oneLaneTable = () => ({ version: 'vmock1lane', prs: [1, 3, 5].map((i, k) => ({ id: `P${k + 1}`, branch: `feature/m-p${k + 1}`, units: [`L-${i}`, `L-${i + 1}`] })), units: [1, 2, 3, 4, 5, 6].map((i) => ({ id: `L-${i}`, design: 'A-harness-ops.md', section: '10', model: 'sonnet', lane: 'L', needs: i > 1 ? [`L-${i - 1}`] : [], kind: 'commit', title: `refactor(node): step ${i}`, files: [`mods/c${i}/src/lib.rs`, 'build.cfg'], checks: [], measureRequests: [] })) })
 // the units of the plan tables: a unit of the fixture design, its own file and no needs unless given
