@@ -7,6 +7,7 @@ import { call as checkedCall } from "../core/call.ts";
 import { oneFile } from "../core/limit.ts";
 import { run } from "../core/run.ts";
 import { ADVISER_RULES, ASK_KINDS, DIR, FLOW, GOAL, REPO, chapterText } from "./config.ts";
+import { feedbackOf } from "./feedback.ts";
 import { args } from "./input.ts";
 
 export const ASKS = {
@@ -78,6 +79,7 @@ Read ${FLOW}/roles/common.md and ${FLOW}/roles/adviser.md whole, then the projec
 The goal of the round is in ${GOAL}: read it whole.${chapterText(letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
 Kind: ${kind}. Who asks: ${who}. Question: ${question}
 Context: ${context || ""}
+Follow the active entries of the owner's feedback in ${feedbackOf(letter)}.
 Final reply: the schema.`,
         {
           label: `ask ${letter} ${n}`,
@@ -90,6 +92,7 @@ Final reply: the schema.`,
             `${FLOW}/roles/adviser.md`,
             ...ADVISER_RULES,
             GOAL,
+            feedbackOf(letter),
           ].map((file) => ({ file })),
         },
       ),

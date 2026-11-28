@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { feedbackCopy } from "../core/feedback.ts";
 import type { ReadEntry } from "../core/reads.ts";
 import { DIR, GOAL, LEDGER, SC, abs, chapterOf } from "./config.ts";
 import { args } from "./input.ts";
@@ -18,7 +19,7 @@ export const chaptersOf = (key: string | undefined) => {
 export const FEEDBACK_ENTRY = "<outDir>/FEEDBACK.md";
 export const fbOf = (key: string | undefined) => {
   if (!key) throw new Error("no feedback copy is named for this agent");
-  return `${DIR}/feedback/${key}.md`;
+  return feedbackCopy(DIR, key);
 };
 export const ROLE_FILE: Record<string, string> = { wholeReviewer: "whole-reviewer" };
 /**

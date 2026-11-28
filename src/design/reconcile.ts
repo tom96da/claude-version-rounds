@@ -4,6 +4,7 @@
 import type { FromSchema } from "../core/schema.ts";
 import { call } from "./asks.ts";
 import { DIR, FLOW, GOAL, RECONCILER_MODEL, RECONCILER_RULES, REPO, U } from "./config.ts";
+import { copyFor } from "./feedback.ts";
 import { args } from "./input.ts";
 import { RECONCILE_SCHEMA } from "./schemas.ts";
 import { live } from "./state.ts";
@@ -18,6 +19,7 @@ export const reconcile = async () => {
   if (designs.length < 2) return;
   phase("Reconcile");
   reconcileReport.ran = true;
+  await copyFor("whole", "Reconcile");
   const files = designs.map((s) => `${DIR}/${s.file}`);
   const r = await call(
     RECONCILER_MODEL,

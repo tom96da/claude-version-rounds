@@ -1,37 +1,24 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { oneFile } from "../core/limit.ts";
-import { run } from "../core/run.ts";
+import { copyFeedback as copyShared } from "../core/feedback.ts";
 import { runTool, stdin } from "../core/runner.ts";
 import type { FromSchema } from "../core/schema.ts";
 import { DIR, REPO, SC } from "./config.ts";
-import { fbOf } from "./reading.ts";
-import { CLEAN_TOOL_SCHEMA, GIT_SCHEMA, UNIT_TOOL_SCHEMA } from "./schemas.ts";
+import { CLEAN_TOOL_SCHEMA, UNIT_TOOL_SCHEMA } from "./schemas.ts";
 import { report } from "./state.ts";
 
 /**
- * A runner copies FEEDBACK.md to <outDir>/feedback/<key>.md at the start of a unit, a PR stage or
- * the whole review: the agents of it read that copy, so their reading check holds while the owner
- * writes, and a running unit keeps what it read.
+ * A runner copies FEEDBACK.md to the feedback copy of a unit, a PR stage or the whole review at its
+ * start; a copy that was not made is reported.
+ *
+ * @param key - the unit, the stage or "whole"
+ * @param phase - the phase of the caller
  */
-export const copyFeedback = async (key: string, phase: string) => {
-  const r = await oneFile(() =>
-    run(
-      "haiku",
-      `Work in ${REPO}. Run this command exactly as written, run no other command, and return ok true when it exits 0, otherwise ok false with its output as "note":
-mkdir -p ${DIR}/feedback && cp ${DIR}/FEEDBACK.md ${fbOf(key)}`,
-      { label: `feedback ${key}`, role: "runner", phase, schema: GIT_SCHEMA },
-    ),
-  );
-  if (!r || !r.ok)
-    report.unresolved.push({
-      stage: key,
-      id: "(feedback)",
-      content: "",
-      reason: `the feedback copy ${fbOf(key)} was not made: ${r ? r.note : "no answer"}`,
-    });
-};
+export async function copyFeedback(key: string, phase: string) {
+  const why = await copyShared(REPO, DIR, key, phase);
+  if (why) report.unresolved.push({ stage: key, id: "(feedback)", content: "", reason: why });
+}
 /** What unit-commit.mjs prints. */
 export type UnitToolOutput = FromSchema<typeof UNIT_TOOL_SCHEMA>;
 /** What clean-unit.mjs prints. */

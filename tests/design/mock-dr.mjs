@@ -484,6 +484,8 @@ const SCENARIOS = {
       reply: { reads: [{ file: "RULES.md", linesRead: 10, totalLines: 40, quote: "a line" }] },
     },
   ],
+  // the copy of the owner's feedback for A cannot be made
+  feedbackFails: [{ on: "^feedback A$", reply: { ok: false, note: "No space left on device" } }],
   // the agents run check-reads themselves and return its JSON, so no runner checks; A's writer reads short once
   selfCheck: [
     {
@@ -671,7 +673,14 @@ const COMMON = [
 ];
 // plan checks that each scenario reports besides the general ones
 const PLAN = {
-  all: ["schedule", "reReviewOnlyForAcceptedFix", "everyDesignFable", "meetingPoints"],
+  all: [
+    "schedule",
+    "reReviewOnlyForAcceptedFix",
+    "everyDesignFable",
+    "meetingPoints",
+    "feedbackRead",
+  ],
+  feedbackFails: ["feedbackReported"],
   heavyA: ["ownTime"],
   opusHeavy: ["secondOpus"],
   crossDesign: ["crossRouted"],
@@ -953,6 +962,30 @@ check(false, "no two fixers edit one design at once", !overlaps.length, overlaps
 
 const SCHEDULE = ["sonnet", "sonnet", "opus", "sonnet", "fable", "sonnet", "sonnet", "sonnet"];
 const planChecks = {
+  // every agent of a design names its feedback copy, and the copy is made at the start of each round of the design
+  feedbackRead: () => {
+    const bad = [];
+    for (const c of calls) {
+      const m = /^(?:write|review|fix|apply measure|measure|decide|ask) ([A-Z])\b/.exec(c.label);
+      const key = m ? m[1] : /^(reconcile|whole review fable)\b/.test(c.label) ? "whole" : null;
+      if (key && !c.prompt.includes(`/feedback/${key}.md`))
+        bad.push(`${c.label} reads no feedback/${key}.md`);
+      const r = /^review ([A-Z]) r\d+ \S+$/.exec(c.label);
+      if (!r) continue;
+      const before = calls.filter((k) => k.i < c.i);
+      const lastReview = before
+        .filter((k) => new RegExp(`^review ${r[1]} r\\d+ \\S+$`).test(k.label))
+        .at(-1);
+      if (!before.some((k) => k.label === `feedback ${r[1]}` && k.i > (lastReview?.i || 0)))
+        bad.push(`${c.label} without a feedback copy of its round`);
+    }
+    return [!bad.length, bad.slice(0, 4).join(", ")];
+  },
+  // a feedback copy that was not made is reported
+  feedbackReported: () => [
+    (out?.feedbackFailures || []).some((f) => f.key === "A" && /No space/.test(f.reason)),
+    JSON.stringify(out?.feedbackFailures),
+  ],
   // an agent that returns the JSON of its own reading check needs no runner, and a failed one is reread
   selfChecked: () => {
     const runners = calls.filter((c) => c.label.startsWith("readcheck ")).length;

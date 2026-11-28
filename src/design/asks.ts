@@ -11,6 +11,7 @@ import type { FromSchema } from "../core/schema.ts";
 import { count, list } from "../core/schema.ts";
 import { ASK_TEXT, advise } from "./advice.ts";
 import { LIMITS } from "./config.ts";
+import { feedbackOf } from "./feedback.ts";
 
 /** The options of a designer's call. */
 export interface DesignCallOptions extends Omit<CallOptions, "scope"> {
@@ -36,11 +37,13 @@ export const call = async <const S extends ObjectSchema>(
   opts: WithSchema<DesignCallOptions, S>,
 ) => {
   const base = /^(write \S+|fix \S+ r\d+)/.exec(opts.label)?.[1] ?? opts.label;
+  const fb = feedbackOf(opts.letter);
+  const reads = [...opts.reads, { file: fb }];
   const once = (text: string, label: string) =>
     checkedCall(
       model,
-      text,
-      { ...opts, label, scope: String(opts.letter) },
+      `${text}\nFollow the active entries of the owner's feedback in ${fb}.`,
+      { ...opts, reads, label, scope: String(opts.letter) },
       opts.asks ? ASK_TEXT : "",
     );
   type Reply = FromSchema<WithReads<S, typeof READS>>;

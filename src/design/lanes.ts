@@ -4,6 +4,7 @@
 import type { Model } from "../core/limit.ts";
 import { MAX_ROUNDS, OPUS_ROUND, U, WHOLE_ROUND } from "./config.ts";
 import { applyDecisions, decideFor } from "./decide.ts";
+import { copyFor } from "./feedback.ts";
 import { fixInbox, route } from "./fix.ts";
 import { settle } from "./measure.ts";
 import { reviewOne, reviewWhole } from "./review.ts";
@@ -53,6 +54,7 @@ async function lane(st: DesignState, points: Points | null) {
     await applyDecisions(st, []);
     for (st.round = 1; st.round <= MAX_ROUNDS; st.round++) {
       const r = st.round;
+      await copyFor(st.letter, "Review");
       if (r === WHOLE_ROUND && points) await points.whole.arrive(st.letter);
       else {
         const model = modelFor(st, r);
@@ -88,6 +90,7 @@ export async function runLanes() {
   const letters = first.map((s) => s.letter);
   const unitsLane: Promise<void>[] = [];
   const startUnits = async () => {
+    await copyFor(U, "Units");
     await writeUnits();
     // the questions of the units writer, and the findings that waited for U
     await decideFor(states, false, false);
@@ -98,6 +101,7 @@ export async function runLanes() {
   };
   const points: Points = {
     whole: barrier(letters, async () => {
+      await copyFor("whole", "Whole review");
       const res = await reviewWhole(live().filter((s) => letters.includes(s.letter)));
       if (res) route(res);
     }),

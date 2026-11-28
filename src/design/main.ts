@@ -6,6 +6,7 @@ import { adviceLog } from "./advice.ts";
 import { call } from "./asks.ts";
 import { FLOW, GOAL, MAX_ROUNDS, SKIP_WRITE, WRITER_RULES } from "./config.ts";
 import { applyDecisions, decideFor, decisions, impossible, reportAfterwards } from "./decide.ts";
+import { copyFor, feedbackFailures } from "./feedback.ts";
 import { fixInbox, unrouted } from "./fix.ts";
 import { args } from "./input.ts";
 import { runLanes } from "./lanes.ts";
@@ -27,6 +28,7 @@ export async function main() {
       await parallel(
         args.designs.map((d) => async () => {
           const st = newState(d);
+          await copyFor(d.letter, "Write");
           if (SKIP_WRITE) {
             st.written = true;
             st.dirty = true;
@@ -98,6 +100,8 @@ export async function main() {
     // findings with no design that are still waiting (always empty at the end: they are decided)
     unrouted,
     handout,
+    // the feedback copies that were not made; their agents read an older copy or none
+    feedbackFailures,
     // the early comparison of the designs for shared items: whether it ran, whether the agent failed, what it found
     reconcile: reconcileReport,
     unmeasuredClaims: [
