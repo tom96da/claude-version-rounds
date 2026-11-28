@@ -10,7 +10,7 @@ import { workflowScript } from "./build/workflowScript.ts";
 const round = (name: string): UserConfig => ({
   entry: { [name]: `src/${name}/main.ts` },
   outDir: "workflows",
-  clean: false,
+  clean: [`workflows/${name}.js`],
   format: "esm",
   platform: "neutral",
   dts: false,
