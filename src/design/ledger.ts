@@ -1,9 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { once } from "../../../core/run.ts";
-import { LEDGER, REPO } from "../../config.ts";
-import { LEDGER_SCHEMA } from "./schema.ts";
+import { once } from "../core/run.ts";
+import { LEDGER, REPO } from "./config.ts";
+import { LEDGER_SCHEMA } from "./schemas.ts";
 
 export const qSeq = {};
 /**

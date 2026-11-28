@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { DECIDE_FIELDS, decideLast } from "../core/decision.ts";
 import { ASKS } from "./advice.ts";
 import { PREVIOUS } from "./core/findings.ts";
 import { READS } from "./reading.ts";
@@ -187,4 +188,61 @@ export const UNITS_CHECK_SCHEMA = {
     warnings: { type: "array", items: { type: "string" } },
   },
   required: ["ok", "errors", "warnings"],
+};
+/**
+ * The decision agent always decides. Outcome "impossible" (a feature to realize is technically
+ * impossible at all) is the only answer that reaches the owner, and only on a verified basis.
+ */
+export const DECIDE_SCHEMA = {
+  type: "object",
+  properties: {
+    outcome: DECIDE_FIELDS.outcome,
+    adviceRequest: DECIDE_FIELDS.adviceRequest,
+    measureRequests: DECIDE_FIELDS.measureRequests,
+    decision: DECIDE_FIELDS.decision,
+    basis: DECIDE_FIELDS.basis,
+    citations: DECIDE_FIELDS.citations,
+    measurements: DECIDE_FIELDS.measurements,
+    provisional: DECIDE_FIELDS.provisional,
+    importantKind: DECIDE_FIELDS.importantKind,
+    questionKind: DECIDE_FIELDS.questionKind,
+    approval: DECIDE_FIELDS.approval,
+    options: DECIDE_FIELDS.options,
+    proposedStandard: DECIDE_FIELDS.proposedStandard,
+    reads: READS,
+    designs: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "the letters of the designs whose fixer applies the decision (for impossible: the design and every design that depends on the feature)",
+    },
+  },
+  required: [
+    "outcome",
+    "decision",
+    "basis",
+    "citations",
+    "measurements",
+    "provisional",
+    "importantKind",
+    "questionKind",
+    "approval",
+    "options",
+    "proposedStandard",
+    "designs",
+    "measureRequests",
+    "reads",
+  ],
+};
+/** The last round of a question can only decide */
+export const DECIDE_LAST = decideLast(DECIDE_SCHEMA);
+export const LEDGER_SCHEMA = {
+  type: "object",
+  properties: {
+    ok: { type: "boolean" },
+    note: { type: "string" },
+    entry: { type: "string" },
+    verify: { type: "string" },
+  },
+  required: ["ok", "note", "verify"],
 };

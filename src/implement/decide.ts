@@ -1,16 +1,15 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { ENDED, formProblem, hasBasis, qKey, reportReasons } from "../core/decision.ts";
 import { oneDecision } from "../core/limit.ts";
 import { advise } from "./advice.ts";
 import { call } from "./call.ts";
 import { BENCH_CPUS, DIR, LEDGER, PINNED, REPO, REST_CPUS } from "./config.ts";
-import { appendLedger, qSeq } from "./core/decision/ledger.ts";
-import { ENDED, afterwards, formProblem, hasBasis, qKey } from "./core/decision/rules.ts";
-import { DECIDE_LAST, DECIDE_SCHEMA } from "./core/decision/schema.ts";
 import { heavy } from "./heavy.ts";
+import { appendLedger, qSeq } from "./ledger.ts";
 import { readList, readingText } from "./reading.ts";
-import { MEASURE_SCHEMA } from "./schemas.ts";
+import { DECIDE_LAST, DECIDE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
 import { byKeys, report, judged } from "./state.ts";
 
 export const decidePrompt = (
@@ -46,7 +45,7 @@ export const decidedQ = new Map();
 
 export const decide = (q) =>
   oneDecision(async () => {
-    const seen = decidedQ.get(qKey(q));
+    const seen = decidedQ.get(qKey(q.question));
     if (seen) return seen;
     const earlier = [...decidedQ.values()]
       .filter((x) => x.unit === q.unit)
@@ -79,7 +78,7 @@ export const decide = (q) =>
         );
         if (f) d = f;
       }
-      const problem = formProblem(d, q);
+      const problem = formProblem(d, q.kind === "deviation");
       if (problem) {
         const again = await ask(
           "opus",
@@ -133,7 +132,7 @@ export const decide = (q) =>
         units: [],
         proposedStandard: "",
       };
-    const lg = await appendLedger(q, d, afterwards(false, d));
+    const lg = await appendLedger(q, d, reportReasons(false, d));
     const verified = !!(lg && lg.basisVerified);
     // "impossible" holds only on a verified basis; otherwise it is an ordinary provisional decision that keeps the feature
     const isImpossible = d.outcome === "impossible" && verified && !d.provisional;
@@ -159,7 +158,7 @@ export const decide = (q) =>
       approval: d.approval || "",
       options: d.options || [],
       proposedStandard: d.proposedStandard || "",
-      reportAfterwards: afterwards(provisional, d),
+      reportAfterwards: reportReasons(provisional, d),
     };
     if (out.reportAfterwards.length)
       report.reportAfterwards.push({
@@ -194,6 +193,6 @@ export const decide = (q) =>
         question: q.question,
         decision: d.decision,
       });
-    decidedQ.set(qKey(q), out);
+    decidedQ.set(qKey(q.question), out);
     return out;
   });

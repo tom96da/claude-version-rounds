@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { formProblem, hasBasis, qKey, reportReasons } from "../core/decision.ts";
 import { oneDecision } from "../core/limit.ts";
 import { advise } from "./advice.ts";
 import { call } from "./asks.ts";
@@ -15,13 +16,11 @@ import {
   U,
   environmentsText,
 } from "./config.ts";
-import { appendLedger, qSeq } from "./core/decision/ledger.ts";
-import { formProblem, hasBasis, qKey } from "./core/decision/rules.ts";
-import { DECIDE_LAST, DECIDE_SCHEMA } from "./core/decision/schema.ts";
 import { fixCall, unrouted } from "./fix.ts";
+import { appendLedger, qSeq } from "./ledger.ts";
 import { applyPrompt, decidePrompt, measurerHead, measurerReads } from "./prompts.ts";
 import { sharedQ } from "./reconcile.ts";
-import { MEASURE_SCHEMA } from "./schemas.ts";
+import { DECIDE_LAST, DECIDE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
 import { leftOf, live, roundOf, states, handout, unmeasurable } from "./state.ts";
 import { unitsTried } from "./units.ts";
 
@@ -86,7 +85,7 @@ export const decide = (q) =>
         );
         if (f) d = f;
       }
-      const problem = formProblem(d);
+      const problem = formProblem(d, false);
       if (problem) {
         const again = await askDecider(
           "opus",
@@ -191,11 +190,7 @@ Final reply: the schema.`,
       ledger: lg && lg.entry ? `${LEDGER} ${lg.entry}` : null,
     };
     // "report afterwards" (roles/decider.md): the decision is applied; the owner reads it at the end, with the reasons
-    entry.reportAfterwards = [
-      ...(entry.provisional ? ["provisional"] : []),
-      ...(entry.importantKind ? ["important kind"] : []),
-      ...(entry.approval === "no" ? ["approval no"] : []),
-    ];
+    entry.reportAfterwards = reportReasons(entry.provisional, entry);
     decisions.push(entry);
     if (isImpossible) impossible.push(entry);
     if (entry.reportAfterwards.length) reportAfterwards.push(entry);

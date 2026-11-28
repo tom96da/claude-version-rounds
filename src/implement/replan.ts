@@ -3,7 +3,7 @@
 
 import { oneFile } from "../core/limit.ts";
 import { DIR, REPO, TOOLS } from "./config.ts";
-import { appendLedger } from "./core/decision/ledger.ts";
+import { appendLedger } from "./ledger.ts";
 import {
   clone,
   closureAll,

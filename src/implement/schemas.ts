@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { DECIDE_FIELDS, decideLast } from "../core/decision.ts";
 import { readsSchema } from "../core/reads.ts";
 
 // ---------- schemas ----------
@@ -451,3 +452,57 @@ export const AUDIT_SCHEMA = {
 export const PLAN_CHOICES = ["defer", "move", "split", "rewind"];
 /** The `reads` field of a reply. */
 export const READS = readsSchema('"start-end" for a file read in part');
+/**
+ * The confidence is not reported: the script derives it from whether verify-basis.mjs could verify
+ * the basis. The answer forms follow roles/decider.md: questionKind, approval for an approval
+ * question, options for a method question.
+ */
+export const DECIDE_SCHEMA = {
+  type: "object",
+  properties: {
+    outcome: DECIDE_FIELDS.outcome,
+    adviceRequest: DECIDE_FIELDS.adviceRequest,
+    decision: DECIDE_FIELDS.decision,
+    basis: DECIDE_FIELDS.basis,
+    citations: DECIDE_FIELDS.citations,
+    measurements: DECIDE_FIELDS.measurements,
+    provisional: DECIDE_FIELDS.provisional,
+    needsMac: { type: "boolean" },
+    importantKind: DECIDE_FIELDS.importantKind,
+    designChange: {
+      type: "string",
+      description:
+        "the design whose purpose or specification the decision changes, and what changes; empty when none changes",
+    },
+    questionKind: DECIDE_FIELDS.questionKind,
+    approval: DECIDE_FIELDS.approval,
+    options: DECIDE_FIELDS.options,
+    units: {
+      type: "array",
+      items: STR,
+      description: "for impossible: the units that depend on the feature",
+    },
+    proposedStandard: DECIDE_FIELDS.proposedStandard,
+    codeChange: STR,
+    measureRequests: DECIDE_FIELDS.measureRequests,
+  },
+  required: [
+    "outcome",
+    "decision",
+    "basis",
+    "citations",
+    "measurements",
+    "provisional",
+    "needsMac",
+    "importantKind",
+    "designChange",
+    "questionKind",
+    "approval",
+    "options",
+    "units",
+    "proposedStandard",
+    "measureRequests",
+  ],
+};
+/** The last round can only decide: no measurement and no advice is left */
+export const DECIDE_LAST = decideLast(DECIDE_SCHEMA);

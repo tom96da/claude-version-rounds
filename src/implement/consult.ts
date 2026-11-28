@@ -4,7 +4,7 @@
 import { oneDecision } from "../core/limit.ts";
 import { call } from "./call.ts";
 import { DIR, REPO } from "./config.ts";
-import { appendLedger } from "./core/decision/ledger.ts";
+import { appendLedger } from "./ledger.ts";
 import { PLAN_RUN, clone, deferIn, plan, planWarnings, unitById } from "./plan.ts";
 import { readList, readingText } from "./reading.ts";
 import { applyPlan, checkCandidate, planCandidate } from "./replan.ts";

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { LEDGER, REPO, TOOLS } from "../../config.ts";
-import { unitCommit } from "../runner.ts";
+import { LEDGER, REPO, TOOLS } from "./config.ts";
+import { unitCommit } from "./core/runner.ts";
 
 // ---------- decision agent ----------
 export const qSeq = {};
