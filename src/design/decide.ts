@@ -26,8 +26,9 @@ import { applyPrompt, decidePrompt, measurerHead, measurerReads } from "./prompt
 import { sharedQ } from "./reconcile.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
 import type { DesignQuestion, DesignState } from "./state.ts";
-import { leftOf, live, roundOf, states, handout, unmeasurable } from "./state.ts";
+import { leftOf, live, handout, unmeasurable } from "./state.ts";
 import { unitsTried } from "./units.ts";
+import { news } from "./wait.ts";
 
 /** One decision of the round, as the fixers apply it and the final report lists it. */
 export interface DesignDecision {
@@ -217,16 +218,55 @@ Final reply: the schema.`,
 });
 
 /**
- * The questions of a moment: open questions of writers and fixers, agents that failed twice,
- * findings with no design, and at the end the heavy findings left at the cap. Each is decided, then
- * each design's fixer applies its decisions in one call ("fix <letter> r<N> decisions"). The loop
- * ends when no new question comes back.
+ * Applies decisions with the fixer of a design ("fix <letter> r<N> decisions"), the decisions of
+ * other designs' questions that waited for it included.
+ *
+ * @param st - the design
+ * @param ds - its own decisions
  */
-export async function decideAll(tick: number, final: boolean) {
+export async function applyDecisions(st: DesignState, ds: DesignDecision[]) {
+  const all = [...st.inbox.decisions.splice(0), ...ds].filter(
+    (d, i, xs) => xs.findIndex((e) => e.id === d.id) === i,
+  );
+  if (!all.length) return;
+  const items = all.map((d) => ({
+    id: d.id,
+    outcome: d.outcome,
+    question: d.question,
+    decision: d.decision,
+    basis: d.basis,
+    ...(d.measureRequests.length ? { measureRequests: d.measureRequests } : {}),
+  }));
+  const resolved = await fixCall(
+    st,
+    `fix ${st.letter} r${st.round} decisions`,
+    applyPrompt(st.d, items),
+    items,
+    [LEDGER],
+  );
+  for (const d of all)
+    (d.applied ||= {})[st.letter] = resolved.get(d.id)?.resolution || "unclassified";
+}
+
+/**
+ * The questions of a set of designs: open questions of writers and fixers, agents that failed
+ * twice, requests that cannot be measured here, and at the end the heavy findings left at the cap.
+ * With every design (`own` false, while no lane runs) also the shared items and the findings with
+ * no design. Each question is decided, all at once, then each design applies its decisions. With
+ * `own`, a decision for a design outside the set waits for that design's next fix. The loop ends
+ * when no new question comes back.
+ *
+ * @param designs - the designs whose questions are decided
+ * @param final - whether the round ends, so the findings left at the cap are decided too
+ * @param own - whether the set is the design of the calling lane
+ * @returns whether any question was decided
+ */
+export async function decideFor(designs: DesignState[], final: boolean, own: boolean) {
+  const mine = new Set(designs.map((s) => s.letter));
   let any = false;
   for (;;) {
     const qs: DesignQuestion[] = [];
-    for (const st of states) {
+    for (const st of designs) {
       for (const q of st.openQuestions || []) {
         const k = qKey(q.title);
         if (st.asked[k]) continue;
@@ -258,34 +298,38 @@ export async function decideAll(tick: number, final: boolean) {
       }
     }
     // A request that cannot be measured here is decided provisionally by the decision agent
-    for (const f of unmeasurable.splice(0))
+    for (const f of unmeasurable.filter((x) => mine.has(x.letter))) {
+      unmeasurable.splice(unmeasurable.indexOf(f), 1);
       qs.push({
         letter: f.letter,
         kind: "unmeasurable",
         question: `Request ${f.id} of design ${f.letter} cannot be measured here (${f.why}). Decide how design ${f.letter} goes on without the measurement.`,
         apply: true,
       });
-    for (const it of sharedQ.splice(0)) {
-      const owner = live().some((s) => s.letter === it.ownerProposal)
-        ? it.ownerProposal
-        : [...it.definedIn, ...it.neededBy].find((x) => live().some((s) => s.letter === x));
-      if (!owner) continue;
-      qs.push({
-        letter: owner,
-        kind: "shared",
-        question: `Shared item "${it.name}": defined in ${it.definedIn.join(", ") || "no design"}, needed by ${it.neededBy.join(", ") || "no design"}. The reconciler proposes ${it.ownerProposal} as its owner (${it.reason}). Decide which design owns it and how the others refer to it, and name every design that changes in "designs".`,
-        apply: true,
-      });
     }
-    // a finding that names U before U is written waits for U's writer
-    for (const f of unrouted.filter((x) => x.design !== U || unitsTried)) {
-      unrouted.splice(unrouted.indexOf(f), 1);
-      qs.push({
-        letter: f.design,
-        kind: "unrouted",
-        question: `Finding ${f.id} of ${f.report} names "${f.design}", which is no written design: ${f.content} (evidence: ${f.evidence}). Decide which design changes and how, or that nothing changes.`,
-        apply: true,
-      });
+    if (!own) {
+      for (const it of sharedQ.splice(0)) {
+        const owner = live().some((s) => s.letter === it.ownerProposal)
+          ? it.ownerProposal
+          : [...it.definedIn, ...it.neededBy].find((x) => live().some((s) => s.letter === x));
+        if (!owner) continue;
+        qs.push({
+          letter: owner,
+          kind: "shared",
+          question: `Shared item "${it.name}": defined in ${it.definedIn.join(", ") || "no design"}, needed by ${it.neededBy.join(", ") || "no design"}. The reconciler proposes ${it.ownerProposal} as its owner (${it.reason}). Decide which design owns it and how the others refer to it, and name every design that changes in "designs".`,
+          apply: true,
+        });
+      }
+      // a finding that names U before U is written waits for U's writer
+      for (const f of unrouted.filter((x) => x.design !== U || unitsTried)) {
+        unrouted.splice(unrouted.indexOf(f), 1);
+        qs.push({
+          letter: f.design,
+          kind: "unrouted",
+          question: `Finding ${f.id} of ${f.report} names "${f.design}", which is no written design: ${f.content} (evidence: ${f.evidence}). Decide which design changes and how, or that nothing changes.`,
+          apply: true,
+        });
+      }
     }
     if (!qs.length) return any;
     any = true;
@@ -299,31 +343,16 @@ export async function decideAll(tick: number, final: boolean) {
       for (const x of targets) {
         const st = live().find((s) => s.letter === x);
         if (!st) continue;
-        let ds = toApply.get(st);
-        if (!ds) toApply.set(st, (ds = []));
-        if (!ds.some((e) => e.id === d.id)) ds.push(d);
+        if (!mine.has(x)) {
+          if (!st.inbox.decisions.some((e) => e.id === d.id)) st.inbox.decisions.push(d);
+          news(st);
+          continue;
+        }
+        let dl = toApply.get(st);
+        if (!dl) toApply.set(st, (dl = []));
+        if (!dl.some((e) => e.id === d.id)) dl.push(d);
       }
     }
-    await parallel(
-      [...toApply].map(([st, ds]) => async () => {
-        const items = ds.map((d) => ({
-          id: d.id,
-          outcome: d.outcome,
-          question: d.question,
-          decision: d.decision,
-          basis: d.basis,
-          ...(d.measureRequests.length ? { measureRequests: d.measureRequests } : {}),
-        }));
-        const resolved = await fixCall(
-          st,
-          `fix ${st.letter} r${Math.max(0, roundOf(st, tick))} decisions`,
-          applyPrompt(st.d, items),
-          items,
-          [LEDGER],
-        );
-        for (const d of ds)
-          (d.applied ||= {})[st.letter] = resolved.get(d.id)?.resolution || "unclassified";
-      }),
-    );
+    await Promise.all([...toApply].map(([st, dl]) => applyDecisions(st, dl)));
   }
 }

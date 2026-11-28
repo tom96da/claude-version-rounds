@@ -661,7 +661,8 @@ const COMMON = [
 ];
 // plan checks that each scenario reports besides the general ones
 const PLAN = {
-  all: ["schedule", "reReviewOnlyForAcceptedFix", "everyDesignFable"],
+  all: ["schedule", "reReviewOnlyForAcceptedFix", "everyDesignFable", "meetingPoints"],
+  heavyA: ["ownTime"],
   opusHeavy: ["secondOpus"],
   crossDesign: ["crossRouted"],
   secondOpusRejected: ["secondOpus"],
@@ -937,6 +938,28 @@ check(false, "no two fixers edit one design at once", !overlaps.length, overlaps
 
 const SCHEDULE = ["sonnet", "sonnet", "opus", "sonnet", "fable", "sonnet", "sonnet", "sonnet"];
 const planChecks = {
+  // the designs written first meet for the whole review, after every review of their rounds before
+  // it, and again before the units writer, after every fix of their round 5
+  meetingPoints: () => {
+    const bad = [];
+    const whole = calls.find((c) => c.label === "whole review fable");
+    const writeU = calls.find((c) => c.label === `write ${U}`);
+    for (const c of calls) {
+      const m = /^(review|fix) ([A-Z]) r(\d+)/.exec(c.label);
+      if (!m || m[2] === U) continue;
+      if (whole && m[1] === "review" && +m[3] < 5 && c.end > whole.start)
+        bad.push(`${c.label} ends after the whole review starts`);
+      if (writeU && m[1] === "fix" && +m[3] === 5 && c.end > writeU.start)
+        bad.push(`${c.label} ends after write ${U} starts`);
+    }
+    return [!bad.length, bad.join(", ")];
+  },
+  // a design reviews in its own time: B's Opus round starts while A is still in its round 2
+  ownTime: () => {
+    const b3 = calls.find((c) => c.label === "review B r3 opus");
+    const a2 = calls.find((c) => c.label === "review A r2 sonnet");
+    return [!!b3 && !!a2 && b3.start < a2.end, `B r3 at ${b3?.start}, A r2 ends ${a2?.end}`];
+  },
   // the writer of A asks again after the advice: two rounds without a limit, one with maxAskRounds 1
   askRounds: () => {
     const asks = calls.filter((c) => /^ask A \d+$/.test(c.label)).length;

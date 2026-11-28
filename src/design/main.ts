@@ -1,41 +1,22 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { Model } from "../core/limit.ts";
 import { adviceLog } from "./advice.ts";
 import { call } from "./asks.ts";
-import {
-  FLOW,
-  GOAL,
-  MAX_ROUNDS,
-  OPUS_ROUND,
-  SKIP_WRITE,
-  WHOLE_ROUND,
-  WRITER_RULES,
-} from "./config.ts";
-import { decideAll, decisions, impossible, reportAfterwards } from "./decide.ts";
-import { fixAll, unrouted } from "./fix.ts";
+import { FLOW, GOAL, MAX_ROUNDS, SKIP_WRITE, WRITER_RULES } from "./config.ts";
+import { applyDecisions, decideFor, decisions, impossible, reportAfterwards } from "./decide.ts";
+import { fixInbox, unrouted } from "./fix.ts";
 import { args } from "./input.ts";
+import { runLanes } from "./lanes.ts";
 import { handoutPass, settle, wholeUnmeasured } from "./measure.ts";
 import { writerPrompt } from "./prompts.ts";
 import { readFailures, readUnchecked } from "./reading.ts";
 import { reconcile, reconcileReport } from "./reconcile.ts";
-import { reviewOne, reviewWhole, wholeRuns } from "./review.ts";
+import { wholeRuns } from "./review.ts";
 import { WRITE_SCHEMA } from "./schemas.ts";
-import {
-  absorb,
-  fail,
-  idle,
-  leftOf,
-  live,
-  newState,
-  pending,
-  roundOf,
-  states,
-  handout,
-} from "./state.ts";
+import { absorb, fail, leftOf, live, newState, states, handout } from "./state.ts";
 import type { DesignState } from "./state.ts";
-import { checkUnits, unitsTried, writeUnits } from "./units.ts";
+import { checkUnits } from "./units.ts";
 
 /** Runs the round and returns its report. */
 export async function main() {
@@ -48,7 +29,6 @@ export async function main() {
           const st = newState(d);
           if (SKIP_WRITE) {
             st.written = true;
-            st.born = 1;
             st.dirty = true;
             return st;
           }
@@ -69,7 +49,6 @@ export async function main() {
           else {
             absorb(st, w);
             st.written = true;
-            st.born = 1;
           }
           return st;
         }),
@@ -77,43 +56,18 @@ export async function main() {
     ).filter((s) => s !== null),
   );
 
-  // Lockstep ticks: in tick t every written design is at its own round t - born + 1.
-  await settle(0);
+  // The four points where the round waits for every design: the shared items before the first
+  // review, the Fable whole review and the units writer (inside the lanes), and the end.
+  await Promise.all(states.map((st) => settle([st], true)));
   await reconcile();
-  await settle(0);
-  let lastTick = 0;
-  for (let tick = 1; ; tick++) {
-    if (unitsTried && live().every((s) => idle(s, tick))) break;
-    lastTick = tick;
-    phase("Review");
-    const due: { st: DesignState; r: number; model: Model }[] = [];
-    for (const st of live()) {
-      const r = roundOf(st, tick);
-      if (r > MAX_ROUNDS) continue;
-      if (r === WHOLE_ROUND) due.push({ st, r, model: "fable" });
-      else if (r === OPUS_ROUND || st.secondOpus) due.push({ st, r, model: "opus" });
-      else if (r === 1 || pending(st) || st.reviewDue) due.push({ st, r, model: "sonnet" });
-    }
-    const fableGroup = due.filter((x) => x.model === "fable").map((x) => x.st);
-    const results = await parallel([
-      ...due.filter((x) => x.model !== "fable").map((x) => () => reviewOne(x.st, x.r, x.model)),
-      ...(fableGroup.length ? [() => reviewWhole(fableGroup, tick)] : []),
-    ]);
-    phase("Fix");
-    await fixAll(
-      results.filter((x) => x !== null),
-      tick,
-    );
-    await settle(tick);
-    // U is written once every other design has had its Fable round and its fixes; U's round 1 is the next tick.
-    if (tick === WHOLE_ROUND) {
-      await writeUnits(tick);
-      await settle(tick);
-    }
-  }
-  // What is left at the end (findings at the cap, questions, failures) is decided, not handed to the owner.
-  await decideAll(lastTick, true);
-  await settle(lastTick);
+  await settle(states, false);
+  await runLanes();
+  // What is left at the end (findings and decisions for a design past its cap, findings at the cap,
+  // questions, failures) is fixed or decided, not handed to the owner.
+  await Promise.all(live().map((st) => fixInbox(st)));
+  await decideFor(states, true, false);
+  await Promise.all(live().map((st) => applyDecisions(st, [])));
+  await settle(states, false);
   await handoutPass();
   const unitsCheck = await checkUnits();
 
@@ -154,7 +108,7 @@ export async function main() {
       letter: s.letter,
       file: s.file,
       // the rounds counted for the design (a round with nothing to review counts), and the reviews that ran
-      rounds: s.written ? Math.min(MAX_ROUNDS, lastTick - s.born + 1) : 0,
+      rounds: s.written ? Math.min(MAX_ROUNDS, s.round) : 0,
       reviews: s.reviews,
       settled: settled(s),
       history: s.history,

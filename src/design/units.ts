@@ -20,11 +20,10 @@ import { absorb, fail, newState, states } from "./state.ts";
 /** Whether the units writer has run. */
 export let unitsTried = false;
 /**
- * U is written once every other design has had its Fable round and its fixes; U's round 1 is the
- * next tick.
+ * U is written once every other design has had its Fable round and its fixes; then U's lane runs
+ * its own rounds.
  */
-export async function writeUnits(tick: number) {
-  phase("Units");
+export async function writeUnits() {
   const unitsState = newState(args.units);
   const forU = unrouted.filter((f) => f.design === U);
   const w = await call(args.units.model, unitsPrompt(args.units, forU), {
@@ -39,7 +38,6 @@ export async function writeUnits(tick: number) {
   else {
     absorb(unitsState, w);
     unitsState.written = true;
-    unitsState.born = tick + 1;
     for (const f of forU) unrouted.splice(unrouted.indexOf(f), 1);
   }
   states.push(unitsState);

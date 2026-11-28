@@ -4,6 +4,7 @@
 import { isHeavy } from "../core/findings.ts";
 import type { FromSchema } from "../core/schema.ts";
 import { MAX_ROUNDS, WHOLE_ROUND } from "./config.ts";
+import type { DesignDecision } from "./decide.ts";
 import type { DesignSpec } from "./input.ts";
 import type { FIX_SCHEMA, SCORED } from "./schemas.ts";
 
@@ -59,6 +60,16 @@ export interface ReviewEntry {
   other: number;
 }
 
+/** What waits for the next fix of a design. */
+export interface Inbox {
+  /** The findings that name the design. */
+  findings: Finding[];
+  /** The reports the findings come from, and of an own review that left claims unmeasured. */
+  reports: string[];
+  /** The decisions the design applies. */
+  decisions: DesignDecision[];
+}
+
 /** The state of one design during the round. */
 export interface DesignState {
   /** The letter of the design. */
@@ -71,8 +82,10 @@ export interface DesignState {
   d: DesignSpec;
   /** Whether the design exists. */
   written: boolean;
-  /** The tick of the design's round 1. */
-  born: number;
+  /** The round the design is at, 0 before its round 1. */
+  round: number;
+  /** The findings and decisions of other designs' agents that wait for this design's next fix. */
+  inbox: Inbox;
   /** The reviews so far. */
   reviews: number;
   /** The round of the last review. */
@@ -129,8 +142,8 @@ export const newState = (d: DesignSpec): DesignState => ({
   model: d.model,
   d,
   written: false,
-  // the tick of the design's round 1
-  born: 0,
+  round: 0,
+  inbox: { findings: [], reports: [], decisions: [] },
   reviews: 0,
   lastReviewed: 0,
   secondOpus: false,
@@ -184,18 +197,21 @@ export const fail = (st: DesignState, label: string) => {
   const what = `the agent of "${label}" gave no answer after one retry`;
   st.unsettled ||= what;
   st.failed.push(label);
-  st.failures.push({ what, apply: !/ decisions$/.test(label) });
+  st.failures.push({ what, apply: !label.endsWith(" decisions") });
 };
 
 /** The state of every design, the units included once they are written. */
 export const states: DesignState[] = [];
 export const live = () => states.filter((s) => s.written);
-export const roundOf = (st: DesignState, tick: number) => tick - st.born + 1;
-/** A design is done once its cap has passed, or after its Fable round with nothing to review. */
-export const idle = (st: DesignState, tick: number) => {
-  const r = roundOf(st, tick);
-  return r > MAX_ROUNDS || (r > WHOLE_ROUND && !st.secondOpus && !st.reviewDue && !pending(st));
-};
+/**
+ * A design has nothing to do in round r once its cap has passed, or after its Fable round with
+ * nothing to review.
+ */
+export const idle = (st: DesignState, r: number) =>
+  r > MAX_ROUNDS || (r > WHOLE_ROUND && !st.secondOpus && !st.reviewDue && !pending(st));
+/** Whether findings or decisions of other designs wait for the design's next fix. */
+export const hasInbox = (st: DesignState) =>
+  st.inbox.findings.length > 0 || st.inbox.decisions.length > 0 || st.inbox.reports.length > 0;
 /** Requests that the project hands out to the owner (they could not be measured here) */
 export const handout: { design: string; id: string; why: string }[] = [];
 /** The requests that could not be measured here, waiting to become questions of kind "unmeasurable" */

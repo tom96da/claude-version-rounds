@@ -10,7 +10,7 @@ import { wholeUnmeasured } from "./measure.ts";
 import { reviewPrompt, wholePrompt } from "./prompts.ts";
 import { REVIEW_SCHEMA, WHOLE_SCHEMA } from "./schemas.ts";
 import type { DesignState, Finding } from "./state.ts";
-import { fail, live, roundOf } from "./state.ts";
+import { fail, live } from "./state.ts";
 
 /** A finding as a reviewer gives it, before the script gives it an id. */
 type ReviewItem = {
@@ -106,7 +106,7 @@ export async function reviewOne(
   return { report: rev.report, findings, own: rev.unmeasured.length ? st : null };
 }
 /**
- * One Fable run covers every design at its round 5 in the same tick and reads the whole set. U's
+ * One Fable run covers every design written first, at its round 5, and reads the whole set. U's
  * own round 5 is a whole review again; its label keeps U's own round.
  */
 export const wholeRuns: {
@@ -116,17 +116,11 @@ export const wholeRuns: {
   other: number;
   round: number;
 }[] = [];
-export async function reviewWhole(
-  group: DesignState[],
-  tick: number,
-): Promise<ReviewResult | null> {
-  phase("Whole review");
+export async function reviewWhole(group: DesignState[]): Promise<ReviewResult | null> {
   const letters = group.map((s) => s.letter);
   const report = `${DIR}/reviews/whole-fable${wholeRuns.length ? "-" + letters.join("") : ""}.md`;
   const label =
-    group.length === 1
-      ? `review ${letters[0]} r${roundOf(group[0], tick)} fable`
-      : "whole review fable";
+    group.length === 1 ? `review ${letters[0]} r${group[0].round} fable` : "whole review fable";
   const files = live()
     .map((s) => s.file)
     .join(", ");

@@ -6,7 +6,8 @@ import { DIR, FIXER_RULES, FLOW, GOAL } from "./config.ts";
 import { classifyPrompt, fixPrompt } from "./prompts.ts";
 import { FIX_SCHEMA } from "./schemas.ts";
 import type { DesignReply, DesignState, Finding } from "./state.ts";
-import { absorb, fail, live, roundOf } from "./state.ts";
+import { absorb, fail, live } from "./state.ts";
+import { news } from "./wait.ts";
 
 /** The fixer's answer to one finding id. */
 type Resolution = NonNullable<DesignReply["resolutions"]>[number];
@@ -57,10 +58,7 @@ export async function fixCall(
   }
   return resolved;
 }
-/**
- * A finding goes to the fixer of the design it names. All findings of a tick for one design go to
- * one fixer call, so two agents never edit one design at once.
- */
+/** Findings with no written design to go to, waiting for a decision. */
 export const unrouted: (Finding & { report: string })[] = [];
 /** The findings of one review run and the report they are in. */
 export interface ReviewResult {
@@ -71,53 +69,53 @@ export interface ReviewResult {
   /** The design whose own review left claims unmeasured. */
   own: DesignState | null;
 }
-export async function fixAll(results: ReviewResult[], tick: number) {
-  const byLetter = new Map<
-    string,
-    { st: DesignState; reports: Set<string>; findings: Finding[] }
-  >();
-  const entry = (st: DesignState) => {
-    let e = byLetter.get(st.letter);
-    if (!e) byLetter.set(st.letter, (e = { st, reports: new Set(), findings: [] }));
-    return e;
-  };
-  for (const res of results) {
-    for (const f of res.findings) {
-      const st = live().find((s) => s.letter === f.design);
-      if (!st) {
-        unrouted.push({ report: res.report, ...f });
-        continue;
-      }
-      const e = entry(st);
-      e.findings.push(f);
-      e.reports.add(res.report);
+/**
+ * A finding goes to the inbox of the design it names, and waits for that design's next fix; a
+ * design whose lane waits for news is woken.
+ *
+ * @param res - the findings of one review run
+ */
+export function route(res: ReviewResult) {
+  const touched = new Set<DesignState>();
+  for (const f of res.findings) {
+    const st = live().find((s) => s.letter === f.design);
+    if (!st) {
+      unrouted.push({ report: res.report, ...f });
+      continue;
     }
-    // an unmeasured claim of a design's own review becomes a request of that design
-    if (res.own) entry(res.own).reports.add(res.report);
+    st.inbox.findings.push(f);
+    if (!st.inbox.reports.includes(res.report)) st.inbox.reports.push(res.report);
+    touched.add(st);
   }
-  await parallel(
-    [...byLetter.values()].map(({ st, reports, findings }) => async () => {
-      const label = `fix ${st.letter} r${roundOf(st, tick)}`;
-      const resolved = await fixCall(st, label, fixPrompt(st.d, [...reports], findings), findings, [
-        ...reports,
-      ]);
-      for (const f of findings) {
-        const res = resolved.get(f.id);
-        if (!res)
-          st.unclassified.push({
-            round: roundOf(st, tick),
-            id: f.id,
-            content: f.content,
-            score: f.score,
-          });
-        else if (res.resolution === "rejected")
-          st.rejected.push({ finding: f.content, evidence: res.evidence });
-        st.previous.push({
-          ...f,
-          resolution: res ? res.resolution : "unclassified",
-          resolutionEvidence: res ? res.evidence : undefined,
-        });
-      }
-    }),
-  );
+  // an unmeasured claim of a design's own review becomes a request of that design
+  if (res.own && !res.own.inbox.reports.includes(res.report)) {
+    res.own.inbox.reports.push(res.report);
+    touched.add(res.own);
+  }
+  for (const st of touched) news(st);
+}
+/**
+ * The findings in a design's inbox go to one fixer call, so two agents never edit one design at
+ * once.
+ *
+ * @param st - the design
+ */
+export async function fixInbox(st: DesignState) {
+  if (!st.inbox.findings.length && !st.inbox.reports.length) return;
+  const findings = st.inbox.findings.splice(0);
+  const reports = st.inbox.reports.splice(0);
+  const label = `fix ${st.letter} r${st.round}`;
+  const resolved = await fixCall(st, label, fixPrompt(st.d, reports, findings), findings, reports);
+  for (const f of findings) {
+    const res = resolved.get(f.id);
+    if (!res)
+      st.unclassified.push({ round: st.round, id: f.id, content: f.content, score: f.score });
+    else if (res.resolution === "rejected")
+      st.rejected.push({ finding: f.content, evidence: res.evidence });
+    st.previous.push({
+      ...f,
+      resolution: res ? res.resolution : "unclassified",
+      resolutionEvidence: res ? res.evidence : undefined,
+    });
+  }
 }
