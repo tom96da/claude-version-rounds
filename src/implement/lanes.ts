@@ -4,7 +4,7 @@
 import { limit, run } from "#core";
 
 import { cleanStep } from "./cleanup.ts";
-import { BASE, DIR, MAX_LANES, MAX_UNITS, REPO, ROOT, SC, TOOL } from "./config.ts";
+import { BASE, DIR, MAX_LANES, MAX_UNITS, REPO, ROOT, FLOW, TOOL } from "./config.ts";
 import type { Consulted } from "./consult.ts";
 import { args } from "./input.ts";
 import type { Unit } from "./input.ts";
@@ -53,7 +53,7 @@ import { runUnit } from "./unit.ts";
 export const makeWorktree = (lane: string, base = BASE) =>
   run(
     "haiku",
-    `Work in ${REPO}. When the directory ${wtOf(lane)} exists already as a worktree of the branch lane/${args.version}/${lane}, return ok true at once and run nothing. Otherwise run \`bash ${SC}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} ${lane} ${base}\` and return ok true when the last line it prints is "worktree ${wtOf(lane)}". It makes a worktree outside the project and runs the worktree setup of the project. Run no other command that changes the repository.`,
+    `Work in ${REPO}. When the directory ${wtOf(lane)} exists already as a worktree of the branch lane/${args.version}/${lane}, return ok true at once and run nothing. Otherwise run \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} ${lane} ${base}\` and return ok true when the last line it prints is "worktree ${wtOf(lane)}". It makes a worktree outside the project and runs the worktree setup of the project. Run no other command that changes the repository.`,
     { label: `worktree ${lane}`, role: "runner", phase: "Setup", schema: GIT_SCHEMA },
   );
 /**

@@ -17,7 +17,7 @@ import {
   RECOVERY_MODEL,
   REPO,
   ROOT,
-  SC,
+  FLOW,
   TOOL,
   TRAILER,
   UNIT_CHECK_ROUNDS,
@@ -173,7 +173,7 @@ export const auditPrompt = (
   n: number,
 ) => `Work in ${REPO}. You audit the claim of an implementer that unit ${u.id} of ${args.version} needs no change.
 ${readingText(readList("reviewer", u.id), u.id)}
-Your throwaway worktree: make it with \`bash ${SC}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} audit-${u.id}-${n} lane/${args.version}/${lane}\` (a copy of the lane at its head; it is ${ROOT}/wt/audit-${u.id}-${n}). The lane worktree is ${wtOf(lane)}. ${ENV(`${ROOT}/target-audit-${u.id}-${n}`)}.
+Your throwaway worktree: make it with \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} audit-${u.id}-${n} lane/${args.version}/${lane}\` (a copy of the lane at its head; it is ${ROOT}/wt/audit-${u.id}-${n}). The lane worktree is ${wtOf(lane)}. ${ENV(`${ROOT}/target-audit-${u.id}-${n}`)}.
 Read the design ${u.design} section ${u.section} and the unit ${JSON.stringify(u)}. The claim of the implementer: ${JSON.stringify({ reason: impl.noChangeReason || "", report: impl.report })}.
 The results file: ${DIR}/measure-results-audit-${u.id}-${n}.md.
 Final reply: the schema.`;

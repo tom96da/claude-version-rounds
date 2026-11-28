@@ -59,8 +59,16 @@ export interface DoneUnit {
   subject?: string;
 }
 
-/** The project file, merged into the input by merge-args.mjs. */
-export interface Project {
+/** The project rules each role reads, by role. */
+export interface ImplementRules {
+  /** The files every agent reads. */
+  common: string[];
+  /** The project rules of each role. */
+  roles: Record<string, string[]>;
+}
+
+/** What the implementation round reads of the project file. */
+export interface ImplementProject {
   /** The prefix of the run directory. */
   runDirPrefix: string;
   /** The build environment of an agent, with `<target>` for its build directory. */
@@ -122,17 +130,9 @@ export interface ImplementArgs {
   /** The designs, with their chapters in the goal file. */
   designs?: { file: string; chapter: string }[];
   /** The project rules of the roles. */
-  rules: { common: string[]; roles: Record<string, string[]> };
-  /** The project file. */
-  project: Project;
-  /** The free disk below which a lane stops, in GB. */
-  minFreeGB?: number;
-  /** What a clean removes from a lane target. */
-  cleanTarget?: string;
-  /** The unit whose build the bench compares with. */
-  benchFrom?: string;
-  /** The bench gets the whole machine. */
-  benchAlone?: boolean;
+  rules: ImplementRules;
+  /** The project file, merged into the input by merge-args.mjs. */
+  project: ImplementProject;
   /** The lanes in progress at once. */
   maxLanes?: number;
   /** The units running at once. */
@@ -147,6 +147,14 @@ export interface ImplementArgs {
   maxMeasure?: number;
   /** The rounds of asking the adviser for one call; no limit when absent. */
   maxAskRounds?: number;
+  /** The free disk below which a lane stops, in GB. */
+  minFreeGB?: number;
+  /** What a clean removes from a lane target. */
+  cleanTarget?: string;
+  /** The unit whose build the bench compares with. */
+  benchFrom?: string;
+  /** The bench gets the whole machine. */
+  benchAlone?: boolean;
 }
 
 /** The input of the Workflow call, checked by config.ts. */

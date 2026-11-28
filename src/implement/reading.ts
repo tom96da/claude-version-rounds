@@ -4,7 +4,7 @@
 import { feedbackCopy } from "#core";
 import type { ReadEntry } from "#core";
 
-import { DIR, GOAL, LEDGER, SC, abs, chapterOf } from "./config.ts";
+import { DIR, GOAL, LEDGER, FLOW, abs, chapterOf } from "./config.ts";
 import { args } from "./input.ts";
 import { plan } from "./plan.ts";
 
@@ -40,9 +40,9 @@ export const notices: Record<string, string> = {};
 export const readList = (role: string, fb: string | undefined): ReadEntry[] =>
   [
     ...new Set([
-      `${SC}/roles/common.md`,
-      ...(ROLE_BEFORE[role] || []).map((r) => `${SC}/roles/${r}.md`),
-      `${SC}/roles/${ROLE_FILE[role] || role}.md`,
+      `${FLOW}/roles/common.md`,
+      ...(ROLE_BEFORE[role] || []).map((r) => `${FLOW}/roles/${r}.md`),
+      `${FLOW}/roles/${ROLE_FILE[role] || role}.md`,
       ...[...args.rules.common, ...args.rules.roles[role]]
         .filter((p) => p !== FEEDBACK_ENTRY)
         .map((p) => abs(p.replaceAll("<outDir>", args.outDir))),
