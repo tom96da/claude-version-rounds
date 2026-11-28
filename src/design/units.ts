@@ -1,9 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { once } from "../core/run.ts";
 import { DIR, GOAL, REPO, U, chapterText } from "./config.ts";
 import { call } from "./core/call.ts";
-import { run } from "./core/run.ts";
 import { unrouted } from "./fix.ts";
 import {
   UNITS_HEAD,
@@ -53,7 +53,7 @@ export async function checkUnits() {
   let unitsCheck = null;
   for (let i = 1; i <= 3; i++) {
     phase("Units");
-    unitsCheck = await run(
+    unitsCheck = await once(
       "haiku",
       `Work in ${REPO}. Run \`node ${REPO}/${args.toolsDir}/check-units.mjs ${UNITS_JSON}\`, edit nothing, and return the JSON that it prints as it is (ok, errors, warnings). When the command cannot run, return ok false and the error text in errors.`,
       { label: `check units.json ${i}`, phase: "Units", schema: UNITS_CHECK_SCHEMA },

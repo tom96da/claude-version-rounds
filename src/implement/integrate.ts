@@ -9,7 +9,6 @@ import { consult } from "./consult.ts";
 import { call } from "./core/call.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
 import { readList, readingText } from "./core/reads.ts";
-import { run } from "./core/run.ts";
 import { copyFeedback, unitCommit } from "./core/runner.ts";
 import {
   ONE_LANE,
@@ -24,6 +23,7 @@ import {
 } from "./plan.ts";
 import { guard, recover } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
+import { run } from "./run.ts";
 import { GIT_SCHEMA, INTEGRATE_SCHEMA } from "./schemas.ts";
 import {
   baseOf,

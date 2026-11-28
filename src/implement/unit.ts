@@ -23,7 +23,6 @@ import { advise } from "./core/advice.ts";
 import { call } from "./core/call.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
 import { notices, readList, readingText } from "./core/reads.ts";
-import { run } from "./core/run.ts";
 import { copyFeedback, unitCommit } from "./core/runner.ts";
 import { decide, measurePrompt } from "./decide.ts";
 import { foldText, settle } from "./fix.ts";
@@ -40,6 +39,7 @@ import {
   consultAndCarry,
 } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
+import { run } from "./run.ts";
 import {
   AUDIT_SCHEMA,
   COMMIT_SCHEMA,

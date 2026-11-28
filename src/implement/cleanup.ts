@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { OUT, REPO, ROOT, P, TOOL } from "./config.ts";
-import { run } from "./core/run.ts";
 import { unitCommit } from "./core/runner.ts";
 import { lanes, targetOf, wtOf } from "./plan.ts";
 import { recover } from "./recovery.ts";
+import { run } from "./run.ts";
 import { CLEAN_SCHEMA, GATHER_SCHEMA } from "./schemas.ts";
 import { madeLines, report, records, audits } from "./state.ts";
 

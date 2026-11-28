@@ -5,13 +5,13 @@ import { checkLoop, nextCheckSeq } from "./checks.ts";
 import { cleanupLanes } from "./cleanup.ts";
 import { BASE, DIR, P, REPO, ROOT, TOOLS } from "./config.ts";
 import { readFailures } from "./core/reads.ts";
-import { run } from "./core/run.ts";
 import { copyFeedback, unitCommit } from "./core/runner.ts";
 import { STAGE_TARGET, STAGE_WT, cleaned, held, integrate, prOutcome } from "./integrate.ts";
 import { laneRuns, refusedRewinds, schedule } from "./lanes.ts";
 import { ONE_LANE, lanes, plan, planWarnings } from "./plan.ts";
 import { guardAtStart } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
+import { run } from "./run.ts";
 import { GIT_SCHEMA, LOG_SCHEMA, STRS } from "./schemas.ts";
 import { bump, madeLines, prStarted, records, report, until } from "./state.ts";
 

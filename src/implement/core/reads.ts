@@ -3,8 +3,8 @@
 
 import { DIR, GOAL, LEDGER, REPO, SC, TOOLS, abs, chapterOf } from "../config.ts";
 import { plan } from "../plan.ts";
+import { run } from "../run.ts";
 import { GIT_SCHEMA } from "../schemas.ts";
-import { run } from "./run.ts";
 
 /**
  * A unit names the chapter of its design, a PR the chapters of its units' designs, the whole review

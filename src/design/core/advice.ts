@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { limit } from "../../core/limit.ts";
+import { once } from "../../core/run.ts";
 import { ADVISER_RULES, DIR, FLOW, GOAL, REPO, chapterText } from "../config.ts";
 import { READS, checkedCall } from "./reads.ts";
-import { run } from "./run.ts";
 
 export const ASK_KINDS = args.askKinds;
 export const ASKS = {
@@ -36,7 +36,7 @@ export const askSeq = {};
 export const oneAdviceEntry = limit(1);
 export const appendAdvice = (entry) =>
   oneAdviceEntry(() =>
-    run(
+    once(
       "haiku",
       `Work in ${REPO}. Read only, except the one file you append to. Append one entry to ${DIR}/ADVICE.md (create it when it does not exist): the next id (A1, A2, ... after the last one in the file), then these fields, each on its own line: design, asker, kind, model, question, advice, basis. Edit nothing else and run no git command.
 Entry: ${JSON.stringify(entry)}

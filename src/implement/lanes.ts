@@ -4,7 +4,6 @@
 import { limit } from "../core/limit.ts";
 import { cleanStep } from "./cleanup.ts";
 import { BASE, DIR, MAX_LANES, MAX_UNITS, REPO, ROOT, SC, TOOL } from "./config.ts";
-import { run } from "./core/run.ts";
 import { covered, held, integrate, prIndexOf, snaps, waitsForPr } from "./integrate.ts";
 import {
   ONE_LANE,
@@ -19,6 +18,7 @@ import {
   wtOf,
 } from "./plan.ts";
 import { nextSaveSeq, recover } from "./recovery.ts";
+import { run } from "./run.ts";
 import { GIT_SCHEMA } from "./schemas.ts";
 import {
   baseOf,

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { once } from "../../../core/run.ts";
 import { LEDGER, REPO } from "../../config.ts";
-import { run } from "../run.ts";
 import { LEDGER_SCHEMA } from "./schema.ts";
 
 export const qSeq = {};
@@ -16,7 +16,7 @@ export const appendLedger = async (q, d, label) => {
     citations: d.citations || [],
     measurements: d.measurements || [],
   });
-  const lg = await run(
+  const lg = await once(
     "haiku",
     `Work in ${REPO}. Read only, except the one file you append to.
 1. Run this command exactly as written and keep its output (one JSON line):

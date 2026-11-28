@@ -1,8 +1,10 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import type { Model } from "../../core/limit.ts";
+import type { RunOptions } from "../../core/run.ts";
+import { run } from "../run.ts";
 import { readCheck, readFailures, readsText, withReads } from "./reads.ts";
-import { run } from "./run.ts";
 
 /**
  * A reply that asks (questions, adviser requests, the outcome "advice") has stopped early: it is
@@ -14,7 +16,11 @@ export const asking = (out) =>
   (out.questions || []).length > 0 ||
   (out.adviceRequests || []).length > 0 ||
   out.outcome === "advice";
-export const call = async (model, prompt, { reads, ...opts }) => {
+export const call = async (
+  model: Model,
+  prompt: string,
+  { reads, ...opts }: RunOptions & { reads: string[]; schema: object },
+) => {
   const full = prompt + readsText(reads);
   const o = { ...opts, schema: withReads(opts.schema) };
   const out = await run(model, full, o);

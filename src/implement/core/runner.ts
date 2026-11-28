@@ -3,10 +3,10 @@
 
 import { oneFile } from "../../core/limit.ts";
 import { DIR, REPO, SC } from "../config.ts";
+import { run } from "../run.ts";
 import { GIT_SCHEMA } from "../schemas.ts";
 import { report } from "../state.ts";
 import { fbOf } from "./reads.ts";
-import { run } from "./run.ts";
 
 /**
  * A runner copies FEEDBACK.md to <outDir>/feedback/<key>.md at the start of a unit, a PR stage or

@@ -3,11 +3,11 @@
 
 import { oneFile } from "../../core/limit.ts";
 import { DIR, REPO } from "../config.ts";
+import { run } from "../run.ts";
 import { ADVICE_SCHEMA, GIT_SCHEMA } from "../schemas.ts";
 import { report } from "../state.ts";
 import { call } from "./call.ts";
 import { readList, readingText } from "./reads.ts";
-import { run } from "./run.ts";
 
 /**
  * ---------- the adviser ---------- The adviser advises and decides nothing. Its calls have no

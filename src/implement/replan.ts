@@ -4,7 +4,6 @@
 import { oneFile } from "../core/limit.ts";
 import { DIR, REPO, TOOLS } from "./config.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
-import { run } from "./core/run.ts";
 import {
   clone,
   closureAll,
@@ -19,6 +18,7 @@ import {
   sortPrs,
   unitById,
 } from "./plan.ts";
+import { run } from "./run.ts";
 import { GIT_SCHEMA } from "./schemas.ts";
 import {
   bump,
