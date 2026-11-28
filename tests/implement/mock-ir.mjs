@@ -20,6 +20,7 @@ const SCENARIOS = [
   "failA1",
   "retryA1",
   "manyAsks",
+  "selfCheck",
   "opusLimit",
   "guardNoJson",
   "readcheckRetry",
@@ -645,6 +646,15 @@ const agent = async (prompt, opts) => {
     r = await agent0(prompt, opts);
   } finally {
     if (opts.model === "opus") opusRunning--;
+  }
+  // under selfCheck an agent checks its own reading as its prompt tells it to
+  if (scenario === "selfCheck" && r && /\n\{"expected": \[.*\], "reads": READS\}\n/.test(prompt)) {
+    const items = (r.reads || []).map((x) => ({
+      file: x.file,
+      ok: x.linesRead === x.totalLines,
+      reason: x.linesRead === x.totalLines ? "" : `linesRead ${x.linesRead}`,
+    }));
+    r = { ...r, readCheck: { ok: items.every((x) => x.ok), errors: [], items } };
   }
   // the decision agent appends its own decision when its prompt tells it to
   if (opts.label.startsWith("decide ")) {
@@ -2259,6 +2269,12 @@ if (
 if (maxOpusRunning > (args.maxOpus ?? args.project.maxOpus ?? 2))
   bad(`${maxOpusRunning} OPUS AGENTS AT ONCE`);
 if (scenario === "opusLimit" && maxOpusRunning !== 1) bad(`OPUS LIMIT NOT USED ${maxOpusRunning}`);
+// an agent that returns the JSON of its own reading check needs no runner
+if (scenario === "selfCheck" && labels.some((x) => x.startsWith("readcheck ")))
+  bad(
+    "RUNNER CHECKS A SELF CHECKED REPLY " +
+      labels.filter((x) => x.startsWith("readcheck ")).slice(0, 3),
+  );
 // every call that gives no answer is run once more as "<label> retry", and a retry is not run again
 const nullsOf = (l) => replies.filter((x) => x.l === l && x.r === null).length;
 const notRetried = [

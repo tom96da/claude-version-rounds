@@ -3,8 +3,16 @@
 
 import { appendedText } from "./ledger.ts";
 import type { Model } from "./limit.ts";
-import type { ObjectSchema, ReadEntry, WithReads } from "./reads.ts";
-import { readCheck, readsSchema, readsText, withReads } from "./reads.ts";
+import type { CheckReadsOutput, ObjectSchema, ReadEntry, WithReads } from "./reads.ts";
+import {
+  CHECK_READS,
+  readCheck,
+  readResult,
+  readsSchema,
+  readsText,
+  selfCheckText,
+  withReads,
+} from "./reads.ts";
 import type { RunOptions, WithSchema } from "./run.ts";
 import { phaseOf, run } from "./run.ts";
 import type { FromSchema } from "./schema.ts";
@@ -68,10 +76,11 @@ export function asking(out: unknown) {
 }
 
 /**
- * Calls one agent and checks the files its reply says it read. A reply that asks is returned
- * unchecked, and the reply that continues is checked. A failed check gets one "<label> reread" call;
- * a second failure is recorded and the reply is used as it is. A check that gave no answer is
- * recorded, and the reply it was to check is used.
+ * Calls one agent and checks the files its reply says it read. The agent runs check-reads.mjs
+ * before it starts the task and returns its output as `readCheck`; a runner checks a reply without
+ * one. A reply that asks is returned unchecked, and the reply that continues is checked. A failed
+ * check gets one "<label> reread" call; a second failure is recorded and the reply is used as it
+ * is. A check that gave no answer is recorded, and the reply it was to check is used.
  *
  * @param model - the model of the call
  * @param prompt - the prompt of the agent
@@ -86,11 +95,15 @@ export async function call<const S extends ObjectSchema>(
   tail = "",
 ): Promise<FromSchema<WithReads<S, typeof READS>> | null> {
   const { reads, scope: _scope, owners: _owners, ...rest } = opts;
-  const agentOpts = { ...rest, schema: withReads(opts.schema, READS) };
+  const withList = withReads(opts.schema, READS);
+  const schema = { ...withList, properties: { ...withList.properties, readCheck: CHECK_READS } };
+  const agentOpts = { ...rest, schema };
   const owners = opts.owners || [opts.scope];
-  const full = prompt + readsText(reads) + tail;
-  const check = (out: unknown, again: boolean) =>
-    readCheck({
+  const full = prompt + readsText(reads) + selfCheckText(place.checker, place.repo, reads) + tail;
+  const check = async (out: unknown, again: boolean) => {
+    const own = field(out, "readCheck") as CheckReadsOutput | undefined;
+    if (own && typeof own.ok === "boolean") return readResult({ ...own, errors: own.errors || [] });
+    return readCheck({
       label: `readcheck ${opts.label}${again ? " reread" : ""}`,
       phase: phaseOf(opts),
       repo: place.repo,
@@ -98,6 +111,7 @@ export async function call<const S extends ObjectSchema>(
       expected: reads,
       reads: readsOf(out),
     });
+  };
   const failed = (reasons: string[]) => {
     for (const s of owners) readFailures.push({ scope: s, label: opts.label, reasons });
   };

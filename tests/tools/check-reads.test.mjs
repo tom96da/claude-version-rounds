@@ -104,3 +104,36 @@ test("without a root the files are read from the working directory", () => {
   );
   assert.equal(r.ok, true, JSON.stringify(r));
 });
+
+test("a short read names the lines after it as unread", () => {
+  const r = check({
+    expected: [{ file }],
+    reads: [{ file, linesRead: 10, totalLines: lines.length, quote: last }],
+  });
+  assert.equal(r.items[0].unread, `11-${lines.length}`);
+  assert.match(r.items[0].reason, new RegExp(`^lines 11-${lines.length} not read`));
+});
+
+test("a quote in the first half names the whole part as unread", () => {
+  const part = `1-${lines.length}`;
+  const r = check({
+    expected: [{ file, part }],
+    reads: [{ file, part, linesRead: lines.length, totalLines: lines.length, quote: lines[0] }],
+  });
+  assert.equal(r.items[0].unread, part);
+});
+
+test("a file missing from reads names all its lines as unread", () => {
+  const r = check({ expected: [{ file }], reads: [] });
+  assert.equal(r.items[0].unread, `1-${lines.length}`);
+  assert.match(r.items[0].reason, /not in reads/);
+});
+
+test("a read that counts more lines than the file has names nothing unread", () => {
+  const r = check({
+    expected: [{ file }],
+    reads: [{ file, linesRead: lines.length + 10, totalLines: lines.length, quote: last }],
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.items[0].unread, undefined);
+});

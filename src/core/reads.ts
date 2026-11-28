@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { runTool, stdin, toolSchema } from "./runner.ts";
+import type { FromSchema } from "./schema.ts";
 
 /** A file of a reading list, with the line range to read when only a part is named. */
 export interface ReadEntry {
@@ -107,16 +108,58 @@ export interface ReadResult {
 }
 
 /** The JSON check-reads.mjs prints. */
-const CHECK_READS = toolSchema({
+export const CHECK_READS = toolSchema({
   items: {
     type: "array",
     items: {
       type: "object",
-      properties: { file: { type: "string" }, ok: { type: "boolean" }, reason: { type: "string" } },
+      properties: {
+        file: { type: "string" },
+        ok: { type: "boolean" },
+        reason: { type: "string" },
+        unread: { type: "string" },
+      },
       required: ["file", "ok"],
     },
   },
 });
+
+/** What check-reads.mjs prints. */
+export type CheckReadsOutput = FromSchema<typeof CHECK_READS>;
+
+/**
+ * The result of a reading check from the output of check-reads.mjs.
+ *
+ * @param v - the output
+ * @returns the result
+ */
+export function readResult(v: CheckReadsOutput): ReadResult {
+  if (v.notRun) return { ran: false, ok: false, reasons: v.errors };
+  return {
+    ran: true,
+    ok: v.ok,
+    reasons: [
+      ...v.errors,
+      ...(v.items || []).filter((x) => !x.ok).map((x) => `${x.file}: ${x.reason}`),
+    ],
+  };
+}
+
+/**
+ * The text that has the agent check its own reading before it starts the task.
+ *
+ * @param checker - the path of check-reads.mjs
+ * @param repo - the repository the checker reads
+ * @param expected - the reading list of the prompt
+ * @returns the text, starting with a line break
+ */
+export function selfCheckText(checker: string, repo: string, expected: ReadEntry[]) {
+  return `
+Before you start the task, read the listed files and check your reading: run this command with your "reads" in place of READS. When it names lines not read, read them, correct "reads" and run it again until it passes. Only then start the task, and return the last JSON it printed, unchanged, as "readCheck".
+node ${checker} ${repo} <<'READS_JSON'
+{"expected": ${JSON.stringify(expected)}, "reads": READS}
+READS_JSON`;
+}
 
 /**
  * Has a runner check the `reads` field of a reply with check-reads.mjs. A check whose runner gave
@@ -134,13 +177,5 @@ export async function readCheck(check: ReadCheckOptions): Promise<ReadResult> {
     check.phase,
   );
   if (v === null) return { ran: false, ok: false, reasons: ["the reading check gave no answer"] };
-  if (v.notRun) return { ran: false, ok: false, reasons: v.errors };
-  return {
-    ran: true,
-    ok: v.ok,
-    reasons: [
-      ...v.errors,
-      ...(v.items || []).filter((x) => !x.ok).map((x) => `${x.file}: ${x.reason}`),
-    ],
-  };
+  return readResult(v);
 }

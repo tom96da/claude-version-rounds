@@ -484,6 +484,13 @@ const SCENARIOS = {
       reply: { reads: [{ file: "RULES.md", linesRead: 10, totalLines: 40, quote: "a line" }] },
     },
   ],
+  // the agents run check-reads themselves and return its JSON, so no runner checks; A's writer reads short once
+  selfCheck: [
+    {
+      on: "^write A opus$",
+      reply: { reads: [{ file: "RULES.md", linesRead: 10, totalLines: 40, quote: "a line" }] },
+    },
+  ],
   readsTwice: [
     {
       on: "^write A opus( reread)?$",
@@ -620,18 +627,21 @@ const basisOf = (prompt) =>
 const readsOf = (prompt) =>
   JSON.parse(/<<'READS_JSON'\n(.*)\nREADS_JSON/s.exec(prompt)?.[1] || "{}");
 const gateAnswered = new Set(); // designs whose first measurement pass was answered
+const checkReads = (inp) => {
+  const items = (inp.reads || []).map((r) => ({
+    file: r.file,
+    ok: r.linesRead === r.totalLines && !String(r.quote).includes("FIRSTLINE"),
+    reason: r.linesRead === r.totalLines ? "the quote is on line 1" : `linesRead ${r.linesRead}`,
+  }));
+  return { ok: items.every((x) => x.ok), errors: [], items };
+};
+// the reading list an agent's prompt asks it to check itself
+const selfExpected = (prompt) =>
+  JSON.parse(/\n\{"expected": (\[.*?\]), "reads": READS\}\n/.exec(prompt)?.[1] || "null");
 const COMMON = [
   {
     on: "^readcheck ",
-    reply: (prompt) => {
-      const items = (readsOf(prompt).reads || []).map((r) => ({
-        file: r.file,
-        ok: r.linesRead === r.totalLines && !String(r.quote).includes("FIRSTLINE"),
-        reason:
-          r.linesRead === r.totalLines ? "the quote is on line 1" : `linesRead ${r.linesRead}`,
-      }));
-      return { ok: items.every((x) => x.ok), errors: [], items };
-    },
+    reply: (prompt) => checkReads(readsOf(prompt)),
   },
   {
     on: "^measure ",
@@ -674,6 +684,7 @@ const PLAN = {
   decideNoAnswer: ["runnerAppends"],
   rereadChangesDecision: ["supersedes"],
   askRepeat: ["askRounds", "allAnswers"],
+  selfCheck: ["selfChecked"],
   askRoundLimit: ["askRounds"],
 };
 
@@ -794,6 +805,10 @@ const agent = async (prompt, opts) => {
   calls.push(c);
   await new Promise((r) => setTimeout(r, model === "opus" || model === "fable" ? 3 : 1));
   c.reply = answer(l, prompt, opts.schema);
+  // under selfCheck the agent checks its own reading as its prompt tells it to
+  const expected = selfExpected(prompt);
+  if (scenario === "selfCheck" && c.reply?.reads && expected)
+    c.reply = { ...c.reply, readCheck: checkReads({ expected, reads: c.reply.reads }) };
   // the decision agent appends its own decision when its prompt tells it to
   if (l.startsWith("decide ")) {
     const a = deciderAppends(prompt, c.reply, () => `D${++entries}`);
@@ -938,6 +953,12 @@ check(false, "no two fixers edit one design at once", !overlaps.length, overlaps
 
 const SCHEDULE = ["sonnet", "sonnet", "opus", "sonnet", "fable", "sonnet", "sonnet", "sonnet"];
 const planChecks = {
+  // an agent that returns the JSON of its own reading check needs no runner, and a failed one is reread
+  selfChecked: () => {
+    const runners = calls.filter((c) => c.label.startsWith("readcheck ")).length;
+    const reread = calls.some((c) => c.label === "write A opus reread");
+    return [!runners && reread, `${runners} runner checks, reread ${reread}`];
+  },
   // the designer continues with every answer so far, so its second continuation carries both
   allAnswers: () => {
     const last = calls.filter((c) => c.label === "write A asked").at(-1);

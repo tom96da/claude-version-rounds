@@ -4,8 +4,9 @@
 // design (whole<letter>r<N>-<n> for its Fable round) and whole<letters>r5-<n> for "whole review fable", production first.
 const SCHEDULE = ["sonnet", "sonnet", "opus", "sonnet", "fable", "sonnet", "sonnet", "sonnet"];
 
+// the reading list of a check, from the input of a runner or from the self check that an agent's prompt asks for
 const readsExpected = (prompt) =>
-  JSON.parse(/<<'READS_JSON'\n(.*)\nREADS_JSON/s.exec(prompt || "")?.[1] || "{}").expected || [];
+  JSON.parse(/\{"expected": ?(\[.*?\]), ?"reads"/s.exec(prompt || "")?.[1] || "[]");
 
 export function extraChecks({
   calls,
@@ -828,9 +829,9 @@ export function extraChecks({
   // everyReplyReadChecked: each writer, fixer, reviewer and decision agent reply is followed by a reading check
   // (a decision reply is a "decide <letter> <n>" call with an optional "round<k>", "fable" or "form" ending)
   // a reading check and its retry are one check
-  const rcCount = calls.filter(
-    (c) => c.label.startsWith("readcheck ") && !c.label.endsWith(" retry"),
-  ).length;
+  const rcCount =
+    calls.filter((c) => c.label.startsWith("readcheck ") && !c.label.endsWith(" retry")).length +
+    calls.filter((c) => c.reply?.readCheck).length;
   // a reply that asks the adviser, or a decision that asks for advice, is not read-checked (the reply
   // that continues with the advice is)
   const asksAdviser = (c) =>
@@ -915,7 +916,9 @@ export function extraChecks({
       if (c.prompt.includes(rule)) upBad.push(`${c.label}: carries "${rule}"`);
     const rc = c.reply && calls.find((k) => k.label === `readcheck ${c.label}` && k.start > c.end);
     if (!c.reply) continue; // a failed call is not read-checked
-    const exp = rc ? readsExpected(rc.prompt).map((e) => e.file) : [];
+    const exp = (
+      rc ? readsExpected(rc.prompt) : c.reply.readCheck ? readsExpected(c.prompt) : []
+    ).map((e) => e.file);
     for (const f of [
       `${args.flowDir}/roles/units-writer.md`,
       ...(args.rules.roles.unitsWriter || []),
