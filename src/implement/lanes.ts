@@ -168,11 +168,11 @@ export async function prStage(u: Unit, lane: string) {
   return u.id;
 }
 /**
- * Carries out a rewind. The range (the unit, the later units of its lane and the fork branches that go with
- * them) is drained first (none of it starts, the running ones finish). Then the recovery role saves
- * the edits, backs up the lane, removes the child worktrees of the range and resets the lane, and
- * the state of the range is set back, with what the earliest join or rebase of a unit of the range
- * recorded (the commits it moved, what the line held, the commit it sat on).
+ * Carries out a rewind. The range (the unit, the later units of its lane and the fork branches that
+ * go with them) is drained first (none of it starts, the running ones finish). Then the recovery
+ * role saves the edits, backs up the lane, removes the child worktrees of the range and resets the
+ * lane, and the state of the range is set back, with what the earliest join or rebase of a unit of
+ * the range recorded (the commits it moved, what the line held, the commit it sat on).
  *
  * @param lane - the lane
  * @param u - the unit that asked
@@ -459,10 +459,10 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
   }
 }
 /**
- * The lane queue runs at most MAX_LANES lanes at once, and a waiting lane starts when one has ended,
- * in this order: a lane that other lanes wait for first, then the longer one, then the order of the
- * plan. When every started lane waits for a lane that has not started, that lane starts over the
- * limit, and the start is reported as a warning.
+ * The lane queue runs at most MAX_LANES lanes at once, and a waiting lane starts when one has
+ * ended, in this order: a lane that other lanes wait for first, then the longer one, then the order
+ * of the plan. When every started lane waits for a lane that has not started, that lane starts over
+ * the limit, and the start is reported as a warning.
  */
 export async function schedule() {
   for (;;) {

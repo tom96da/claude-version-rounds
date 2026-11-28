@@ -286,7 +286,8 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
     return f ? f.content : "";
   };
   const isSuggestion = (id: string) => findings.find((x) => x.id === id)?.kind === "suggestion";
-  // a suggestion that is declined or not answered is listed with the suggestions, never as unresolved
+  // a suggestion that is declined or not answered is listed with the suggestions, never as
+  // unresolved
   const open = (id: string, reason: string) => {
     const f: Partial<ReviewFinding> = findings.find((x) => x.id === id) || {};
     if (isSuggestion(id))

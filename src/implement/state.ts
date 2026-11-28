@@ -128,16 +128,19 @@ export const report: Report & WrittenLists = {
   finalCommits: [],
   bench: [],
   skipped: [],
-  // decisions that the owner reads afterwards, with their reasons, and features found technically impossible
+  // decisions that the owner reads afterwards, with their reasons, and features found
+  // technically impossible
   reportAfterwards: [],
   impossible: [],
   proposedStandards: [],
-  // the suggestions of the reviewers and the departures from the design that the implementers declared
+  // the suggestions of the reviewers and the departures from the design that the
+  // implementers declared
   suggestions: [],
   designDeviations: [],
   // every decision of the run, with its quoted basis and its entry in the decision record
   judgments: [],
-  // what failed and the run went on, the tests and parts left out, the suppressions, the adviser calls, the consultations
+  // what failed and the run went on, the tests and parts left out, the suppressions, the adviser
+  // calls, the consultations
   failures: [],
   leftOutTests: [],
   leftOutParts: [],
@@ -147,10 +150,10 @@ export const report: Report & WrittenLists = {
   stoppedLanes: [],
   // every change of the live plan (defer, move, split, rewind, the deferred dependents of a skip)
   planChanges: [],
-  // one lane: the free disk before and after each clean and what it removed
+  // with one lane, the free disk before and after each clean and what it removed
   disk: [],
-  // every call of the recovery role with its actions, the refused operations that the guard found, and how the
-  // dependents of a skipped unit went on
+  // every call of the recovery role with its actions, the refused operations that the guard found,
+  // and how the dependents of a skipped unit went on
   recovery: [],
   refused: [],
   cascade: [],
@@ -194,9 +197,14 @@ export const bump = () => {
   changed = new Promise<void>((r) => (wake = r));
   w();
 };
-export const until = async (cond: () => unknown) => {
+/**
+ * Waits until a condition holds, checking it again at every change of the state or of the plan.
+ *
+ * @param cond - the condition
+ */
+export async function until(cond: () => unknown) {
   while (!cond()) await changed;
-};
+}
 export const setDone = (id: string, rec: UnitRecord) => {
   records[id] = rec;
   bump();
@@ -216,9 +224,9 @@ export const shaBefore = (ids: string[], id: string, counts: (u: Unit) => boolea
   return null;
 };
 /**
- * The head a unit starts from, which is the commit of the last recorded unit before it on its line (a
- * branch, or the lane in the order of its commits, where a branch counts once it is joined), else
- * the commit the line sits on, else the run's base.
+ * The head a unit starts from, which is the commit of the last recorded unit before it on its line
+ * (a branch, or the lane in the order of its commits, where a branch counts once it is joined),
+ * else the commit the line sits on, else the run's base.
  */
 export const recordedHead = (lane: string, id: string) => {
   const u = unitById[id];

@@ -16,6 +16,7 @@ import { report } from "./state.ts";
 
 /** The number of the last checks run that a review started. */
 export let checkSeq = 0;
+/** The number of the next checks run. */
 export const nextCheckSeq = () => ++checkSeq;
 
 /** One step of the whole-repo checks. */
@@ -58,7 +59,16 @@ export interface CheckSite {
   foldNote?: string;
 }
 
-export const checkSteps = async (label: string, only: string[] | null, site: CheckSite) => {
+/**
+ * Has a runner run the whole-repo checks of a site and reads the steps from their summary. A step
+ * that the summary lacks counts as failed.
+ *
+ * @param label - the name of the run
+ * @param only - the steps of a rerun, or null for all
+ * @param site - the branch whose checks run
+ * @returns the steps, or null when the runner gave no answer
+ */
+export async function checkSteps(label: string, only: string[] | null, site: CheckSite) {
   const env = `BASE_REF=${site.base} ` + (only ? `ONLY="${only.join(" ")}" ` : "");
   const prompt = `Work in ${REPO}. First delete ${OUT}/${label}.out (rm -f), so that no old DONE line is left. Run the whole-repo checks of the worktree ${site.wt}${only ? " (only the steps " + only.join(", ") + ", a rerun; first wait 60 seconds with sleep 60, a failure may come from the machine)" : ""}: start \`${env}${PINNED ? `taskset -c ${REST_CPUS} ` : ""}bash ${TOOL.checks} ${site.wt} ${site.target} ${OUT} ${label}\` as a detached process that survives the end of your own turn (\`setsid nohup <the command> >/dev/null 2>&1 &\`). Then wait with \`for i in $(seq 1 27); do grep -q '^DONE' ${OUT}/${label}.out && break; sleep 20; done\`. When the line DONE has not come after the wait, return what the file holds. Return the whole text of ${OUT}/${label}.out, unchanged, as "summary". You judge nothing and edit nothing.`;
   const r = await heavy(() =>
@@ -71,7 +81,8 @@ export const checkSteps = async (label: string, only: string[] | null, site: Che
   );
   if (!r) return null;
   let text = String(r.summary || "");
-  // a run that has no DONE line yet is waited for by another agent (a wait is about 9 minutes), at most six times
+  // a run that has no DONE line yet is waited for by another agent (a wait is about 9 minutes), at
+  // most six times
   for (let i = 0; i < 6 && !/^DONE\s*$/m.test(text); i++) {
     const w = await run(
       "haiku",
@@ -95,13 +106,17 @@ export const checkSteps = async (label: string, only: string[] | null, site: Che
     .filter((x) => !have.has(x))
     .map((x) => ({ step: x, exit: 1, warnings: 0, command: "(missing from the summary)" }));
   return { steps: parsed.concat(missing) };
-};
+}
 
 /**
- * Site: {id, branch, wt, target, base, kind, phase, design, rounds}. Modes: "fix" settles the
- * formatting, checks, diagnoses and fixes (at most site.rounds rounds); "diagnose" does the same
- * once and returns the findings without fixing them; "none" only checks, with the rerun of a failed
- * step. Returns the steps that stay red and the findings of the diagnoser.
+ * Runs the whole-repo checks of a site in one of three modes. "fix" settles the formatting, checks,
+ * diagnoses and fixes (at most site.rounds rounds); "diagnose" does the same once and returns the
+ * findings without fixing them; "none" only checks, with the rerun of a failed step.
+ *
+ * @param site - the branch whose checks run
+ * @param inherited - the steps that already failed in the PR below, or null
+ * @param mode - "fix", "diagnose" or "none"
+ * @returns the steps that stay red and the findings of the diagnoser
  */
 export async function checkLoop(site: CheckSite, inherited: Step[] | null, mode = "fix") {
   const rounds = site.rounds || CHECK_ROUNDS;
@@ -195,7 +210,8 @@ Final reply: the schema.`,
       ...claimFindings,
     ];
     if (!findings.length) {
-      // the diagnoser found no cause: the adviser reads the logs, and its advice goes to the fixer as a finding
+      // the diagnoser found no cause, so the adviser reads the logs and its advice goes to the
+      // fixer as a finding
       const a = await advise(
         `${site.id} checks`,
         site.wt,

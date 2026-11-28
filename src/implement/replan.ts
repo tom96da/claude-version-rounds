@@ -89,7 +89,7 @@ export interface PlanAnswer {
   /** The quoted passages of the basis. */
   citations?: { file: string; line?: number; quote: string }[];
 }
-/** Where a plan change is asked: the unit of the ticket, the unit it runs, and its lane. */
+/** Where a plan change is asked, with the unit of the ticket, the unit it runs and its lane. */
 export interface Ticket {
   /** The unit of the ticket. */
   unit: string;
@@ -98,7 +98,9 @@ export interface Ticket {
   /** The lane of the ticket. */
   lane?: string;
 }
+/** The warnings of the last live plan, so a check reports only new ones. */
 export let knownWarnings = new Set<string>();
+/** The table of the live plan, as check-units.mjs reads it. */
 export const planFile = (p: Candidate) => ({
   ...Object.fromEntries(
     Object.entries(args).filter(([k]) => !["rules", "units", "prs", "done"].includes(k)),
@@ -106,13 +108,18 @@ export const planFile = (p: Candidate) => ({
   prs: p.prs,
   units: p.units,
 });
+/** The count of the plan checks. */
+export let planSeq = 0;
 /**
  * A runner writes the candidate and runs check-units.mjs on it; only a candidate without errors
  * becomes units.run.json. The file is for the report and for a later run; this run never reads it
  * back.
+ *
+ * @param cand - the candidate plan
+ * @param why - what the change is for, in the label
+ * @returns the errors and warnings of the check
  */
-export let planSeq = 0;
-export const checkPlan = async (cand: Candidate, why: string) => {
+export async function checkPlan(cand: Candidate, why: string) {
   const next = `${DIR}/units.run.next.json`;
   const v = await oneFile(() =>
     runTool(
@@ -128,9 +135,15 @@ node ${TOOLS}/check-units.mjs ${next} ${REPO}; rc=$?; if [ $rc = 0 ]; then mv ${
   if (!v)
     return { ok: false, errors: ["the runner of the plan check gave no answer"], warnings: [] };
   return { ok: v.ok, errors: v.errors, warnings: v.warnings || [] };
-};
-/** D: the answer, t: the ticket ({unit, own, lane}). Returns {problem} or the checked change. */
-export const planCandidate = async (d: PlanAnswer, t: Ticket): Promise<PlanResult> => {
+}
+/**
+ * Builds the candidate plan of a plan choice and checks it.
+ *
+ * @param d - the answer of the decision agent
+ * @param t - the ticket
+ * @returns the problem, or the checked change
+ */
+export async function planCandidate(d: PlanAnswer, t: Ticket): Promise<PlanResult> {
   const target = String(d.target || "").trim() || t.unit;
   const x = unitById[target];
   if (!x) return { problem: `${target} is not a unit of the plan` };
@@ -139,7 +152,8 @@ export const planCandidate = async (d: PlanAnswer, t: Ticket): Promise<PlanResul
     const ids = unitsOf(x.lane).map((v) => v.id);
     if (t.own && ids.indexOf(target) > ids.indexOf(t.own))
       return { problem: `${target} comes after ${t.own} in its lane` };
-    // the fork branches of the lane go with the range: a branch with a unit in it, or whose join is in it, is done again
+    // the fork branches of the lane go with the range, so a branch with a unit in it, or whose join
+    // is in it, is done again
     const cut = ids.slice(ids.indexOf(target));
     const joins = (j: string, v: Unit) =>
       unitById[j].branch === undefined &&
@@ -235,15 +249,21 @@ export const planCandidate = async (d: PlanAnswer, t: Ticket): Promise<PlanResul
     notes.push(`${target} is split into ${ids.join(", ")}`);
   }
   return checkCandidate({ units, prs }, notes.filter(Boolean), target);
-};
+}
 /**
- * The PRs whose units change must not have started their stage; then the live-plan check decides
+ * Checks a candidate plan. The PRs whose units change must not have started their stage, and then
+ * the live-plan check decides.
+ *
+ * @param cand - the candidate plan
+ * @param notes - what the change does, for the record
+ * @param why - what the change is for, in the label
+ * @returns the problem, or the checked change
  */
-export const checkCandidate = async (
+export async function checkCandidate(
   cand: Candidate,
   notes: string[],
   why: string,
-): Promise<PlanResult> => {
+): Promise<PlanResult> {
   sortPrs(cand.units, cand.prs);
   const was = Object.fromEntries(plan.prs.map((p) => [p.id, p.units.join()]));
   const touched = cand.prs
@@ -261,12 +281,16 @@ export const checkCandidate = async (
     warnings: v.warnings.filter((w) => !knownWarnings.has(w)),
     allWarnings: v.warnings,
   };
-};
+}
 /**
- * A checked change becomes the plan: the derived values are computed again, and the change goes to
- * the decision record and to the end report; the caller is a consultation, which runs alone
+ * Makes a checked change the plan. The derived values are computed again, and the change goes to
+ * the decision record and to the end report. The caller is a consultation, which runs alone.
+ *
+ * @param p - the checked change
+ * @param t - the ticket
+ * @param d - the answer of the decision agent
  */
-export const applyPlan = async (p: Checked, t: Ticket, d: PlanAnswer) => {
+export async function applyPlan(p: Checked, t: Ticket, d: PlanAnswer) {
   plan.units = p.cand.units;
   plan.prs = p.cand.prs;
   derive();
@@ -296,4 +320,4 @@ export const applyPlan = async (p: Checked, t: Ticket, d: PlanAnswer) => {
     await appendLedger(`ledger ${q.unit}`, "Decide", q.unit, q.question, pd),
   );
   bump();
-};
+}

@@ -238,7 +238,8 @@ export const decide = createDecider<DesignQuestion, DecideAnswer, DesignDecision
           ? d.designs
           : [q.letter],
       provisional: !!d.provisional || !verified || noMeasure || q.kind === "unmeasurable",
-      // requests the decision asked for and that were not measured here (the fixer appends them to the design's requests)
+      // requests the decision asked for and that were not measured here (the fixer appends them to
+      // the design's requests)
       measureRequests: noMeasure ? notMeasured : [],
       unverified: verified
         ? []

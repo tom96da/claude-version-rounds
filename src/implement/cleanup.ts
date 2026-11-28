@@ -48,6 +48,10 @@ Final reply: the schema.`;
  * The evidence comes from one agent and the script decides, so nothing is deleted before the
  * evidence is known. A worktree goes only when it is clean and git cherry shows no commit that the
  * PR branches lack.
+ *
+ * @param names - the lanes and lines whose worktrees may go
+ * @param into - the branch git cherry compares with
+ * @param final - whether this is the cleanup at the end of the run
  */
 export async function cleanupLanes(names: string[], into: string, final: boolean) {
   const removable: string[] = [];
@@ -65,7 +69,8 @@ export async function cleanupLanes(names: string[], into: string, final: boolean
         continue;
       }
       const dirty = e.status.trim() !== "";
-      // a commit that the PR branches lack keeps the lane: a commit for a standard submodule or the commit of a failed unit
+      // a commit that the PR branches lack keeps the lane, as a commit for a standard submodule or
+      // the commit of a failed unit does
       const plus = e.cherry.split("\n").some((x) => /^\+\s+\w+/.test(x.trim()));
       if (dirty || plus)
         report.kept.push({
@@ -93,13 +98,14 @@ export async function cleanupLanes(names: string[], into: string, final: boolean
  * lane target (args.cleanTarget), and logs the free disk; below args.minFreeGB it stops the lane.
  * When a lane ends, its whole build output goes. The script runs no command, so an agent runs it,
  * as with unit-commit.mjs.
+ *
+ * @param tag - the unit or stage the clean comes after
+ * @param unitId - the unit whose audit worktrees go, or null
+ * @param lane - the lane or line whose target is cleaned
+ * @param mode - what goes from the lane target, by default args.cleanTarget
+ * @returns the output of clean-unit.mjs, with stop true when the lane stops
  */
-export const cleanStep = async (
-  tag: string,
-  unitId: string | null,
-  lane: string,
-  mode?: string,
-) => {
+export async function cleanStep(tag: string, unitId: string | null, lane: string, mode?: string) {
   const own = [...audits].filter((n) => unitId && n.startsWith(`audit-${unitId}-`));
   const input = {
     root: ROOT,
@@ -133,7 +139,8 @@ export const cleanStep = async (
   };
   let v = await cleanUnit(`clean ${tag}`, input);
   log(v, tag);
-  // low disk: the recovery role removes regenerable files, and the lane stops only when that is not enough
+  // on low disk the recovery role removes regenerable files, and the lane stops only when that is
+  // not enough
   if (v.stop) {
     let r = null;
     try {
@@ -156,4 +163,4 @@ export const cleanStep = async (
   }
   if (v.stop) report.stoppedLanes.push({ lane, unit: tag, reason: v.message });
   return v;
-};
+}

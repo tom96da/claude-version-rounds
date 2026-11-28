@@ -14,8 +14,13 @@ import { live } from "./state.ts";
 export type SharedItem = FromSchema<typeof RECONCILE_SCHEMA>["items"][number];
 /** The shared items waiting for a decision. */
 export const sharedQ: SharedItem[] = [];
+/** Whether the reconciler ran, whether it failed, and the items it found. */
 export const reconcileReport = { ran: false, failed: false, items: [] as SharedItem[] };
-export const reconcile = async () => {
+/**
+ * One reconciler compares the written designs for shared items before their first review. Each item
+ * becomes a question of kind "shared" for the decision agent.
+ */
+export async function reconcile() {
   const designs = live().filter((s) => s.letter !== U);
   if (designs.length < 2) return;
   phase("Reconcile");
@@ -52,4 +57,4 @@ Final reply: the schema.`,
     reconcileReport.items.push(it);
     sharedQ.push(it);
   }
-};
+}

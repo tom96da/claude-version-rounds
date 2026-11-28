@@ -13,48 +13,6 @@ import { unitCommit } from "./runner.ts";
 import { GIT_SCHEMA, PLAN_CHOICES, RECOVERY_SCHEMA } from "./schemas.ts";
 import { records, report, slug, guardStart, setGuardStart, judged } from "./state.ts";
 
-/**
- * ---------- the recovery role ---------- After every recovery and integrator call a runner
- * compares the branches, the worktrees and the remote with the start of the run (roles/recovery.md,
- * "Refused"): the script cannot stop a command of an agent. A difference stops the lane and is
- * listed first in the end report.
- */
-export const OWN = {
-  branches: [`lane/${args.version}/`, "backup-", ...args.prs.map((p) => p.branch)],
-  worktrees: `${ROOT}/`,
-};
-/** Takes the snapshot that every recovery and integrator call is compared with. */
-export const guardAtStart = async () => {
-  const gs = await unitCommit("guard start", "Setup", `guard ${REPO}`, { own: OWN });
-  if (gs.ok && gs.snapshot) setGuardStart(gs.snapshot);
-  else
-    report.unresolved.push({
-      stage: "guard",
-      id: "(guard)",
-      content: "",
-      reason: `no snapshot of the branches, worktrees and remote was taken, so no recovery or integrator call is compared: ${gs.errors.join("; ")}`,
-    });
-};
-export const guard = async (after: string, lane: string | undefined, phase: string | undefined) => {
-  if (!guardStart) return;
-  const v = await unitCommit(`guard ${after}`, phase, `guard ${REPO}`, {
-    own: OWN,
-    start: guardStart,
-  });
-  if (v.ok) return;
-  // a runner that got no JSON from the tool is no finding of the guard
-  if (v.notRun) {
-    report.unresolved.push({
-      stage: after,
-      id: "(guard)",
-      content: "",
-      reason: `the comparison after ${after} did not run: ${v.errors.join("; ")}`,
-    });
-    return;
-  }
-  report.refused.push({ after, lane, errors: v.errors });
-  throw new Error(`refused: after ${after}: ${v.errors.join("; ")}`);
-};
 /** One call of the recovery role, for the end report. */
 export interface RecoveryEntry {
   /** What happened. */
@@ -108,10 +66,105 @@ export interface SaveContext {
   /** The phase of the call. */
   phase?: string;
 }
+
 /**
- * Every call of the recovery role goes to the decision record and to the head of the end report
+ * The branches and worktrees the run owns. After every recovery and integrator call a runner
+ * compares the branches, the worktrees and the remote with the start of the run (roles/recovery.md,
+ * "Refused"), since the script cannot stop a command of an agent. A difference stops the lane and
+ * is listed first in the end report.
  */
-export const logRecovery = async (e: RecoveryEntry) => {
+export const OWN = {
+  branches: [`lane/${args.version}/`, "backup-", ...args.prs.map((p) => p.branch)],
+  worktrees: `${ROOT}/`,
+};
+/** The count of saved sets of edits. */
+export let saveSeq = 0;
+
+/**
+ * A rewind answered deep inside a unit travels to the lane loop, which drains the range and carries
+ * it out.
+ *
+ * @param c - the answer of the consultation
+ * @returns the error that carries the answer
+ */
+export const rewindError = (c: Consulted) =>
+  Object.assign(
+    new Error(`rewind: the decision agent chose to go back to ${c.rewind?.target}: ${c.reason}`),
+    { rewind: c },
+  );
+/**
+ * The text of a thrown value: its message, or the value itself when it has none.
+ *
+ * @param e - a thrown value
+ * @returns the text
+ */
+export const errText = (e: unknown) => String(field(e, "message") || e);
+/**
+ * The answer a rewind error carries.
+ *
+ * @param e - a thrown value
+ * @returns the answer of the rewind, or undefined for any other error
+ */
+export const rewindOf = (e: unknown): Consulted | undefined =>
+  // only rewindError sets the field
+  e instanceof Error && "rewind" in e ? (e.rewind as Consulted) : undefined;
+/** The next number of a saved set of edits. */
+export const nextSaveSeq = () => ++saveSeq;
+/**
+ * The name of a saved set of edits.
+ *
+ * @param ctx - the place of the edits
+ * @returns the name
+ */
+export const saveName = (ctx: SaveContext) =>
+  `${ctx.label}-${ctx.tag || "x"}-${nextSaveSeq()}`.replace(/[^A-Za-z0-9]+/g, "-");
+
+/** Takes the snapshot that every recovery and integrator call is compared with. */
+export async function guardAtStart() {
+  const gs = await unitCommit("guard start", "Setup", `guard ${REPO}`, { own: OWN });
+  if (gs.ok && gs.snapshot) setGuardStart(gs.snapshot);
+  else
+    report.unresolved.push({
+      stage: "guard",
+      id: "(guard)",
+      content: "",
+      reason: `no snapshot of the branches, worktrees and remote was taken, so no recovery or integrator call is compared: ${gs.errors.join("; ")}`,
+    });
+}
+/**
+ * Compares the branches, the worktrees and the remote with the start of the run.
+ *
+ * @param after - the label of the call before
+ * @param lane - the lane of the call
+ * @param phase - the phase of the caller
+ * @throws when the comparison finds a refused operation
+ */
+export async function guard(after: string, lane: string | undefined, phase: string | undefined) {
+  if (!guardStart) return;
+  const v = await unitCommit(`guard ${after}`, phase, `guard ${REPO}`, {
+    own: OWN,
+    start: guardStart,
+  });
+  if (v.ok) return;
+  // a runner that got no JSON from the tool is no finding of the guard
+  if (v.notRun) {
+    report.unresolved.push({
+      stage: after,
+      id: "(guard)",
+      content: "",
+      reason: `the comparison after ${after} did not run: ${v.errors.join("; ")}`,
+    });
+    return;
+  }
+  report.refused.push({ after, lane, errors: v.errors });
+  throw new Error(`refused: after ${after}: ${v.errors.join("; ")}`);
+}
+/**
+ * Records a call of the recovery role in the decision record and at the head of the end report.
+ *
+ * @param e - the call
+ */
+export async function logRecovery(e: RecoveryEntry) {
   report.recovery.push(e);
   const q = { unit: e.unit, question: `Recovery: ${e.event}` };
   const acts = e.actions.map((a) => `${a.what} (why: ${a.why}; check: ${a.check})`).join("; ");
@@ -130,9 +183,16 @@ export const logRecovery = async (e: RecoveryEntry) => {
     d,
     await appendLedger(`ledger ${q.unit}`, "Decide", q.unit, q.question, d),
   );
-};
-/** Ev: {event, unit (the key of its feedback copy), lane, wt, phase, design, what} */
-export const recover = async (ev: RecoveryEvent) => {
+}
+/**
+ * Calls the recovery role on an event. A plan change that the agent asks for goes to the decision
+ * agent.
+ *
+ * @param ev - the event
+ * @returns the reply of the recovery agent, or null when it gave none
+ * @throws a stop or a rewind that the decision agent chose
+ */
+export async function recover(ev: RecoveryEvent) {
   const recs = plan.units
     .filter((x) => x.lane === ev.lane && records[x.id] && records[x.id].sha)
     .map((x) => ({
@@ -166,7 +226,8 @@ Final reply: the schema.`,
     note: r ? r.note : "the recovery agent gave no answer",
   });
   await guard(label, ev.lane, ev.phase || "Implement");
-  // only the decision agent changes the plan: defer, move and split hold once checked, a rewind goes to the lane
+  // only the decision agent changes the plan; defer, move and split hold once checked, and a rewind
+  // goes to the lane
   if (r && String(r.consult || "").trim()) {
     const c = await consultAndCarry({
       unit: ev.unit,
@@ -182,51 +243,31 @@ Final reply: the schema.`,
     if (c.choice === "rewind") throw rewindError(c);
   }
   return r;
-};
+}
 /**
- * A rewind answered deep inside a unit travels to the lane loop, which drains the range and carries
- * it out
- */
-export const rewindError = (c: Consulted) =>
-  Object.assign(
-    new Error(`rewind: the decision agent chose to go back to ${c.rewind?.target}: ${c.reason}`),
-    { rewind: c },
-  );
-/**
- * The answer a rewind error carries.
+ * Calls the recovery role for a call that gave no answer after its retry, at a place with no
+ * consultation.
  *
- * @param e - a thrown value
- * @returns the answer of the rewind, or undefined for any other error
+ * @param ev - the event
+ * @throws a stop when the work cannot go on
  */
-/**
- * The text of a thrown value: its message, or the value itself when it has none.
- *
- * @param e - a thrown value
- * @returns the text
- */
-export const errText = (e: unknown) => String(field(e, "message") || e);
-export const rewindOf = (e: unknown): Consulted | undefined =>
-  // only rewindError sets the field
-  e instanceof Error && "rewind" in e ? (e.rewind as Consulted) : undefined;
-/** A call that gave no answer after its retry at a place with no consultation */
-export const twoFailures = async (ev: Omit<RecoveryEvent, "event">) => {
+export async function twoFailures(ev: Omit<RecoveryEvent, "event">) {
   const r = await recover({ ...ev, event: "two failures of one agent" });
   if (r && !r.ok)
     throw new Error(
       `stop: after ${ev.what}, the recovery agent found that the work cannot go on: ${r.note}`,
     );
-};
-
+}
 /**
- * The work is saved before anything is taken out of a worktree: the diff, the untracked files and,
- * with resetTo, the commits after resetTo. Only then is the worktree cleaned.
+ * Saves the edits of a worktree and takes them out. The work is saved before anything is taken out:
+ * the diff, the untracked files and, with resetTo, the commits after resetTo. Only then is the
+ * worktree cleaned.
+ *
+ * @param ctx - the place of the edits
+ * @param resetTo - the commit the worktree is reset to, none to keep the commits
+ * @returns the reply of the recovery agent, or null when it gave none
  */
-export let saveSeq = 0;
-/** The next number of a saved set of edits. */
-export const nextSaveSeq = () => ++saveSeq;
-export const saveName = (ctx: SaveContext) =>
-  `${ctx.label}-${ctx.tag || "x"}-${nextSaveSeq()}`.replace(/[^A-Za-z0-9]+/g, "-");
-export const rescue = async (ctx: SaveContext, resetTo?: string) => {
+export async function rescue(ctx: SaveContext, resetTo?: string) {
   const name = saveName(ctx);
   const at = `${DIR}/rescued/${name}`;
   const event = ctx.event || "skip";
@@ -264,10 +305,16 @@ Final reply: ok true only when git status --porcelain prints nothing at the end,
   });
   await guard(label, ctx.lane, ctx.phase);
   return r;
-};
-
-/** Partial: the part named by the decision is saved as a patch and taken out; the rest stays */
-export const leaveOutPart = async (ctx: SaveContext, part: string) => {
+}
+/**
+ * Leaves out the part of the uncommitted edits that the decision agent named (the choice partial),
+ * saved as a patch. The rest stays.
+ *
+ * @param ctx - the place of the edits
+ * @param part - the part to leave out
+ * @returns the reply of the recovery agent, or null when it gave none
+ */
+export async function leaveOutPart(ctx: SaveContext, part: string) {
   const name = saveName(ctx);
   const label = `leaveout ${name}`;
   const g = await call(
@@ -307,12 +354,16 @@ Final reply: ok, and the patch path as "note".`,
     patch: g && g.ok ? g.note : `not saved: ${g ? g.note : "no answer"}`,
   });
   return g;
-};
+}
 /**
- * An answer that changes the purpose or the specification of a design is carried out by the
- * recovery role, which adapts the design files; the decision agent flagged it "report afterwards".
+ * Consults the decision agent. An answer that changes the purpose or the specification of a design
+ * is carried out by the recovery role, which adapts the design files; the decision agent flagged it
+ * "report afterwards".
+ *
+ * @param t - the ticket of the consultation
+ * @returns the answer of the consultation
  */
-export const consultAndCarry = async (t: ConsultTicket) => {
+export async function consultAndCarry(t: ConsultTicket) {
   const c = await consult(t);
   if (String(c.designChange || "").trim() && c.choice !== "stop")
     await recover({
@@ -325,4 +376,4 @@ export const consultAndCarry = async (t: ConsultTicket) => {
       what: `the decision agent answered ${c.choice} and changed a design: ${c.designChange}. Adapt the design files that the change touches (the later designs included) and say what you changed.`,
     });
   return c;
-};
+}

@@ -13,11 +13,6 @@ import { applyPlan, checkCandidate, planCandidate } from "./replan.ts";
 import { PLAN_CHOICES, WAYS, consultSchema } from "./schemas.ts";
 import { records, report, running, judged } from "./state.ts";
 
-/**
- * ---------- consultation ---------- A failure that the checks do not decide goes to the decision
- * agent as a ticket: what happened, what was tried, the evidence, the diff and the design. It
- * always chooses (roles/decider.md); the script applies the choice.
- */
 /** A unit that depends on the unit of a ticket through needs. */
 export interface Dependent {
   /** The unit. */
@@ -96,7 +91,11 @@ ${(t.dependents || []).length ? `The units that depend on ${t.unit} through need
 Final reply: the schema.`;
 /**
  * A skip names a way for every dependent, and "continue" is refused for a dependent whose needs
- * name the skipped unit or a dependent that is skipped in the same answer
+ * name the skipped unit or a dependent that is skipped in the same answer.
+ *
+ * @param deps - the dependents of the skipped unit
+ * @param ways - the way of each dependent in the answer
+ * @returns the dependents whose continue is refused
  */
 export const refusedContinue = (deps: Dependent[], ways: Map<string, string>) =>
   deps.filter(
@@ -104,6 +103,13 @@ export const refusedContinue = (deps: Dependent[], ways: Map<string, string>) =>
       ways.get(x.unit) === "continue" &&
       (x.direct || unitById[x.unit].needs.some((n) => ways.get(n) === "skip")),
   );
+/**
+ * What a skip leaves unsaid or wrong about the dependents.
+ *
+ * @param d - the answer of the decision agent
+ * @param deps - the dependents of the unit
+ * @returns the problems, or "" when there are none
+ */
 export const cascadeProblem = (d: ConsultReply | null, deps: Dependent[]) => {
   if (!d || d.choice !== "skip" || !deps.length) return "";
   const ways = new Map<string, string>((d.dependents || []).map((x) => [x.unit, x.way]));
@@ -119,14 +125,19 @@ export const cascadeProblem = (d: ConsultReply | null, deps: Dependent[]) => {
     .join("; ");
 };
 /**
- * A skip that defers dependents behind named units, and a plan choice, are checked on the live plan
- * before they hold
+ * Checks an answer on the live plan before it holds, a skip that defers dependents behind named
+ * units and a plan choice alike.
+ *
+ * @param d - the answer of the decision agent
+ * @param t - the ticket
+ * @param deps - the dependents of the unit
+ * @returns the problem, empty when the answer holds, with the checked change
  */
-export const reviewAnswer = async (
+export async function reviewAnswer(
   d: ConsultReply | null,
   t: ConsultTicket,
   deps: Dependent[],
-): Promise<PlanResult> => {
+): Promise<PlanResult> {
   const cascade = cascadeProblem(d, deps);
   if (!d) return { problem: "" };
   if (PLAN_CHOICES.includes(d.choice)) {
@@ -159,9 +170,17 @@ export const reviewAnswer = async (
     .filter(Boolean);
   const p = await checkCandidate(cand, notes, `${t.unit} dependents`);
   return { ...p, problem: p.problem || "", placed: p.problem ? [] : placed.map((x) => x.unit) };
-};
+}
 /** A consultation changes the live plan, so consultations run one at a time. */
 const oneConsultation = limit(1);
+/**
+ * Consults the decision agent. A failure that the checks do not decide goes to it as a ticket: what
+ * happened, what was tried, the evidence, the diff and the design. It always chooses
+ * (roles/decider.md), and the script applies the choice.
+ *
+ * @param t - the ticket
+ * @returns the answer as the place applies it
+ */
 export const consult = (t: ConsultTicket) =>
   oneConsultation(async () => {
     const deps = t.dependents || [];
@@ -184,7 +203,7 @@ export const consult = (t: ConsultTicket) =>
         rv = await reviewAnswer(d, t, deps);
       }
     }
-    // a dead agent is no decision: skip saves the edits, so nothing is lost
+    // a dead agent is no decision; skip saves the edits, so nothing is lost
     const fallback = t.choices.includes("skip") ? "skip" : t.choices[0];
     const draft: Omit<Consulted, "dependents"> & { dependents?: unknown } = {
       ...(d || {
@@ -196,7 +215,8 @@ export const consult = (t: ConsultTicket) =>
         designChange: "",
       }),
     };
-    // a plan change that is still refused after the second answer does not hold: the place goes on by its fallback
+    // a plan change that is still refused after the second answer does not hold, and the place goes
+    // on by its fallback
     if (d && PLAN_CHOICES.includes(d.choice) && rv.problem) {
       planWarnings.push({
         after: `consult ${t.unit}`,
@@ -208,7 +228,8 @@ export const consult = (t: ConsultTicket) =>
         reason: `${d.reason} (the ${d.choice} was refused: ${rv.problem})`,
       });
     }
-    // a dependent without a way, or with a refused continue, is deferred, as all of them are when no answer came
+    // a dependent without a way, or with a refused continue, is deferred, as all of them are when
+    // no answer came
     const ways = new Map(((d && d.dependents) || []).map((x) => [x.unit, x]));
     const wayOf = new Map([...ways].map(([k, x]) => [k, x.way]));
     const refused = new Set(refusedContinue(deps, wayOf).map((x) => x.unit));
@@ -284,8 +305,8 @@ export const consult = (t: ConsultTicket) =>
       leaveOut: c.leaveOut,
       ...(c.dependents.length ? { dependents: c.dependents } : {}),
     });
-    // the checked change holds from here: a defer, move or split, or the deferred dependents of a skip; a rewind is carried
-    // out by the lane after the drain
+    // the checked change holds from here (a defer, move or split, or the deferred dependents of a
+    // skip); a rewind is carried out by the lane after the drain
     if (!rv.problem && rv.cand && (PLAN_CHOICES.includes(c.choice) || placed.size))
       await applyPlan(rv, t, c);
     if (c.choice === "rewind") c.rewind = rv.rewind;

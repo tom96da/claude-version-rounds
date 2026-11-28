@@ -64,7 +64,6 @@ import {
 } from "./state.ts";
 import type { UnitRecord } from "./state.ts";
 
-// ---------- git agent ----------
 /** The reply of an implementer. */
 type ImplReply = FromSchema<typeof IMPL_SCHEMA>;
 
@@ -97,13 +96,21 @@ export const commitPrompt = (
 ${readingText(readList("committer", u.id), u.id)} The model that wrote the content is ${TRAILER[u.model] || TRAILER.sonnet}.
 The head before the unit: ${headBefore}. The planned title: "${u.title}". The files that the unit expects: ${JSON.stringify(u.files)}. The paths that the implementer reports as changed: ${JSON.stringify(impl.changedPaths)}. The outside paths that it declared, with their reasons: ${JSON.stringify(impl.outsideFiles)}.
 Final reply: ok, the sha, the full message, headMoved, deviations (the declared outside paths with their reasons), undeclared, a note.`;
+/** The measurement of each request set, started once and shared by the units that ask for it. */
 export const measured: Record<string, Promise<FromSchema<typeof MEASURE_SCHEMA> | null>> = {};
 /**
- * How a unit goes on after a unit it depends on was skipped: {from, way, group, placed} entries by
- * unit; every one that may still run gets its skip notice
+ * How each unit goes on after a unit it depends on was skipped, by unit. Every one that may still
+ * run gets its skip notice.
  */
 export const cascade: Record<string, CascadeEntry[]> = {};
-export const applyCascade = async (u: Unit, c: Consulted, saved: string) => {
+/**
+ * Carries out the ways of the dependents of a skipped unit and writes their skip notices.
+ *
+ * @param u - the skipped unit
+ * @param c - the answer of the consultation, with the way of each dependent
+ * @param saved - where the edits of the skipped unit are saved
+ */
+export async function applyCascade(u: Unit, c: Consulted, saved: string) {
   const ds = c.dependents || [];
   const group = new Set(ds.filter((x) => x.way !== "continue").map((x) => x.unit));
   for (const x of ds) {
@@ -160,7 +167,7 @@ NOTICE_MD`,
       ...(x.by ? { by: x.by } : {}),
     });
   }
-};
+}
 
 /**
  * An implementer that says "no change is needed" is audited by Opus, who may edit and run in a
@@ -201,17 +208,23 @@ Event: a new test that stays red. The whole-repo checks of the unit stay red aft
 ${foldText({ base: parent, backupTag: `${lane}-${u.id}-tests`.replace(/[^A-Za-z0-9-]+/g, "-") })}
 Final reply: ok, a note, the patch path ("" when nothing was left out), leftOut (test, cause) and existing (test, step).`;
 
+/**
+ * Runs one unit from its implementer to its recorded commit.
+ *
+ * @param u - the unit
+ * @returns how the unit ended
+ */
 export async function runUnit(u: Unit): Promise<UnitOutcome> {
   const lane = u.lane;
-  // the worktree of the unit: the lane worktree, or the child worktree of its fork branch
+  // the worktree of the unit, the lane worktree or the child worktree of its fork branch
   const line = lineOf(u);
   const finish = (rec: UnitRecord) => setDone(u.id, rec);
-  // the lane starts a unit only after its needs and after are done: a code dependency that failed skips the unit, a
-  // failed order dependency holds nothing back
+  // the lane starts a unit only after its needs and after are done; a code dependency that failed
+  // skips the unit, and a failed order dependency holds nothing back
   const needs = u.needs.map((n) => records[n]);
-  // a dependent of a skipped unit goes on the way the decision agent named: a skipped one is not started; one that
-  // continues, or that was deferred behind a named unit, reads its skip notice; a deferred one with no unit to go behind
-  // goes to the decision agent when its lane reaches it
+  // a dependent of a skipped unit goes on the way the decision agent named. A skipped one is not
+  // started; one that continues, or that was deferred behind a named unit, reads its skip notice; a
+  // deferred one with no unit to go behind goes to the decision agent when its lane reaches it.
   const cs = cascade[u.id] || [];
   const skippedWith = cs.find((x) => x.way === "skip");
   if (skippedWith) return finish({ unit: u.id, failed: true, skippedWith: skippedWith.from });
@@ -254,7 +267,8 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
       return finish({ unit: u.id, failed: true, deferred: unplaced[0].from });
     }
   }
-  // the lane holds only recorded commits, and its head is the commit of the last recorded unit before this one
+  // the lane holds only recorded commits, and its head is the commit of the last recorded unit
+  // before this one
   const recHead = () => recordedHead(lane, u.id);
   const history = (label: string) =>
     unitCommit(label, "Implement", `history ${wtOf(line)}`, {
@@ -289,10 +303,11 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
       return finish({ unit: u.id, failed: true, stopped: true });
     }
   }
-  // A failure that the checks do not decide goes to the decision agent. Skip saves the edits (and the commits after
-  // resetTo) and cleans the worktree, so the lane goes on; stop stops the lane and leaves the worktree as it is. A skip
-  // names how every dependent goes on. defer, move and split change the live plan (the edits are saved the same way and the
-  // unit is started again where the plan puts it), and rewind goes back to an earlier unit of the lane.
+  // A failure that the checks do not decide goes to the decision agent. Skip saves the edits (and
+  // the commits after resetTo) and cleans the worktree, so the lane goes on; stop stops the lane
+  // and leaves the worktree as it is. A skip names how every dependent goes on. defer, move and
+  // split change the live plan (the edits are saved the same way and the unit is started again
+  // where the plan puts it), and rewind goes back to an earlier unit of the lane.
   const ask = (what: string, base: string, choices = UNIT_CHOICES, tried = "", evidence = "") =>
     consultAndCarry({
       unit: u.id,
@@ -367,8 +382,9 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
     }
     return finish({ unit: u.id, failed: true, stopped: true });
   };
-  // the commits of the units that this unit needs in other lanes come by a rebase of its line, and a join brings the
-  // commits of the branches it joins by cherry-pick; what the integrator cannot solve goes to the decision agent
+  // the commits of the units that this unit needs in other lanes come by a rebase of its line, and
+  // a join brings the commits of the branches it joins by cherry-pick; what the integrator cannot
+  // solve goes to the decision agent
   for (const step of [
     () => fetchLine(u, line),
     () => (u.branch === undefined ? joinBranches(u) : null),
@@ -425,7 +441,8 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
   let finished: ReturnType<typeof finish> | null = null;
   let attempt = 0;
   const exec = u.bench === "baseline" ? benchExec : heavy;
-  // questions, advice, rejected departures and audits that find a change needed all restart the implementer, within one limit
+  // questions, advice, rejected departures and audits that find a change needed all restart the
+  // implementer, within one limit
   const res = await askLoop<ImplReply>({
     ask: async (answers, round) => {
       attempt = round;
@@ -695,7 +712,8 @@ Final reply: ok, and the sha of HEAD after your commits as "note".`,
     "fix",
   );
   if (uc.red.length) {
-    // a new test that fails is left out of the commit and saved as a patch; an existing one stays and is listed
+    // a new test that fails is left out of the commit and saved as a patch; an existing one stays
+    // and is listed
     const lo = await call(RECOVERY_MODEL, leaveOutTestsPrompt(u, line, parent, uc.red), {
       label: `leaveout ${u.id} tests`,
       role: "recovery",
@@ -754,7 +772,8 @@ Final reply: ok, and the sha of HEAD after your commits as "note".`,
     schema: GIT_SCHEMA,
   });
   if (tip && (!tip.ok || (tip.detail || []).length > 0)) {
-    // the formatter or the fixer left changes: each goes into the commit that touched its path last
+    // the formatter or the fixer left changes, and each change goes into the commit that last
+    // touched its path
     await settle(
       { wt: wtOf(line), base: parent, label: u.id, phase: "Implement", tag: "tip", fb: u.id, lane },
       false,
@@ -775,9 +794,9 @@ Final reply: ok, and the sha of HEAD after your commits as "note".`,
     const what = `the fold of the fixes failed: ${why}`;
     return endUnit(await ask(what, head0), what, head0);
   }
-  // the record that the PR branches are built from: read by git, and HEAD must be one commit on the head before the unit
-  // (a re-run can record the lane tip as a unit's commit). A
-  // failed record, or a tree that lost files, goes to the recovery role, and the record is checked once more.
+  // the record that the PR branches are built from is read by git, and HEAD must be one commit
+  // on the head before the unit (a re-run can record the lane tip as a unit's commit). A failed
+  // record, or a tree that lost files, goes to the recovery role, and the record is checked again.
   const recordInput = {
     parent,
     files: u.files,

@@ -5,13 +5,13 @@ import { limit } from "#core";
 
 import { MAX_HEAVY, PINNED } from "./config.ts";
 
-/**
- * Heavy jobs share the machine: up to MAX_HEAVY at once, or one performance run alone. The queue is
- * first in, first out, so a run that wants the machine alone is not starved.
- */
+/** The heavy jobs running. */
 export let heavyActive = 0;
+/** Whether a performance run has the machine alone. */
 export let aloneActive = false;
+/** The jobs that wait, first in, first out, so a run that wants the machine alone is not starved. */
 export const heavyQueue: { alone: boolean; go: () => void }[] = [];
+/** Starts the waiting jobs that the machine has room for, in their order. */
 export const heavyPump = () => {
   while (heavyQueue.length) {
     const q = heavyQueue[0];
@@ -23,7 +23,15 @@ export const heavyPump = () => {
     } else break;
   }
 };
-export const heavyRun = async <T>(alone: boolean, fn: () => Promise<T>) => {
+/**
+ * Runs a job once the machine has room. Heavy jobs share the machine, up to MAX_HEAVY at once or
+ * one performance run alone.
+ *
+ * @param alone - whether the job needs the machine alone
+ * @param fn - the job
+ * @returns what the job returns
+ */
+export async function heavyRun<T>(alone: boolean, fn: () => Promise<T>) {
   await new Promise<void>((go) => {
     heavyQueue.push({ alone, go });
     heavyPump();
@@ -35,10 +43,10 @@ export const heavyRun = async <T>(alone: boolean, fn: () => Promise<T>) => {
     else heavyActive--;
     heavyPump();
   }
-};
+}
 export const heavy = <T>(fn: () => Promise<T>) => heavyRun(false, fn);
 export const alone = <T>(fn: () => Promise<T>) => heavyRun(true, fn);
-/** One bench measures at a time; it is a heavy job too, since it builds */
+/** One bench measures at a time; it is a heavy job too, since it builds. */
 export const benchSlot = limit(1);
 export const benchExec = <T>(fn: () => Promise<T>) =>
   PINNED ? benchSlot(() => heavy(fn)) : alone(fn);
