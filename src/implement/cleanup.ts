@@ -6,8 +6,8 @@ import { OUT, REPO, ROOT, P, TOOL } from "./config.ts";
 import { args } from "./input.ts";
 import { lanes, targetOf, wtOf } from "./plan.ts";
 import { errText, recover, rewindOf } from "./recovery.ts";
-import { unitCommit } from "./runner.ts";
-import type { ToolOutput } from "./runner.ts";
+import type { CleanOutput } from "./runner.ts";
+import { cleanUnit } from "./runner.ts";
 import { CLEAN_SCHEMA, GATHER_SCHEMA } from "./schemas.ts";
 import { madeLines, report, records, audits } from "./state.ts";
 
@@ -115,7 +115,7 @@ export const cleanStep = async (
       branch: `lane/${args.version}/${n}`,
     })),
   };
-  const log = (v: ToolOutput, at: string) => {
+  const log = (v: CleanOutput, at: string) => {
     for (const n of own)
       if ((v.removed || []).some((x) => x.startsWith(`${wtOf(n)} and `))) audits.delete(n);
     const entry = {
@@ -130,7 +130,7 @@ export const cleanStep = async (
     report.disk.push(entry);
     if (unitId && records[unitId]) records[unitId].disk = entry;
   };
-  let v = await unitCommit(`clean ${tag}`, "Implement", "", input, "clean-unit.mjs");
+  let v = await cleanUnit(`clean ${tag}`, input);
   log(v, tag);
   // low disk: the recovery role removes regenerable files, and the lane stops only when that is not enough
   if (v.stop) {
@@ -149,7 +149,7 @@ export const cleanStep = async (
       v = { ...v, message: `${v.message}; ${errText(e)}` };
     }
     if (r) {
-      v = await unitCommit(`clean ${tag} again`, "Implement", "", input, "clean-unit.mjs");
+      v = await cleanUnit(`clean ${tag} again`, input);
       log(v, `${tag} again`);
     }
   }

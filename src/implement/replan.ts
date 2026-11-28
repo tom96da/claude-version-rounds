@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { oneFile } from "../core/limit.ts";
-import { run } from "../core/run.ts";
+import { runTool } from "../core/runner.ts";
 import { DIR, REPO, TOOLS } from "./config.ts";
 import type { Pr, Unit } from "./input.ts";
 import { args } from "./input.ts";
@@ -21,7 +21,7 @@ import {
   sortPrs,
   unitById,
 } from "./plan.ts";
-import { GIT_SCHEMA } from "./schemas.ts";
+import { UNITS_TOOL_SCHEMA } from "./schemas.ts";
 import {
   bump,
   judged,
@@ -116,35 +116,20 @@ export const planFile = (p: Candidate) => ({
 export let planSeq = 0;
 export const checkPlan = async (cand: Candidate, why: string) => {
   const next = `${DIR}/units.run.next.json`;
-  const r = await oneFile(() =>
-    run(
-      "haiku",
-      `Work in ${REPO}. Run this command exactly as written, run no other command and edit nothing else, and return the last line it prints (one JSON line), unchanged, as "note" with ok true:
-cat > ${next} <<'PLAN_JSON'
+  const v = await oneFile(() =>
+    runTool(
+      `plan ${++planSeq} ${slug(why)}`,
+      `cat > ${next} <<'PLAN_JSON'
 ${JSON.stringify(planFile(cand))}
 PLAN_JSON
 node ${TOOLS}/check-units.mjs ${next} ${REPO}; rc=$?; if [ $rc = 0 ]; then mv ${next} ${PLAN_RUN}; else rm -f ${next}; fi`,
-      {
-        label: `plan ${++planSeq} ${slug(why)}`,
-        role: "runner",
-        phase: "Decide",
-        schema: GIT_SCHEMA,
-      },
+      UNITS_TOOL_SCHEMA,
+      "Decide",
     ),
   );
-  try {
-    if (!r) throw new Error("no answer");
-    const v: { ok?: boolean; errors?: string[]; warnings?: string[] } = JSON.parse(
-      String(r.note).trim().split("\n").pop() ?? "",
-    );
-    return { ok: v.ok === true, errors: v.errors || [], warnings: v.warnings || [] };
-  } catch {
-    return {
-      ok: false,
-      errors: [`the check of the plan gave no JSON: ${r ? r.note : "no answer"}`],
-      warnings: [],
-    };
-  }
+  if (!v)
+    return { ok: false, errors: ["the runner of the plan check gave no answer"], warnings: [] };
+  return { ok: v.ok, errors: v.errors, warnings: v.warnings || [] };
 };
 /** D: the answer, t: the ticket ({unit, own, lane}). Returns {problem} or the checked change. */
 export const planCandidate = async (d: PlanAnswer, t: Ticket): Promise<PlanResult> => {

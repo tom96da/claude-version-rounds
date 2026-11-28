@@ -3,10 +3,11 @@
 
 import { oneFile } from "../core/limit.ts";
 import { run } from "../core/run.ts";
+import { runTool, stdin } from "../core/runner.ts";
+import type { FromSchema } from "../core/schema.ts";
 import { DIR, REPO, SC } from "./config.ts";
 import { fbOf } from "./reading.ts";
-import { GIT_SCHEMA } from "./schemas.ts";
-import type { Snapshot } from "./state.ts";
+import { CLEAN_TOOL_SCHEMA, GIT_SCHEMA, UNIT_TOOL_SCHEMA } from "./schemas.ts";
 import { report } from "./state.ts";
 
 /**
@@ -31,69 +32,48 @@ mkdir -p ${DIR}/feedback && cp ${DIR}/FEEDBACK.md ${fbOf(key)}`,
       reason: `the feedback copy ${fbOf(key)} was not made: ${r ? r.note : "no answer"}`,
     });
 };
-/** What the tools that a runner runs print, as far as the script reads it. */
-export interface ToolOutput {
-  /** Whether the tool did its work. */
-  ok?: boolean;
-  /** Why it did not. */
-  errors: string[];
-  /** The free disk is below the limit after a clean. */
-  stop?: boolean;
-  /** The text of a stop. */
-  message?: string;
-  /** The id of the entry appended to the decision record. */
-  entry?: string;
-  /** The verdict on each item of a basis. */
-  items?: { ok: boolean; item: string; reason: string }[];
-  /** The new commit of each unit after a remap. */
-  units?: { unit: string; new: string }[];
-  /** The commit below the own commits of a line. */
-  below?: string;
-  /** The commit that was made or pointed at. */
-  sha?: string;
-  /** The subject of that commit. */
-  subject?: string;
-  /** The branches, worktrees and remote at the start of the run. */
-  snapshot?: Snapshot;
-  /** The commit deletes a path outside the files of its unit. */
-  truncated?: boolean;
-  /** What a clean removed. */
-  removed?: string[];
-  /** What a clean kept, and why. */
-  kept?: unknown[];
-  /** The free disk before a clean, in bytes. */
-  freeBefore?: number;
-  /** The free disk after a clean, in bytes. */
-  freeAfter?: number;
-  /** The bytes a clean removed. */
-  removedBytes?: number;
-  /** Every other field a tool prints. */
-  [field: string]: unknown;
-}
+/** What unit-commit.mjs prints. */
+export type UnitToolOutput = FromSchema<typeof UNIT_TOOL_SCHEMA>;
+/** What clean-unit.mjs prints. */
+export type CleanOutput = FromSchema<typeof CLEAN_TOOL_SCHEMA>;
+
 /**
- * The agent only runs unit-commit.mjs and returns its output; the script reads the JSON (as with
- * verify-basis.mjs).
+ * Runs one mode of unit-commit.mjs with its input on stdin.
+ *
+ * @param label - the display label of the runner
+ * @param phase - the phase of the caller
+ * @param cmd - the mode and its arguments
+ * @param input - the input of the mode
+ * @returns the JSON of the tool, or `notRun` true when the runner gave no answer
  */
-export const unitCommit = async (
+export async function unitCommit(
   label: string,
   phase: string | undefined,
   cmd: string,
   input: unknown,
-  tool = "unit-commit.mjs",
-): Promise<ToolOutput> => {
-  const r = await run(
-    "haiku",
-    `Work in ${REPO}. Run this command exactly as written, run no other command and edit nothing, and return its output (one JSON line), unchanged, as "note" with ok true:
-node ${tool.startsWith("/") ? tool : `${SC}/${tool}`} ${cmd} <<'UNIT_JSON'
-${JSON.stringify(input)}
-UNIT_JSON`,
-    { label, role: "runner", phase, schema: GIT_SCHEMA },
+): Promise<UnitToolOutput> {
+  const v = await runTool(
+    label,
+    `node ${SC}/unit-commit.mjs ${cmd}${stdin("UNIT_JSON", input)}`,
+    UNIT_TOOL_SCHEMA,
+    phase,
   );
-  try {
-    if (!r) throw new Error("no answer");
-    const v: Partial<ToolOutput> = JSON.parse(String(r.note).trim().split("\n").pop() ?? "");
-    return { ...v, errors: v.errors || [] };
-  } catch {
-    return { ok: false, errors: [`${tool} gave no JSON: ${r ? r.note : "no answer"}`] };
-  }
-};
+  return v ?? { ok: false, notRun: true, errors: ["the runner of unit-commit.mjs gave no answer"] };
+}
+
+/**
+ * Runs clean-unit.mjs with its input on stdin.
+ *
+ * @param label - the display label of the runner
+ * @param input - the input of the clean
+ * @returns the JSON of the tool, or `notRun` true when the runner gave no answer
+ */
+export async function cleanUnit(label: string, input: unknown): Promise<CleanOutput> {
+  const v = await runTool(
+    label,
+    `node ${SC}/clean-unit.mjs${stdin("UNIT_JSON", input)}`,
+    CLEAN_TOOL_SCHEMA,
+    "Implement",
+  );
+  return v ?? { ok: false, notRun: true, errors: ["the runner of clean-unit.mjs gave no answer"] };
+}

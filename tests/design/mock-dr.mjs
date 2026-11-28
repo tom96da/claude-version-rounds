@@ -570,7 +570,7 @@ const COMMON = [
         reason:
           r.linesRead === r.totalLines ? "the quote is on line 1" : `linesRead ${r.linesRead}`,
       }));
-      return { output: JSON.stringify({ ok: items.every((x) => x.ok), items }) };
+      return { ok: items.every((x) => x.ok), errors: [], items };
     },
   },
   {

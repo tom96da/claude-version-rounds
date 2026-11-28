@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { run } from "../core/run.ts";
+import { runTool } from "../core/runner.ts";
 import { checkLoop, nextCheckSeq } from "./checks.ts";
 import { cleanupLanes } from "./cleanup.ts";
 import { BASE, DIR, P, REPO, ROOT, TOOLS } from "./config.ts";
@@ -12,27 +13,20 @@ import { ONE_LANE, lanes, plan, planWarnings } from "./plan.ts";
 import { readFailures, readUnchecked } from "./reading.ts";
 import { errText, guardAtStart } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
-import { copyFeedback, unitCommit, ToolOutput } from "./runner.ts";
-import { GIT_SCHEMA, LOG_SCHEMA, STRS } from "./schemas.ts";
+import type { UnitToolOutput } from "./runner.ts";
+import { copyFeedback, unitCommit } from "./runner.ts";
+import { GIT_SCHEMA, LOG_SCHEMA, UNITS_TOOL_SCHEMA } from "./schemas.ts";
 import { bump, madeLines, prStarted, records, report, until } from "./state.ts";
 
 /** Runs the round and returns its report. */
 export async function main() {
   // ---------- 1. check the table ----------
   phase("Setup");
-  const tableCheck = await run(
-    "haiku",
-    `Work in ${REPO}. Run \`node ${TOOLS}/check-units.mjs ${DIR}/units.json ${REPO}\`, edit nothing, and return the JSON it prints as it is (ok, errors, warnings). When the command cannot run, return ok false and the error text in errors.`,
-    {
-      label: "check units.json",
-      role: "runner",
-      phase: "Setup",
-      schema: {
-        type: "object",
-        properties: { ok: { type: "boolean" }, errors: STRS, warnings: STRS },
-        required: ["ok", "errors", "warnings"],
-      },
-    },
+  const tableCheck = await runTool(
+    "check units.json",
+    `node ${TOOLS}/check-units.mjs ${DIR}/units.json ${REPO}`,
+    UNITS_TOOL_SCHEMA,
+    "Setup",
   );
   if (!tableCheck || !tableCheck.ok) {
     return {
@@ -125,7 +119,7 @@ export async function main() {
    * branch; its worktree stays as it is). With several lanes that worktree is detached at the last PR
    * branch first.
    */
-  let headCheck: ToolOutput = { ok: true, errors: [] };
+  let headCheck: UnitToolOutput = { ok: true, errors: [] };
   if (lastPr && !ONE_LANE) {
     const d = await run(
       "haiku",

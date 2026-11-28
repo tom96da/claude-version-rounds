@@ -17,6 +17,7 @@ const SCENARIOS = [
   "nochangeLoop",
   "failA1",
   "retryA1",
+  "guardNoJson",
   "readcheckRetry",
   "readcheckNoAnswer",
   "retryRunner",
@@ -508,13 +509,10 @@ const oneLane = (l, prompt) => {
   if (scenario === "oneLaneWrongRecord" && l === "record L-4")
     return {
       ok: true,
-      note: JSON.stringify({
-        ok: true,
-        sha: sh("git rev-parse HEAD^"),
-        subject: u.title,
-        files: u.files,
-        errors: [],
-      }),
+      sha: sh("git rev-parse HEAD^"),
+      subject: u.title,
+      files: u.files,
+      errors: [],
     };
   // a no-change claim on L-1 and L-2: the audit makes its worktree and target, the one of L-2 is left dirty
   if (
@@ -593,7 +591,16 @@ const oneLane = (l, prompt) => {
     // a stray commit on the lane after the clean of L-1
     if (["oneLaneHistory", "oneLaneRefused"].includes(scenario) && l === "clean L-1")
       sh(`echo s > stray.txt && git add stray.txt && git commit -qm 'chore: a stray commit'`);
-    return { ok: true, note };
+    return toolReply(note);
+  }
+};
+// a tool runner replies with the JSON of the last line of the output, or ok false with the output
+const toolReply = (note) => {
+  try {
+    const v = JSON.parse(note.trim().split("\n").pop());
+    return { ...v, errors: v.errors || [] };
+  } catch {
+    return { ok: false, notRun: true, errors: [note] };
   }
 };
 const isHeavy = (l) => /^(impl|fix|checks|measure|bench) /.test(l) || l.startsWith("measure");
@@ -766,7 +773,7 @@ const agent0 = async (prompt, opts) => {
         ok: x.linesRead === x.totalLines,
         reason: x.linesRead === x.totalLines ? "" : `linesRead ${x.linesRead}`,
       }));
-      return { ok: true, note: JSON.stringify({ ok: items.every((x) => x.ok), items }) };
+      return { ok: items.every((x) => x.ok), errors: [], items };
     }
     // a short read of the implementer of A-1: reread once (readReread), twice (readTwice), or after an advice request that is served first (readAsk)
     if (scenario === "readReread" && l === "impl A-1")
@@ -818,24 +825,25 @@ const agent0 = async (prompt, opts) => {
     if (l === "guard start")
       return {
         ok: true,
-        note: JSON.stringify({
-          ok: true,
-          snapshot: { branches: { main: "m0" }, worktrees: [], remote: "r" },
-          errors: [],
-        }),
+        snapshot: { branches: { main: "m0" }, worktrees: [], remote: "r" },
+        errors: [],
       };
-    if (l.startsWith("guard ") || l.startsWith("history "))
-      return { ok: true, note: JSON.stringify({ ok: true, errors: [] }) };
+    // the first guard after the start prints no JSON: the comparison did not run, nothing is refused
+    if (
+      scenario === "guardNoJson" &&
+      l.startsWith("guard ") &&
+      !globalThis.__gnj &&
+      (globalThis.__gnj = 1)
+    )
+      return { ok: false, notRun: true, errors: ["node: not found"] };
+    if (l.startsWith("guard ") || l.startsWith("history ")) return { ok: true, errors: [] };
     if (l.startsWith("record "))
       return {
         ok: true,
-        note: JSON.stringify({
-          ok: true,
-          sha: "sha-" + l.split(" ")[1],
-          subject: "msg " + l.split(" ")[1],
-          files: [],
-          errors: [],
-        }),
+        sha: "sha-" + l.split(" ")[1],
+        subject: "msg " + l.split(" ")[1],
+        files: [],
+        errors: [],
       };
     if (l.startsWith("notice ")) return { ok: true, note: "" };
     // several lanes: the clean after a unit and at the end of a lane frees nothing (lowDiskLanes: the first clean of Q-1 is low)
@@ -843,17 +851,14 @@ const agent0 = async (prompt, opts) => {
       const low = scenario === "lowDiskLanes" && l === "clean Q-1";
       return {
         ok: true,
-        note: JSON.stringify({
-          ok: true,
-          stop: low,
-          message: low ? "free 1 GB is below minFreeGB 5" : "",
-          freeBefore: 1,
-          freeAfter: 1,
-          removedBytes: 0,
-          removed: [],
-          kept: [],
-          errors: [],
-        }),
+        stop: low,
+        message: low ? "free 1 GB is below minFreeGB 5" : "",
+        freeBefore: 1,
+        freeAfter: 1,
+        removedBytes: 0,
+        removed: [],
+        kept: [],
+        errors: [],
       };
     }
     // the check of the live plan runs for real, on a copy of the plan file in a directory of the mock
@@ -874,7 +879,7 @@ const agent0 = async (prompt, opts) => {
           ? JSON.parse(fs.readFileSync(`${PLANDIR}/units.run.json`, "utf8"))
           : null,
       });
-      return { ok: true, note };
+      return toolReply(note);
     }
     if (scenario === "nochangeLoop" && l === "impl A-1")
       return {
@@ -1267,21 +1272,17 @@ const agent0 = async (prompt, opts) => {
       const inp = JSON.parse(/<<'UNIT_JSON'\n(.*)\nUNIT_JSON/s.exec(prompt)[1]);
       const miss = inp.units.filter((u) => u.new === "");
       return {
-        ok: true,
-        note: JSON.stringify({
-          ok: !miss.length,
-          units: inp.units.map((u) => ({
-            unit: u.unit,
-            old: u.old,
-            new: u.new === undefined ? u.old : u.new,
-          })),
-          below: inp.below,
-          errors: miss.map((u) => `${u.unit}: no new sha`),
-        }),
+        ok: !miss.length,
+        units: inp.units.map((u) => ({
+          unit: u.unit,
+          old: u.old,
+          new: u.new === undefined ? u.old : u.new,
+        })),
+        below: inp.below,
+        errors: miss.map((u) => `${u.unit}: no new sha`),
       };
     }
-    if (l.startsWith("point "))
-      return { ok: true, note: JSON.stringify({ ok: true, sha: "sha-point", errors: [] }) };
+    if (l.startsWith("point ")) return { ok: true, sha: "sha-point", errors: [] };
     if (scenario === "deadFixup" && l === "review D-1 sonnet 1")
       return {
         report: "",
@@ -1564,18 +1565,19 @@ const agent0 = async (prompt, opts) => {
       ledgerInputs.push({ l, inp });
       const weak =
         scenario === "unverified" || (inp.citations || []).some((c) => c.quote === "WEAK quote");
-      return {
-        ok: true,
-        note: JSON.stringify(
-          weak
-            ? {
-                ok: false,
-                items: [{ item: "dom.bs:1", ok: false, reason: "the quote is not on that line" }],
-                entry: "D" + calls.ledger,
-              }
-            : { ok: true, items: [{ item: "x", ok: true, reason: "" }], entry: "D" + calls.ledger },
-        ),
-      };
+      return weak
+        ? {
+            ok: false,
+            errors: [],
+            items: [{ item: "dom.bs:1", ok: false, reason: "the quote is not on that line" }],
+            entry: "D" + calls.ledger,
+          }
+        : {
+            ok: true,
+            errors: [],
+            items: [{ item: "x", ok: true, reason: "" }],
+            entry: "D" + calls.ledger,
+          };
     }
     if (l.startsWith("advicelog ")) return { ok: true, note: "" };
     throw new Error("unmocked label " + l);
@@ -2208,6 +2210,12 @@ if (
     !labels.includes("commit A-1"))
 )
   bad("RETRY NOT USED " + labels.filter((x) => x.includes("A-1")));
+if (
+  scenario === "guardNoJson" &&
+  (out.refusedOperations?.length ||
+    !out.unresolved.some((x) => x.id === "(guard)" && /node: not found/.test(x.reason)))
+)
+  bad("GUARD WITHOUT JSON TAKEN FOR A REFUSAL " + JSON.stringify(out.unresolved));
 // every call that gives no answer is run once more as "<label> retry", and a retry is not run again
 const nullsOf = (l) => replies.filter((x) => x.l === l && x.r === null).length;
 const notRetried = [
@@ -2263,7 +2271,7 @@ if (scenario === "places") {
     all.includes(REPO) ||
     !prompts
       .find((p) => p.l === "check units.json")
-      .prompt.includes("node /r/oot/tools/check-units.mjs /r/oot/out/v/units.json /r/oot`") ||
+      .prompt.includes("node /r/oot/tools/check-units.mjs /r/oot/out/v/units.json /r/oot") ||
     !prompts
       .filter((p) => p.l.startsWith("worktree "))
       .every((p) =>

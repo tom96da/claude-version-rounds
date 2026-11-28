@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { run } from "../core/run.ts";
+import { runTool } from "../core/runner.ts";
 import { call } from "./asks.ts";
 import { DIR, GOAL, REPO, U, chapterText } from "./config.ts";
 import { unrouted } from "./fix.ts";
@@ -54,15 +54,11 @@ export async function checkUnits() {
   let unitsCheck = null;
   for (let i = 1; i <= 3; i++) {
     phase("Units");
-    unitsCheck = await run(
-      "haiku",
-      `Work in ${REPO}. Run \`node ${REPO}/${args.toolsDir}/check-units.mjs ${UNITS_JSON}\`, edit nothing, and return the JSON that it prints as it is (ok, errors, warnings). When the command cannot run, return ok false and the error text in errors.`,
-      {
-        label: `check units.json ${i}`,
-        role: "runner",
-        phase: "Units",
-        schema: UNITS_CHECK_SCHEMA,
-      },
+    unitsCheck = await runTool(
+      `check units.json ${i}`,
+      `node ${REPO}/${args.toolsDir}/check-units.mjs ${UNITS_JSON} ${REPO}`,
+      UNITS_CHECK_SCHEMA,
+      "Units",
     );
     if (!unitsCheck || unitsCheck.ok || i === 3) break;
     await call(
@@ -84,7 +80,7 @@ Edit only those two files. Keep them equal. Final reply: the schema.`,
   }
   if (unitsCheck && (unitsCheck.warnings || []).filter((w) => SHARED_WARNING.test(w)).length > 10) {
     const byFile = new Map();
-    for (const w of unitsCheck.warnings) {
+    for (const w of unitsCheck.warnings || []) {
       const m = SHARED_WARNING.exec(w);
       if (!m) continue;
       const e = byFile.get(m[3]) || { file: m[3], count: 0, units: [] };

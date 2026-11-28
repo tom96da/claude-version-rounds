@@ -14,7 +14,9 @@ export type FromSchema<S> = S extends { enum: readonly (infer E)[] }
           ? FromSchema<I>[]
           : S extends { type: "object"; properties: infer P }
             ? Flat<FromProperties<P, S extends { required: readonly (infer R)[] } ? R : never>>
-            : unknown;
+            : S extends { type: "object"; additionalProperties: infer A }
+              ? Record<string, FromSchema<A>>
+              : unknown;
 
 /** The fields of an object schema: the required ones always present, the others optional. */
 type FromProperties<P, R> = { -readonly [K in keyof P & R]: FromSchema<P[K]> } & {

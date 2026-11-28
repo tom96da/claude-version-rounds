@@ -44,8 +44,8 @@ export const guard = async (after: string, lane: string | undefined, phase: stri
     start: guardStart,
   });
   if (v.ok) return;
-  // a runner that gave no output is no finding of the guard
-  if (v.errors.some((e) => /gave no JSON/.test(e))) {
+  // a runner that got no JSON from the tool is no finding of the guard
+  if (v.notRun) {
     report.unresolved.push({
       stage: after,
       id: "(guard)",

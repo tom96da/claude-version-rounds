@@ -4,6 +4,7 @@
 import { DECIDE_FIELDS, decideLast } from "../core/decision.ts";
 import { PREVIOUS } from "../core/findings.ts";
 import { readsSchema } from "../core/reads.ts";
+import { toolSchema } from "../core/runner.ts";
 
 // ---------- schemas ----------
 export const STR = { type: "string" } as const;
@@ -177,6 +178,55 @@ export const STEPS_SCHEMA = {
   properties: { summary: STR, done: { type: "boolean" } },
   required: ["summary"],
 } as const;
+/** The JSON unit-commit.mjs prints; each mode prints its own fields. */
+export const UNIT_TOOL_SCHEMA = toolSchema({
+  sha: STR,
+  subject: STR,
+  files: STRS,
+  truncated: { type: "boolean" },
+  lost: STRS,
+  units: {
+    type: "array",
+    items: { type: "object", properties: { unit: STR, new: STR }, required: ["unit", "new"] },
+  },
+  below: STR,
+  head: STR,
+  branch: STR,
+  movedFrom: STR,
+  snapshot: {
+    type: "object",
+    properties: {
+      branches: { type: "object", additionalProperties: STR },
+      worktrees: STRS,
+      remote: STR,
+    },
+    required: ["branches", "worktrees", "remote"],
+  },
+});
+/** The JSON clean-unit.mjs prints. */
+export const CLEAN_TOOL_SCHEMA = toolSchema({
+  stop: { type: "boolean" },
+  message: STR,
+  removed: STRS,
+  kept: STRS,
+  freeBefore: { type: "number" },
+  freeAfter: { type: "number" },
+  removedBytes: { type: "number" },
+});
+/** The JSON verify-basis.mjs prints. */
+export const VERIFY_TOOL_SCHEMA = toolSchema({
+  entry: STR,
+  items: {
+    type: "array",
+    items: {
+      type: "object",
+      properties: { ok: { type: "boolean" }, item: STR, reason: STR },
+      required: ["ok", "item", "reason"],
+    },
+  },
+});
+/** The JSON check-units.mjs prints. */
+export const UNITS_TOOL_SCHEMA = toolSchema({ warnings: STRS });
 export const GIT_SCHEMA = {
   type: "object",
   properties: { ok: { type: "boolean" }, note: STR, detail: STRS },

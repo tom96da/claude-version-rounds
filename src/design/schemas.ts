@@ -3,6 +3,7 @@
 
 import { DECIDE_FIELDS, decideLast } from "../core/decision.ts";
 import { PREVIOUS } from "../core/findings.ts";
+import { toolSchema } from "../core/runner.ts";
 import { ASKS } from "./advice.ts";
 import { READS } from "./reading.ts";
 
@@ -180,15 +181,9 @@ export const RECONCILE_SCHEMA = {
  * The table of the implementation round: the check runs as a command, and an error goes back to the
  * units writer, at most 3 runs.
  */
-export const UNITS_CHECK_SCHEMA = {
-  type: "object",
-  properties: {
-    ok: { type: "boolean" },
-    errors: { type: "array", items: { type: "string" } },
-    warnings: { type: "array", items: { type: "string" } },
-  },
-  required: ["ok", "errors", "warnings"],
-} as const;
+export const UNITS_CHECK_SCHEMA = toolSchema({
+  warnings: { type: "array", items: { type: "string" } },
+});
 /**
  * The decision agent always decides. Outcome "impossible" (a feature to realize is technically
  * impossible at all) is the only answer that reaches the owner, and only on a verified basis.

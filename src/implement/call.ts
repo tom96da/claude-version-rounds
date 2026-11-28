@@ -10,7 +10,7 @@ import type { RunOptions, WithSchema } from "../core/run.ts";
 import { phaseOf, run } from "../core/run.ts";
 import { count, field } from "../core/schema.ts";
 import { REPO, TOOLS } from "./config.ts";
-import { READ_CHECK, readFailures, readUnchecked } from "./reading.ts";
+import { readFailures, readUnchecked } from "./reading.ts";
 import { READS } from "./schemas.ts";
 
 /**
@@ -40,7 +40,6 @@ const IMPLEMENT_CALL: CallForm<CallOptions> = {
       checker: `${TOOLS}/check-reads.mjs`,
       expected: opts.reads || [],
       reads,
-      form: READ_CHECK,
     }),
   failed: (opts, reasons) => readFailures.push({ label: opts.label, reasons }),
   unchecked: (opts) => readUnchecked.push(opts.label),

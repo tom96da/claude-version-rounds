@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { ReadCheckForm, ReadEntry } from "../core/reads.ts";
+import type { ReadEntry } from "../core/reads.ts";
 import { readCheck, readsSchema } from "../core/reads.ts";
 import { REPO } from "./config.ts";
 import { args } from "./input.ts";
@@ -14,18 +14,6 @@ export const readFailures: Record<string, { label: string; reasons: string[] }[]
 export const readUnchecked: Record<string, string[]> = {};
 /** The count of reading checks of each design. */
 export const rcSeq: Record<string, number> = {};
-export const READCHECK_SCHEMA = {
-  type: "object",
-  properties: { output: { type: "string" } },
-  required: ["output"],
-} as const;
-/** The reply of the runner of a reading check. */
-const READ_CHECK: ReadCheckForm = {
-  field: "output",
-  schema: READCHECK_SCHEMA,
-  ask: 'as "output"',
-  closing: "\nFinal reply: the schema.",
-};
 /** The reading check of a reply, numbered by design. */
 export const checkReads = (
   letter: string | undefined,
@@ -41,6 +29,5 @@ export const checkReads = (
     checker: `${REPO}/${args.toolsDir}/check-reads.mjs`,
     expected,
     reads,
-    form: READ_CHECK,
   });
 };

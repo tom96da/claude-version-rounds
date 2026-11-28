@@ -1,8 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { runTool, stdin } from "../core/runner.ts";
 import { LEDGER, REPO, TOOLS } from "./config.ts";
-import { unitCommit } from "./runner.ts";
+import { VERIFY_TOOL_SCHEMA } from "./schemas.ts";
 
 // ---------- decision agent ----------
 /** The count of decisions of each unit. */
@@ -58,14 +59,13 @@ export const appendLedger = async (
       recovery: !!d.recovery,
     },
   };
-  const v = await unitCommit(
+  const v = await runTool(
     `ledger ${q.unit}`,
+    `node ${TOOLS}/verify-basis.mjs ${REPO} --append ${LEDGER}${stdin("UNIT_JSON", input)}`,
+    VERIFY_TOOL_SCHEMA,
     "Decide",
-    `${REPO} --append ${LEDGER}`,
-    input,
-    `${TOOLS}/verify-basis.mjs`,
   );
-  if (!v.entry) return null;
+  if (!v || !v.entry) return null;
   return {
     ok: true,
     entry: v.entry,

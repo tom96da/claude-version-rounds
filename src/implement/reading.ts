@@ -1,11 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { ReadCheckForm } from "../core/reads.ts";
 import { DIR, GOAL, LEDGER, SC, abs, chapterOf } from "./config.ts";
 import { args } from "./input.ts";
 import { plan } from "./plan.ts";
-import { GIT_SCHEMA } from "./schemas.ts";
 
 /**
  * A unit names the chapter of its design, a PR the chapters of its units' designs, the whole review
@@ -53,10 +51,3 @@ export const readingText = (list: string[], key: string | undefined) => {
 export const readFailures: { label: string; reasons: string[] }[] = [];
 /** The labels of the calls whose reading check gave no answer; their replies were used unchecked. */
 export const readUnchecked: string[] = [];
-/** The reply of the runner of a reading check. */
-export const READ_CHECK: ReadCheckForm = {
-  field: "note",
-  schema: GIT_SCHEMA,
-  ask: 'as "note" with ok true',
-  closing: "",
-};
