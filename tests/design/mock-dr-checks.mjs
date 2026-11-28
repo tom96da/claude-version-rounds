@@ -478,11 +478,16 @@ export function extraChecks({
     /^(write|fix|apply measure) /.test(c.label) && !c.label.startsWith("fix units.json");
 
   // askServed: every ask of a designer reply gets one adviser call (Opus, or Fable for a question this designer asked
-  // before), then the same designer continues with a "... asked" call that carries the advice; all are in out.advice
+  // before), then the same designer continues with a "... asked" call that carries the advice; all are in out.advice.
+  // The asks of a reply after the last round that maxAskRounds allows are not served.
   const askBad = [];
   const seenAsk = new Set();
   let used = 0;
-  for (const c of calls.filter((c) => designerCall(c) && c.reply?.asks?.length)) {
+  const lastRound = (c) =>
+    c.label.endsWith(" asked") &&
+    calls.filter((k) => k.i <= c.i && k.label === c.label).length >=
+      (args.maxAskRounds ?? Infinity);
+  for (const c of calls.filter((c) => designerCall(c) && c.reply?.asks?.length && !lastRound(c))) {
     const x = letterOf(c.label);
     for (const a of c.reply.asks) {
       const ad = asks.find(

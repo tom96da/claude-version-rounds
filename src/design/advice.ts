@@ -7,11 +7,10 @@ import { oneFile } from "../core/limit.ts";
 import { withReads } from "../core/reads.ts";
 import { run } from "../core/run.ts";
 import { checkedCall } from "./call.ts";
-import { ADVISER_RULES, DIR, FLOW, GOAL, REPO, chapterText } from "./config.ts";
+import { ADVISER_RULES, ASK_KINDS, DIR, FLOW, GOAL, REPO, chapterText } from "./config.ts";
 import { args } from "./input.ts";
 import { READS } from "./reading.ts";
 
-export const ASK_KINDS = args.askKinds;
 export const ASKS = {
   type: "array",
   items: {

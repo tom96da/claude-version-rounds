@@ -9,11 +9,12 @@ import type { ASKS } from "./advice.ts";
 import { ASK_TEXT, advise } from "./advice.ts";
 import type { DesignCallOptions } from "./call.ts";
 import { checkedCall } from "./call.ts";
+import { LIMITS } from "./config.ts";
 
 /**
  * A call of checkedCall. With opts.asks, the designer may return "asks"; each is served by the
- * adviser and the designer continues with the advice ("write X asked" / "fix X rN asked"), one at a
- * time, with no limit.
+ * adviser and the designer continues with the advice ("write X asked" / "fix X rN asked"), at most
+ * maxAskRounds times. The reply after the last round is used as it is.
  */
 export const call = async <const S extends object>(
   model: Model,
@@ -22,7 +23,11 @@ export const call = async <const S extends object>(
 ): Promise<FromSchema<S> | null> => {
   let out: FromSchema<S> | null = await checkedCall(model, prompt, opts, opts.asks ? ASK_TEXT : "");
   if (!out) return null;
-  while (opts.asks && opts.serve !== false && count(out, "asks")) {
+  for (
+    let round = 0;
+    round < LIMITS.maxAskRounds && opts.asks && opts.serve !== false && count(out, "asks");
+    round++
+  ) {
     const answers = [];
     // the schema of the reply holds ASKS wherever opts.asks is set
     for (const a of list(out, "asks") as FromSchema<typeof ASKS>) {
@@ -52,5 +57,7 @@ export const call = async <const S extends object>(
       rejected: [...list(out, "rejected"), ...list(next, "rejected")],
     });
   }
+  if (opts.asks && opts.serve !== false && count(out, "asks"))
+    log(`${opts.label}: the asks after ${LIMITS.maxAskRounds} rounds of advice are not served`);
   return out;
 };

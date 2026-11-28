@@ -19,6 +19,8 @@ const SCENARIOS = [
   "nochangeLoop",
   "failA1",
   "retryA1",
+  "manyAsks",
+  "opusLimit",
   "guardNoJson",
   "readcheckRetry",
   "readcheckNoAnswer",
@@ -339,7 +341,21 @@ const args = {
     queueUnitsOne: { maxLanes: 6, maxUnits: 1 },
     queueHeavy: { maxHeavy: 2 },
     valve: { maxLanes: 1 },
+    opusLimit: { maxOpus: 1 },
   }[scenario],
+  // the scenarios of an agent that asks or departs again and again run with a limit on asking
+  ...([
+    "implLimitContinue",
+    "implLimitPartial",
+    "fixLimit",
+    "fixLimitStop",
+    "fixLimitContinue",
+    "nochangeLoop",
+    "deviationReject",
+    "deviationNoForm",
+  ].includes(scenario)
+    ? { maxAskRounds: 4 }
+    : {}),
 };
 const designPaths = [...new Set(table.units.map((u) => u.design))];
 const designFile = (p) => {
@@ -618,9 +634,18 @@ const verifyOf = (inp, entry) => {
   const v = verifyOutput(inp, entry);
   return scenario === "unverified" ? { ...v, ok: false } : v;
 };
+// the Opus agents at once
+let opusRunning = 0,
+  maxOpusRunning = 0;
 const agent = async (prompt, opts) => {
   events.push({ start: opts.label });
-  let r = await agent0(prompt, opts);
+  if (opts.model === "opus") maxOpusRunning = Math.max(maxOpusRunning, ++opusRunning);
+  let r;
+  try {
+    r = await agent0(prompt, opts);
+  } finally {
+    if (opts.model === "opus") opusRunning--;
+  }
   // the decision agent appends its own decision when its prompt tells it to
   if (opts.label.startsWith("decide ")) {
     const a = deciderAppends(prompt, r, () => `D${++appends}`);
@@ -919,6 +944,19 @@ const agent0 = async (prompt, opts) => {
       };
     }
     if (["failA1", "after"].includes(scenario) && l.startsWith("impl A-1")) return null;
+    // the implementer asks six questions, one after the other: more restarts than the old limit of four
+    if (
+      scenario === "manyAsks" &&
+      l === "impl A-1" &&
+      (globalThis.__asks = (globalThis.__asks || 0) + 1) <= 6
+    )
+      return {
+        report: "",
+        changedPaths: [],
+        outsideFiles: [],
+        questions: [{ question: `Question ${globalThis.__asks} of A-1?`, context: "c" }],
+        commands: [],
+      };
     // no answer once: the retry answers
     if (scenario === "retryA1" && l === "impl A-1") return null;
     // a runner and the decision agent give no answer once (retryRunner), or neither does their retry
@@ -2209,6 +2247,18 @@ if (
     !out.unresolved.some((x) => x.id === "(guard)" && /node: not found/.test(x.reason)))
 )
   bad("GUARD WITHOUT JSON TAKEN FOR A REFUSAL " + JSON.stringify(out.unresolved));
+// without a limit on asking, the implementer is restarted after every answer until it builds the unit
+if (
+  scenario === "manyAsks" &&
+  (labels.filter((x) => x === "impl A-1").length !== 7 ||
+    !labels.includes("record A-1") ||
+    out.failedUnits.some((x) => x.unit === "A-1"))
+)
+  bad("ASKING LIMITED " + labels.filter((x) => x.includes("A-1")));
+// at most the Opus agents the input or the project file allows, 2 by default
+if (maxOpusRunning > (args.maxOpus ?? args.project.maxOpus ?? 2))
+  bad(`${maxOpusRunning} OPUS AGENTS AT ONCE`);
+if (scenario === "opusLimit" && maxOpusRunning !== 1) bad(`OPUS LIMIT NOT USED ${maxOpusRunning}`);
 // every call that gives no answer is run once more as "<label> retry", and a retry is not run again
 const nullsOf = (l) => replies.filter((x) => x.l === l && x.r === null).length;
 const notRetried = [

@@ -14,5 +14,9 @@
     "benchRun": "tools/bench-run.sh",
     "regenerable": "tools/regenerable.json"
   },
-  "checkSteps": ["0", "1", "6", "9", "14"]
+  "checkSteps": ["0", "1", "6", "9", "14"],
+  "askKinds": {
+    "design": ["test platform", "library source", "code reading", "browser or standard text"],
+    "impl": ["failure", "safety boundary", "library source"]
+  }
 }

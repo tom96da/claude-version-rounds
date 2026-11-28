@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { readLimits, setLimits } from "../core/limit.ts";
 import { args } from "./input.ts";
 if (!args || !args.version || !Array.isArray(args.prs) || !Array.isArray(args.units)) {
   throw new Error(
@@ -107,7 +108,17 @@ export const BASE = args.base || "main";
 export const UNIT_ROUNDS = 3;
 export const CONFIRM_ROUNDS = 3;
 export const CHECK_ROUNDS = 3;
-export const MAX_RESTARTS = 4;
+/** The limits of Opus, Fable, the measurements and the asking, from the input or the project file. */
+export const LIMITS = readLimits(args, P);
+setLimits(LIMITS);
+/** The restarts of an implementer or a fixer after the adviser or the decision agent answered. */
+export const MAX_RESTARTS = LIMITS.maxAskRounds;
+if (!Array.isArray(P.askKinds?.impl) || !P.askKinds.impl.length)
+  throw new Error(
+    "args.project.askKinds.impl needs the kinds of fact an implementer or a fixer may ask the adviser for",
+  );
+/** The kinds of fact an implementer or a fixer may ask the adviser for. */
+export const ASK_KINDS = P.askKinds.impl;
 /**
  * The three limits of the run, each set by the input: lanes in progress, units running across all
  * lanes, heavy jobs at once.

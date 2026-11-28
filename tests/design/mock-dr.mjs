@@ -390,6 +390,24 @@ const SCENARIOS = {
       },
     },
   ],
+  // the writer asks twice, but the input allows one round of asking
+  askRoundLimit: [
+    {
+      on: "^write A (opus|asked)$",
+      reply: {
+        asks: [
+          {
+            kind: "test platform",
+            question: "Does the test window activate on click?",
+            context: "A section 2",
+          },
+        ],
+      },
+    },
+  ],
+  // the limits come from the project file, and the input overrides them
+  limitsFromProject: [],
+  limitsFromInput: [],
   // a fixer asks; it continues as "fix A r1 asked" and still classifies its finding
   askFixer: [
     { on: "^review A r1 ", reply: { production: [H(7)] } },
@@ -585,6 +603,12 @@ const SCENARIO_ARGS = {
   decideMeasureSkipped: { skipMeasure: true },
   skipWrite: { skipWrite: true },
   skipMeasure: { skipMeasure: true },
+  askRoundLimit: { maxAskRounds: 1 },
+  limitsFromProject: { project: { askKinds: { design: ["test platform"] }, maxOpus: 1 } },
+  limitsFromInput: {
+    project: { askKinds: { design: ["test platform"] }, maxOpus: 2 },
+    maxOpus: 1,
+  },
 };
 // answers every scenario shares: a measure pass answers one request, so the designer applies it
 // and a fixer classifies every finding id of its prompt as fixed
@@ -648,6 +672,8 @@ const PLAN = {
   ledgerByRunner: ["runnerAppends"],
   decideNoAnswer: ["runnerAppends"],
   rereadChangesDecision: ["supersedes"],
+  askRepeat: ["askRounds"],
+  askRoundLimit: ["askRounds"],
 };
 
 const scenario = process.argv[2] || "clean";
@@ -691,7 +717,11 @@ args.outDir ||= `design/${args.version}`;
 args.flowDir ||=
   path.relative(args.root, new URL("../../skills/design", import.meta.url).pathname) || ".";
 args.toolsDir ||= path.relative(args.root, new URL("../../tools", import.meta.url).pathname);
-args.askKinds ||= ["test platform", "library source", "code reading", "browser or standard text"];
+args.project ||= {
+  askKinds: {
+    design: ["test platform", "library source", "code reading", "browser or standard text"],
+  },
+};
 args.goal ||= `${args.outDir}/purpose.md`;
 for (const d of args.designs) d.chapter ||= `Chapter ${d.letter}`;
 const U = args.units.letter;
@@ -869,10 +899,13 @@ const check = (plan, name, ok, detail) =>
   results.push(
     `${plan ? "PLAN-" : ""}${ok ? "PASS" : "FAIL"} ${name}${detail ? ": " + detail : ""}`,
   );
+// the limits of the input, else of the project file, else 2 Opus and 1 Fable
+const maxOpus = args.maxOpus ?? args.project.maxOpus ?? 2;
+const maxFable = args.maxFable ?? args.project.maxFable ?? 1;
 check(
   false,
-  "at most 2 Opus and 1 Fable at once",
-  (maxRunning.opus || 0) <= 2 && (maxRunning.fable || 0) <= 1,
+  `at most ${maxOpus} Opus and ${maxFable} Fable at once`,
+  (maxRunning.opus || 0) <= maxOpus && (maxRunning.fable || 0) <= maxFable,
   `opus ${maxRunning.opus || 0}, fable ${maxRunning.fable || 0}`,
 );
 check(
@@ -904,6 +937,12 @@ check(false, "no two fixers edit one design at once", !overlaps.length, overlaps
 
 const SCHEDULE = ["sonnet", "sonnet", "opus", "sonnet", "fable", "sonnet", "sonnet", "sonnet"];
 const planChecks = {
+  // the writer of A asks again after the advice: two rounds without a limit, one with maxAskRounds 1
+  askRounds: () => {
+    const asks = calls.filter((c) => /^ask A \d+$/.test(c.label)).length;
+    const want = args.maxAskRounds ?? 2;
+    return [asks === want, `${asks} ask rounds, want ${want}`];
+  },
   // a reread that changes the decision appends a new entry that supersedes the first, and the decision names it
   supersedes: () => {
     const [first, again] = ["decide B 1", "decide B 1 reread"].map(

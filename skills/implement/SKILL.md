@@ -24,6 +24,7 @@ Call `Workflow` with `scriptPath: <root>/<flowDir>/impl-round.js` and `args` = t
 Optional keys of `units.json`, passed on as they are:
 
 - `maxLanes`, `maxUnits`, `maxHeavy`: the lanes in progress, the units running across all lanes and the heavy jobs at once. Each is a whole number of at least 1, 4 by default.
+- `maxOpus`, `maxFable`, `maxMeasure`: the Opus agents, the Fable agents and the measurement runs at once (2, 1 and 3 by default), and `maxAskRounds`: the restarts of an implementer or a fixer after an answer (no limit by default). Each is a whole number of at least 1; the project file sets the defaults of the project, and `units.json` overrides them for one run.
 - `base` and `done`: a run that carries on after an earlier one. `base` is the branch the lanes start from. `done` names the units that have commits already (`{"<unit>": {lane, sha, extra, subject}}`); they are not run again. Without `subject` the PR check expects the unit's `title`.
 - `ledger`: another path for the decision record.
 - `sharedFiles`: files that units of two lanes may both touch.
@@ -43,6 +44,7 @@ Optional keys of `units.json`, passed on as they are:
 - `benchCpus` and `restCpus`: the cores of the bench and the cores of every other heavy job (lists for `taskset -c`).
 - `benchOutputs`: the files that the bench build writes into its output directory, in the order that the bench run takes them.
 - `checkSteps`: the step ids that the checks print. A step that a summary lacks counts as failed.
+- `askKinds`: `{design, impl}`, the kinds of fact a designer (`design`) and an implementer or a fixer (`impl`) may ask the adviser for.
 - `tools`: the paths of the tools below, relative to `root`. The script calls each with these arguments and reads this output:
   - `checks`: `[ONLY="<step> ..."] [BASE_REF=<rev>] [STEP_TIMEOUT=<seconds>] bash <checks> <worktree> <build-dir> <out-dir> <label>`. The whole-repo checks of the worktree, close to CI. `ONLY` runs only the listed steps (a rerun), `BASE_REF` is the commit the line of work starts from, and exit 124 of a step is its time limit. Two runs in one worktree never overlap. It writes `<out-dir>/<label>-<step>.log` for each step and `<out-dir>/<label>.out` with one line `step <n> exit=<code> warnings=<count> : <command>` per step in `checkSteps`, then the line `DONE`. Only the exit code decides a step; a step with warnings passes and is reported.
   - `worktreeSetup`: `bash <setup> <repo> <worktree>`, called by `mkwt.sh` once it made the worktree from the checkout. It makes the worktree ready to build and test (the dependencies, and copies of what the checkout holds outside git). Exit 0 means ready. Its output goes to `<run dir>/setup-<name>.log`, and `mkwt.sh` ends with the line `worktree <path>`.

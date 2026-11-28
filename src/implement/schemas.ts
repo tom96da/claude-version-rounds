@@ -5,6 +5,7 @@ import { DECIDE_FIELDS, decideLast } from "../core/decision.ts";
 import { PREVIOUS } from "../core/findings.ts";
 import { readsSchema } from "../core/reads.ts";
 import { toolSchema } from "../core/runner.ts";
+import { ASK_KINDS } from "./config.ts";
 
 // ---------- schemas ----------
 export const STR = { type: "string" } as const;
@@ -16,12 +17,11 @@ export const PATHS = {
 /**
  * What an implementer or a fixer asks the adviser, and the suppressions it made as a last resort
  */
-export const ADVICE_KINDS = ["failure", "safety boundary", "library source"];
 export const ASKS = {
   type: "array",
   items: {
     type: "object",
-    properties: { kind: { enum: ADVICE_KINDS }, question: STR, context: STR },
+    properties: { kind: { enum: ASK_KINDS }, question: STR, context: STR },
     required: ["kind", "question", "context"],
   },
 } as const;

@@ -114,12 +114,12 @@ assert.deepEqual(out.rules.common, ["a.md", "<outDir>/FEEDBACK.md", "u.md"]); //
 assert.deepEqual(out.rules.roles, { reviewer: ["r.md", "r2.md"], committer: ["c.md"] }); // implRoles only, never the design round's roles
 assert.deepEqual(out.units, [{ id: "A-1" }]);
 assert.equal(out.rulesFile, undefined);
-// --impl: the project file is printed as project, and the design round passes projectFile on as it is
+// the project file is printed as project in both rounds
 await fs.writeFile(path.join(dir, "project.json"), JSON.stringify({ runDirPrefix: "/tmp/p-" }));
 out = await runImpl({ rulesFile: "rules-impl.json", projectFile: "project.json" });
 assert.deepEqual(out.project, { runDirPrefix: "/tmp/p-" });
 assert.equal(out.projectFile, undefined);
 out = await run({ projectFile: "project.json" });
-assert.equal(out.projectFile, "project.json");
-assert.equal(out.project, undefined);
+assert.deepEqual(out.project, { runDirPrefix: "/tmp/p-" });
+assert.equal(out.projectFile, undefined);
 console.log("ok");

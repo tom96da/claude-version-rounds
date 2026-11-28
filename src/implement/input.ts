@@ -59,7 +59,7 @@ export interface DoneUnit {
   subject?: string;
 }
 
-/** The project file, merged into the input by merge-args.mjs --impl. */
+/** The project file, merged into the input by merge-args.mjs. */
 export interface Project {
   /** The prefix of the run directory. */
   runDirPrefix: string;
@@ -81,6 +81,16 @@ export interface Project {
   tools: Record<string, string>;
   /** The steps the checks print. */
   checkSteps: string[];
+  /** The kinds of fact an agent may ask the adviser for, by round. */
+  askKinds: { design?: string[]; impl: string[] };
+  /** The Opus agents at once, unless the input sets it. */
+  maxOpus?: number;
+  /** The Fable agents at once, unless the input sets it. */
+  maxFable?: number;
+  /** The measurement runs at once, unless the input sets it. */
+  maxMeasure?: number;
+  /** The rounds of asking the adviser for one call, unless the input sets it; no limit when absent. */
+  maxAskRounds?: number;
 }
 
 /** The input of the implementation round: units.json merged with the project file and rules. */
@@ -129,6 +139,14 @@ export interface ImplementArgs {
   maxUnits?: number;
   /** The heavy jobs at once. */
   maxHeavy?: number;
+  /** The Opus agents at once. */
+  maxOpus?: number;
+  /** The Fable agents at once. */
+  maxFable?: number;
+  /** The measurement runs at once. */
+  maxMeasure?: number;
+  /** The rounds of asking the adviser for one call; no limit when absent. */
+  maxAskRounds?: number;
 }
 
 /** The input of the Workflow call, checked by config.ts. */

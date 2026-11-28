@@ -2,8 +2,9 @@
 // usage: node merge-args.mjs [--impl] <designs.json or units.json>
 // designs.json may name the project's rules file in `rulesFile` (relative to `root`). The lists of that file come first and the
 // lists of designs.json `rules` follow; a path that is in both stays once.
-// With --impl (the implementation round) the project's lists are `common` followed by `implCommon`, and `implRoles`, and the
-// project file that `projectFile` names (relative to `root`: the values and tools of the project) is printed as `project`.
+// With --impl (the implementation round) the project's lists are `common` followed by `implCommon`, and `implRoles`. In both
+// rounds the project file that `projectFile` names (relative to `root`: the values, limits and tools of the project) is
+// printed as `project`.
 // Every `chapter` that designs.json names (a design's, and the units' when it has one) must be a heading of the goal file
 // (`goal`, relative to `root`); a missing chapter or goal file is an error and nothing is printed.
 import fs from "node:fs/promises";
@@ -49,16 +50,16 @@ if (chapters.length) {
     process.exit(1);
   }
 }
-const values =
-  IMPL && args.projectFile
-    ? {
-        project: JSON.parse(
-          await fs.readFile(path.resolve(args.root || ".", args.projectFile), "utf8"),
-        ),
-      }
-    : {};
-const { rulesFile, ...rest } = args;
-if (IMPL) delete rest.projectFile;
+const values = args.projectFile
+  ? {
+      project: JSON.parse(
+        await fs.readFile(path.resolve(args.root || ".", args.projectFile), "utf8"),
+      ),
+    }
+  : {};
+const rest = { ...args };
+delete rest.rulesFile;
+delete rest.projectFile;
 console.log(
   JSON.stringify({
     ...rest,

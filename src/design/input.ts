@@ -41,8 +41,16 @@ export interface DesignArgs {
   toolsDir: string;
   /** The goal file of the round. */
   goal: string;
-  /** The kinds of fact a designer may ask the adviser for. */
-  askKinds: string[];
+  /** The project file, merged into the input by merge-args.mjs. */
+  project: DesignProject;
+  /** The Opus agents at once. */
+  maxOpus?: number;
+  /** The Fable agents at once. */
+  maxFable?: number;
+  /** The measurement runs at once. */
+  maxMeasure?: number;
+  /** The rounds of asking the adviser for one call; no limit when absent. */
+  maxAskRounds?: number;
   /** The designs. */
   designs: DesignSpec[];
   /** The units of the implementation round. */
@@ -59,6 +67,20 @@ export interface DesignArgs {
   reconcilerModel?: string;
   /** The upper bound of the measurement loop. */
   measureLoopMax?: number;
+}
+
+/** What the design round reads of the project file. */
+export interface DesignProject {
+  /** The kinds of fact an agent may ask the adviser for, by round. */
+  askKinds: { design: string[]; impl?: string[] };
+  /** The Opus agents at once, unless the input sets it. */
+  maxOpus?: number;
+  /** The Fable agents at once, unless the input sets it. */
+  maxFable?: number;
+  /** The measurement runs at once, unless the input sets it. */
+  maxMeasure?: number;
+  /** The rounds of asking the adviser for one call, unless the input sets it; no limit when absent. */
+  maxAskRounds?: number;
 }
 
 /** The input of the Workflow call, checked by config.ts. */

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { readLimits, setLimits } from "../core/limit.ts";
 import { args } from "./input.ts";
 if (!args || !args.version || !Array.isArray(args.designs) || !args.units) {
   throw new Error(
@@ -13,8 +14,19 @@ if (!args || !args.version || !Array.isArray(args.designs) || !args.units) {
 for (const k of ["root", "outDir", "flowDir", "toolsDir"] as const)
   if (typeof args[k] !== "string" || !args[k])
     throw new Error(`args.${k} is required (designs.json carries it)`);
-if (!Array.isArray(args.askKinds) || !args.askKinds.length)
-  throw new Error("args.askKinds needs the kinds of fact a designer may ask the adviser for");
+if (
+  !args.project ||
+  !Array.isArray(args.project.askKinds?.design) ||
+  !args.project.askKinds.design.length
+)
+  throw new Error(
+    "args.project.askKinds.design needs the kinds of fact a designer may ask the adviser for: designs.json names the project file in projectFile",
+  );
+/** The kinds of fact a designer may ask the adviser for. */
+export const ASK_KINDS = args.project.askKinds.design;
+/** The limits of Opus, Fable, the measurements and the asking, from the input or the project file. */
+export const LIMITS = readLimits(args, args.project);
+setLimits(LIMITS);
 if (typeof args.goal !== "string" || !args.goal)
   throw new Error(
     "args.goal is required: the one file of the round that states the common goal, with a chapter for each design",
