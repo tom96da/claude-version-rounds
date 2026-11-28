@@ -196,11 +196,11 @@ export let wake: () => void = () => {};
 /** Resolves at the next change of the state or of the plan. */
 export let changed = new Promise<void>((r) => (wake = r));
 /** Wakes every wait after a change of the state or of the plan. */
-export const bump = () => {
+export function bump() {
   const w = wake;
   changed = new Promise<void>((r) => (wake = r));
   w();
-};
+}
 /**
  * Waits until a condition holds, checking it again at every change of the state or of the plan.
  *
@@ -209,35 +209,72 @@ export const bump = () => {
 export async function until(cond: () => unknown) {
   while (!cond()) await changed;
 }
-/** Records how a unit ended and wakes the waits. */
-export const setDone = (id: string, rec: UnitRecord) => {
+/**
+ * Records how a unit ended and wakes the waits.
+ *
+ * @param id - the unit
+ * @param rec - its record
+ * @returns the record
+ */
+export function setDone(id: string, rec: UnitRecord) {
   records[id] = rec;
   bump();
   return rec;
-};
-/** Sets the snapshot that every recovery and integrator call is compared with. */
-export const setGuardStart = (snapshot: Snapshot) => {
+}
+/**
+ * Sets the snapshot that every recovery and integrator call is compared with.
+ *
+ * @param snapshot - the snapshot
+ */
+export function setGuardStart(snapshot: Snapshot) {
   guardStart = snapshot;
-};
-/** The units of a lane, in the order of the plan. */
-export const unitsOf = (lane: string) => plan.units.filter((x) => x.lane === lane);
+}
+/**
+ * The units of a lane, in the order of the plan.
+ *
+ * @param lane - the lane
+ * @returns the units
+ */
+export function unitsOf(lane: string) {
+  return plan.units.filter((x) => x.lane === lane);
+}
 /** The commit the run started from, the base branch at the start of the run. */
-export const runBase = () => (guardStart && guardStart.branches[BASE]) || BASE;
-/** Whether a unit's commit is in its lane, which a fork branch is once it is joined. */
-export const inLane = (v: Unit) => v.branch === undefined || joined.has(lineOf(v));
-/** The commit of the last recorded unit before a unit in a list that counts, or null. */
-export const shaBefore = (ids: string[], id: string, counts: (u: Unit) => boolean) => {
+export function runBase() {
+  return (guardStart && guardStart.branches[BASE]) || BASE;
+}
+/**
+ * Whether a unit's commit is in its lane, which a fork branch is once it is joined.
+ *
+ * @param v - the unit
+ * @returns whether its commit is in its lane
+ */
+export function inLane(v: Unit) {
+  return v.branch === undefined || joined.has(lineOf(v));
+}
+/**
+ * The commit of the last recorded unit before a unit in a list that counts, or null.
+ *
+ * @param ids - the units in their order
+ * @param id - the unit
+ * @param counts - whether a unit before it counts
+ * @returns the commit, or null
+ */
+export function shaBefore(ids: string[], id: string, counts: (u: Unit) => boolean) {
   for (let i = ids.indexOf(id) - 1; i >= 0; i--)
     if (records[ids[i]] && records[ids[i]].sha && counts(unitById[ids[i]]))
       return records[ids[i]].sha;
   return null;
-};
+}
 /**
  * The head a unit starts from, which is the commit of the last recorded unit before it on its line
  * (a branch, or the lane in the order of its commits, where a branch counts once it is joined),
  * else the commit the line sits on, else the run's base.
+ *
+ * @param lane - the lane
+ * @param id - the unit
+ * @returns the commit
  */
-export const recordedHead = (lane: string, id: string) => {
+export function recordedHead(lane: string, id: string) {
   const u = unitById[id];
   const line = u ? lineOf(u) : lane;
   const ids =
@@ -245,20 +282,32 @@ export const recordedHead = (lane: string, id: string) => {
       ? plan.units.filter((v) => lineOf(v) === line).map((v) => v.id)
       : histOf[lane] || [];
   return shaBefore(ids, id, (v) => line !== lane || inLane(v)) || baseOf[line] || runBase();
-};
+}
 /**
  * Orders a list that enters a prompt by stable keys, never by the order in which parallel work
  * ended.
+ *
+ * @param ks - the keys, the first one first
+ * @returns the compare function
  */
-export const byKeys =
-  <T>(...ks: (keyof T)[]) =>
-  (a: T, b: T) => {
+export function byKeys<T>(...ks: (keyof T)[]) {
+  return (a: T, b: T) => {
     for (const k of ks)
       if (String(a[k]) !== String(b[k])) return String(a[k]) < String(b[k]) ? -1 : 1;
     return 0;
   };
-/** Adds one line to the judgment list, with the kind, the quoted basis and where it is recorded. */
-export const judged = (
+}
+/**
+ * Adds one line to the judgment list, with the kind, the quoted basis and where it is recorded.
+ *
+ * @param kind - the kind of the decision
+ * @param unit - the unit or stage
+ * @param question - the question
+ * @param decision - the decision
+ * @param d - the basis of the decision
+ * @param lg - the entry of the decision record, or null when it was not appended
+ */
+export function judged(
   kind: string,
   unit: string,
   question: string,
@@ -269,8 +318,8 @@ export const judged = (
     measurements?: { id: string; file: string }[];
   },
   lg: { entry: string } | null,
-) =>
-  report.judgments.push({
+) {
+  return report.judgments.push({
     kind,
     unit,
     question,
@@ -280,5 +329,13 @@ export const judged = (
     measurements: (d.measurements || []).map((m) => `${m.id} (${m.file})`),
     recorded: lg ? `${LEDGER} ${lg.entry}` : "not recorded: the ledger call failed",
   });
-/** A value in a form that fits a label or a file name. */
-export const slug = (x: unknown) => String(x).replace(/[^A-Za-z0-9]+/g, "-");
+}
+/**
+ * A value in a form that fits a label or a file name.
+ *
+ * @param x - the value
+ * @returns the value with every run of other characters as one hyphen
+ */
+export function slug(x: unknown) {
+  return String(x).replace(/[^A-Za-z0-9]+/g, "-");
+}

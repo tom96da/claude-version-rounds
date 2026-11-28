@@ -91,19 +91,38 @@ export const laneRuns: Promise<void>[] = [];
 /**
  * The worktree of a lane is made when the lane starts (the lane queue), the child worktree of a
  * fork branch when the branch starts, at the head of its lane.
+ *
+ * @param lane - the lane or line
+ * @param base - the commit the worktree starts at
+ * @returns the reply of the runner, or null when it gave none
  */
-export const makeWorktree = (lane: string, base = BASE) =>
-  run(
+export function makeWorktree(lane: string, base = BASE) {
+  return run(
     "haiku",
     `Work in ${REPO}. When the directory ${wtOf(lane)} exists already as a worktree of the branch lane/${args.version}/${lane}, return ok true at once and run nothing. Otherwise run \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} ${lane} ${base}\` and return ok true when the last line it prints is "worktree ${wtOf(lane)}". It makes a worktree outside the project and runs the worktree setup of the project. Run no other command that changes the repository.`,
     { label: `worktree ${lane}`, role: "runner", phase: "Setup", schema: GIT_SCHEMA },
   );
-/** The next unit of a lane that no lane loop has taken up. */
-export const nextUnit = (lane: string) => unitsOf(lane).find((x) => !taken.has(x.id));
-/** Whether the needs and the after of a unit are done. */
-export const depsMet = (u: Unit) => [...u.needs, ...(u.after || [])].every((n) => records[n]);
+}
+/**
+ * The next unit of a lane that no lane loop has taken up.
+ *
+ * @param lane - the lane
+ * @returns the unit, or undefined when every unit is taken
+ */
+export function nextUnit(lane: string) {
+  return unitsOf(lane).find((x) => !taken.has(x.id));
+}
+/**
+ * Whether the needs and the after of a unit are done.
+ *
+ * @param u - the unit
+ * @returns whether they are done
+ */
+export function depsMet(u: Unit) {
+  return [...u.needs, ...(u.after || [])].every((n) => records[n]);
+}
 /** The lanes in the order the lane queue starts them. */
-export const startOrder = () => {
+export function startOrder() {
   const first: Record<string, number> = {};
   plan.units.forEach((u, i) => {
     if (!(u.lane in first)) first[u.lane] = i;
@@ -121,17 +140,24 @@ export const startOrder = () => {
       unitsOf(b).length - unitsOf(a).length ||
       first[a] - first[b],
   );
-};
-/** Starts the run of a lane. */
-export const startLane = (lane: string) => {
+}
+/**
+ * Starts the run of a lane.
+ *
+ * @param lane - the lane
+ */
+export function startLane(lane: string) {
   laneState[lane] = "started";
   laneRuns.push(runLane(lane));
-};
+}
 /**
  * The lanes that a started lane waits for while it is idle, those of the missing needs and after of
  * its next unit.
+ *
+ * @param lane - the lane
+ * @returns the lanes it waits for
  */
-export const waitsOn = (lane: string) => {
+export function waitsOn(lane: string) {
   const v = laneIdle[lane] && nextUnit(lane);
   return new Set(
     v
@@ -140,7 +166,7 @@ export const waitsOn = (lane: string) => {
           .map((n) => unitById[n].lane)
       : [],
   );
-};
+}
 
 /**
  * With one lane, the PR whose last unit this is gets built, checked and reviewed before the next

@@ -58,7 +58,9 @@ export interface CheckSite {
 export let checkSeq = 0;
 
 /** The number of the next checks run. */
-export const nextCheckSeq = () => ++checkSeq;
+export function nextCheckSeq() {
+  return ++checkSeq;
+}
 
 /**
  * Has a runner run the whole-repo checks of a site and reads the steps from their summary. A step

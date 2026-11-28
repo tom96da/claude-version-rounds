@@ -30,9 +30,15 @@ export interface AdviceEntry {
 /** The count of adviser calls of each unit or stage. */
 export const adviceSeq: Record<string, number> = {};
 
-/** Has a runner append one adviser call to ADVICE.md of the artifact directory, one at a time. */
-export const appendAdvice = (entry: AdviceEntry, n: number) =>
-  oneFile(() =>
+/**
+ * Has a runner append one adviser call to ADVICE.md of the artifact directory, one at a time.
+ *
+ * @param entry - the adviser call
+ * @param n - its number for the unit or stage
+ * @returns the reply of the runner, or null when it gave none
+ */
+export function appendAdvice(entry: AdviceEntry, n: number) {
+  return oneFile(() =>
     run(
       "haiku",
       `Work in ${REPO}. Read only, except the one file you append to. Append one entry to ${DIR}/ADVICE.md (create it when it does not exist): the next id (A1, A2, ... after the last one in the file), then these fields, each on its own line: unit, asker, kind, model, question, advice, basis. Edit nothing else and run no git command.
@@ -46,6 +52,7 @@ Final reply: ok true.`,
       },
     ),
   );
+}
 /**
  * Serves one ask with the adviser, which edits no file. Every call is recorded for the end report
  * and appended to ADVICE.md, so that the questions can be analysed later.
@@ -58,15 +65,15 @@ Final reply: ok true.`,
  * @param fb - the key of the feedback copy the adviser reads
  * @returns the advice, or null when the adviser gave no answer
  */
-export const advise = (
+export function advise(
   who: string,
   wt: string | null | undefined,
   kind: string,
   question: string,
   context: string,
   fb: string,
-) =>
-  askAdviser({
+) {
+  return askAdviser({
     asker: who,
     question,
     ask: (model) =>
@@ -96,3 +103,4 @@ Final reply: the schema.`,
       );
     },
   });
+}

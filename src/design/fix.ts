@@ -25,26 +25,22 @@ export interface ReviewResult {
 /** Findings with no written design to go to, waiting for a decision. */
 export const unrouted: (Finding & { report: string })[] = [];
 
-export const fixPrompt = (
-  d: DesignSpec,
-  reports: string[],
-  findings: Finding[],
-) => `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
+export function fixPrompt(d: DesignSpec, reports: string[], findings: Finding[]) {
+  return `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
 The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
 Case: after a review. Read the design and ${reports.join(", ")} whole.
 The findings your design must answer, with their ids: ${JSON.stringify(findings)}${d.letter === U ? ` Also edit ${UNITS_JSON} and keep it equal to the units file.` : ""}
 Final reply: the schema.`;
-export const classifyPrompt = (
-  d: DesignSpec,
-  reports: string[],
-  findings: { id: string }[],
-) => `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
+}
+export function classifyPrompt(d: DesignSpec, reports: string[], findings: { id: string }[]) {
+  return `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
 The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
 Case: when your reply left findings without a resolution. Read the design and ${reports.join(", ")} whole.
 Your last reply gave no resolution for these findings: ${JSON.stringify(findings)}${d.letter === U ? ` Also edit ${UNITS_JSON} and keep it equal to the units file.` : ""}
 Final reply: the schema.`;
+}
 
 /**
  * One fixer call whose reply must classify every id. The resolutions come from `resolutions`

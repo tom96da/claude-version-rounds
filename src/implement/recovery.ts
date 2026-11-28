@@ -87,37 +87,44 @@ export let saveSeq = 0;
  * @param c - the answer of the consultation
  * @returns the error that carries the answer
  */
-export const rewindError = (c: Consulted) =>
-  Object.assign(
+export function rewindError(c: Consulted) {
+  return Object.assign(
     new Error(`rewind: the decision agent chose to go back to ${c.rewind?.target}: ${c.reason}`),
     { rewind: c },
   );
+}
 /**
  * The text of a thrown value: its message, or the value itself when it has none.
  *
  * @param e - a thrown value
  * @returns the text
  */
-export const errText = (e: unknown) => String(field(e, "message") || e);
+export function errText(e: unknown) {
+  return String(field(e, "message") || e);
+}
 /**
  * The answer a rewind error carries.
  *
  * @param e - a thrown value
  * @returns the answer of the rewind, or undefined for any other error
  */
-export const rewindOf = (e: unknown): Consulted | undefined =>
+export function rewindOf(e: unknown): Consulted | undefined {
   // only rewindError sets the field
-  e instanceof Error && "rewind" in e ? (e.rewind as Consulted) : undefined;
+  return e instanceof Error && "rewind" in e ? (e.rewind as Consulted) : undefined;
+}
 /** The next number of a saved set of edits. */
-export const nextSaveSeq = () => ++saveSeq;
+export function nextSaveSeq() {
+  return ++saveSeq;
+}
 /**
  * The name of a saved set of edits.
  *
  * @param ctx - the place of the edits
  * @returns the name
  */
-export const saveName = (ctx: SaveContext) =>
-  `${ctx.label}-${ctx.tag || "x"}-${nextSaveSeq()}`.replace(/[^A-Za-z0-9]+/g, "-");
+export function saveName(ctx: SaveContext) {
+  return `${ctx.label}-${ctx.tag || "x"}-${nextSaveSeq()}`.replace(/[^A-Za-z0-9]+/g, "-");
+}
 
 /** Takes the snapshot that every recovery and integrator call is compared with. */
 export async function guardAtStart() {

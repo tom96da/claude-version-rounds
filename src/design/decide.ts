@@ -122,11 +122,12 @@ export const DECIDER_READS = [
   `${FLOW}/roles/decider.md`,
   ...DECIDER_RULES,
 ];
-export const decidePrompt = (
+export function decidePrompt(
   q: DesignQuestion,
   extra: string,
   earlier: { question: string; decision: string }[],
-) => `Work in ${REPO}. You are the decision agent of the design round of ${args.version}.
+) {
+  return `Work in ${REPO}. You are the decision agent of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/decider.md whole, then the project rules of your role: ${DECIDER_RULES.join(", ")}.
 The files of this version are ${DIR}/00-PLAN.md, the design files of ${DIR} and the decision record ${LEDGER}. ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
 Question from design ${q.letter} (${q.kind}): ${q.question}
@@ -137,30 +138,40 @@ ${extra || ""}
 ${SKIP_MEASURE ? "Measuring is off in this run, so a request for a measurement is answered without the result and you decide provisionally." : "A request for a measurement is run now and you are asked again with the result."} Name the kind of the question in "questionKind".
 ${appendText(`design ${q.letter} (${q.kind})`, q.question).slice(1)}
 Final reply: the schema.`;
+}
 /** The prompt of a measurement that the decision agent asked for. */
-export const measurePrompt = (q: DesignQuestion, requests: unknown[], n: number) => `${measurerHead}
+export function measurePrompt(q: DesignQuestion, requests: unknown[], n: number) {
+  return `${measurerHead}
 Case: requests of the decision agent for design ${q.letter}. The requests: ${JSON.stringify(requests)}. The measure-requests file is ${DIR}/measure-requests-${q.letter}.md. Write the answers to ${DIR}/measure-results-decide${n}-${q.letter}.md.${environmentsText}
 Final reply: the schema.`;
-export const applyPrompt = (
-  d: DesignSpec,
-  items: unknown[],
-) => `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
+}
+export function applyPrompt(d: DesignSpec, items: unknown[]) {
+  return `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
 The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
 Case: decisions of the decision agent. Read the design and ${LEDGER} whole.
 The decisions, each with its id: ${JSON.stringify(items)}${d.letter === U ? ` Also edit ${UNITS_JSON} and keep it equal to the units file.` : ""}
 Final reply: the schema.`;
-/** Calls the decision agent, which reads the goal file besides the rules of its role. */
-export const askDecider = <const S extends ObjectSchema>(
+}
+/**
+ * Calls the decision agent, which reads the goal file besides the rules of its role.
+ *
+ * @param model - the model of the call
+ * @param prompt - the prompt of the decision agent
+ * @param opts - the options of the call, without its role and reading list
+ * @returns the reply, or null
+ */
+export function askDecider<const S extends ObjectSchema>(
   model: Model,
   prompt: string,
   opts: Omit<WithSchema<DesignCallOptions, S>, "role" | "reads">,
-) =>
-  call(model, prompt, {
+) {
+  return call(model, prompt, {
     ...opts,
     role: "decider",
     reads: [...DECIDER_READS, GOAL].map((file) => ({ file })),
   });
+}
 /**
  * Decides a question of a design. "advice" asks the adviser and "measure" measures for the design
  * now, or, with skipMeasure, decides provisionally without it.

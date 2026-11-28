@@ -15,11 +15,21 @@ import { absorb, fail, live, newState, states } from "./state.ts";
 export const UNITS_HEAD = `Work in ${REPO}. You are the units writer of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/units-writer.md whole, then the project rules of your role: ${UNITS_RULES.join(", ")}.
 ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.`;
-/** The reading list of the units writer, with the files of the call. */
-export const unitsReads = (...files: string[]) =>
-  [`${FLOW}/roles/common.md`, `${FLOW}/roles/units-writer.md`, ...UNITS_RULES, GOAL, ...files].map(
-    (file) => ({ file }),
-  );
+/**
+ * The reading list of the units writer, with the files of the call.
+ *
+ * @param files - the files of the call
+ * @returns the reading list
+ */
+export function unitsReads(...files: string[]) {
+  return [
+    `${FLOW}/roles/common.md`,
+    `${FLOW}/roles/units-writer.md`,
+    ...UNITS_RULES,
+    GOAL,
+    ...files,
+  ].map((file) => ({ file }));
+}
 /**
  * The shape of units.json for the units writer. What the units writer decides is in
  * roles/units-writer.md and its project rules.
@@ -30,16 +40,19 @@ export const UNITS_JSON_SPEC = `${UNITS_JSON} is the copy of the units file for 
   "units": [ { "id": "A-1", "design": "${DIR}/A-x.md", "section": "4", "model": "sonnet" or "haiku", "lane": "WA", "branch": "<name> (optional: a fork branch inside the lane)", "needs": ["ids whose code this unit needs"], "after": ["ids that should finish first without a code need (optional)"], "kind": "commit" or "measure" or "task", "title": "the commit title", "files": ["every path the unit touches"], "checks": ["commands that belong to the unit alone"], "measureRequests": ["ids answered before the unit starts"] } ] }
 "design" is the path of the design file and "section" the section number to read, never the text of the design. Units of one lane run in the order of the list. The units of one "branch" name in a lane form a chain beside the lane; the first unit whose "needs" names a unit of the branch is the join. The check is: node ${TOOLS}/check-units.mjs ${UNITS_JSON} (it prints {ok, errors, warnings}).`;
 /** The files of the written designs, the units excluded. */
-export const designFiles = () =>
-  live()
+export function designFiles() {
+  return live()
     .filter((s) => s.letter !== U)
     .map((s) => `${DIR}/${s.file}`);
-export const unitsPrompt = (d: DesignSpec, unrouted: unknown[]) => `${UNITS_HEAD}
+}
+export function unitsPrompt(d: DesignSpec, unrouted: unknown[]) {
+  return `${UNITS_HEAD}
 You write ${DIR}/${d.file} (letter ${d.letter}): ${d.scope}. The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} The design files of the round: ${designFiles().join(", ")}. The units file of the previous version is the model of the layout.
 ${UNITS_JSON_SPEC}
 ${unrouted.length ? `The reviews before you named the units in these findings; take them into account: ${JSON.stringify(unrouted)}` : ""}
 Create only ${DIR}/${d.file} and ${UNITS_JSON}.
 Final reply: the schema (measurement requests 0).`;
+}
 
 /** Whether the units writer has run. */
 export let unitsTried = false;

@@ -47,12 +47,13 @@ interface RoundResult {
   previous?: (ReviewFinding & { resolution?: string; resolutionEvidence?: string })[];
 }
 
-export const reviewPrompt = (
+export function reviewPrompt(
   ctx: StageContext,
   round: number,
   model: Model,
   previous: RoundResult["previous"] | null,
-) => `Work in the worktree ${ctx.wt}. You review ${ctx.diff}, round ${round}, as a ${model} reviewer. You are read-only. Run git diff and git log yourself.
+) {
+  return `Work in the worktree ${ctx.wt}. You review ${ctx.diff}, round ${round}, as a ${model} reviewer. You are read-only. Run git diff and git log yourself.
 ${readingText(readList(reviewRole(ctx, model), ctx.fb), ctx.fb)}
 The design: ${ctx.design || DIR + "/00-PLAN.md"}. ${ctx.known ? "Known and already diagnosed (do not look for the cause again): " + JSON.stringify(ctx.known) : ""}
 ${ctx.benchState ? "Reference data: the bench table " + ctx.benchState.file + " (medians before and after, measured before this review). It is data, not a finding by itself; use it where the numbers point at a slower or a faster way." : ""}
@@ -62,19 +63,35 @@ ${accDeviations().length ? "Departures from the design that the decision agent a
 ${ctx.declared && ctx.declared.length ? "The implementer declared these paths outside the unit's files, with the reason: " + JSON.stringify(ctx.declared) : ""}
 ${previous ? "Findings of the round before with the resolution of the fixer and its evidence (resolutionEvidence): " + JSON.stringify(previous) + '\nFor every one of them return its state in "previous": fixed, not-fixed, rejection-ok (the evidence of the rejection convinces you) or rejection-disputed. A finding that is not fixed and a rejection that does not convince also go into the lists below as new findings.' : ""}
 Final reply: the schema.`;
+}
 
-/** The role of a reviewer, the whole reviewer for the Fable review of the whole version. */
-export const reviewRole = (ctx: StageContext, model: Model) =>
-  ctx.kind === "whole" && model === "fable" ? "wholeReviewer" : "reviewer";
+/**
+ * The role of a reviewer, the whole reviewer for the Fable review of the whole version.
+ *
+ * @param ctx - the place that is reviewed
+ * @param model - the model of the reviewer
+ * @returns the role
+ */
+export function reviewRole(ctx: StageContext, model: Model) {
+  return ctx.kind === "whole" && model === "fable" ? "wholeReviewer" : "reviewer";
+}
 /** The departures from the design that the decision agent accepted, in a stable order. */
-export const accDeviations = () =>
-  report.designDeviations
+export function accDeviations() {
+  return report.designDeviations
     .filter((d) => d.accepted)
     .map((d) => ({ unit: d.unit, what: d.what, section: d.section }))
     .sort(byKeys("unit", "what"));
-/** The resolution of a finding when its fix changed production code. */
-export const accepted = (res: Resolution[], id: string) =>
-  res.find((r) => r.id === id && r.resolution === "fixed" && r.productionChanged);
+}
+/**
+ * The resolution of a finding when its fix changed production code.
+ *
+ * @param res - the resolutions of the fixer
+ * @param id - the finding
+ * @returns the resolution, or undefined
+ */
+export function accepted(res: Resolution[], id: string) {
+  return res.find((r) => r.id === id && r.resolution === "fixed" && r.productionChanged);
+}
 
 /**
  * A claim of a reviewer about the reference behaviour (REFERENCE BEHAVIOUR of the decider's rules)

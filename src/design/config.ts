@@ -41,10 +41,10 @@ for (const d of args.designs)
   if (typeof d.chapter !== "string" || !d.chapter)
     throw new Error(`design ${d.letter} needs a "chapter": its chapter in the goal file`);
 /** The sentence that names the chapter of a design or the units, empty when it has none. */
-export const chapterText = (letter: string | undefined) => {
+export function chapterText(letter: string | undefined) {
   const c = [...args.designs, args.units].find((d) => d.letter === letter)?.chapter;
   return c ? ` The chapter of this design is "${c}".` : "";
-};
+}
 
 if (
   !args.project ||
@@ -100,9 +100,15 @@ if (!Array.isArray(args.rules.roles.unitsWriter) || !args.rules.roles.unitsWrite
   throw new Error(
     "args.rules.roles.unitsWriter needs the project rules of the units writer (see roles/units-writer.md); designs.json carries it",
   );
-/** The project rules of a role, each resolved against the root, empty when the role has none. */
-const rulesOf = (files: string[] | undefined) =>
-  (Array.isArray(files) ? files : []).map((p) => inRoot(REPO, p));
+/**
+ * The project rules of a role, each resolved against the root, empty when the role has none.
+ *
+ * @param files - the project rules of the role, or none
+ * @returns the rules, each an absolute path
+ */
+function rulesOf(files: string[] | undefined) {
+  return (Array.isArray(files) ? files : []).map((p) => inRoot(REPO, p));
+}
 /** The project rules every agent reads, and after them the project rules of each role. */
 export const COMMON_RULES = rulesOf(args.rules.common);
 export const DECIDER_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.decider)];

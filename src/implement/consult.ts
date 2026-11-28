@@ -78,9 +78,11 @@ export type Consulted = Omit<ConsultReply, "dependents" | "citations"> & {
   rewind?: Rewind;
 };
 
-export const consultPrompt = (
-  t: ConsultTicket,
-) => `Work in ${REPO}. You are the decision agent of the implementation round of ${args.version}. A consultation.
+/** A consultation changes the live plan, so consultations run one at a time. */
+const oneConsultation = limit(1);
+
+export function consultPrompt(t: ConsultTicket) {
+  return `Work in ${REPO}. You are the decision agent of the implementation round of ${args.version}. A consultation.
 ${readingText(readList("decider", t.fb), t.fb)}
 Where: ${t.unit} (worktree ${t.wt}). What happened: ${t.what}
 What was tried: ${t.tried || "nothing more"}
@@ -89,6 +91,8 @@ The diff: run git -C ${t.wt} status and git -C ${t.wt} diff ${t.base || "HEAD"} 
 Choose one of ${JSON.stringify(t.choices)}.${t.skipMeans ? ` At this place skip means: ${t.skipMeans}.` : ""}${t.choices.some((c) => PLAN_CHOICES.includes(c)) ? ` The live plan is ${PLAN_RUN} when the plan changed in this run, otherwise ${DIR}/units.json.` : ""}
 ${(t.dependents || []).length ? `The units that depend on ${t.unit} through needs ("direct": their needs name ${t.unit}): ${JSON.stringify(t.dependents)}.` : ""}
 Final reply: the schema.`;
+}
+
 /**
  * A skip names a way for every dependent, and "continue" is refused for a dependent whose needs
  * name the skipped unit or a dependent that is skipped in the same answer.
@@ -97,12 +101,14 @@ Final reply: the schema.`;
  * @param ways - the way of each dependent in the answer
  * @returns the dependents whose continue is refused
  */
-export const refusedContinue = (deps: Dependent[], ways: Map<string, string>) =>
-  deps.filter(
+export function refusedContinue(deps: Dependent[], ways: Map<string, string>) {
+  return deps.filter(
     (x) =>
       ways.get(x.unit) === "continue" &&
       (x.direct || unitById[x.unit].needs.some((n) => ways.get(n) === "skip")),
   );
+}
+
 /**
  * What a skip leaves unsaid or wrong about the dependents.
  *
@@ -110,7 +116,7 @@ export const refusedContinue = (deps: Dependent[], ways: Map<string, string>) =>
  * @param deps - the dependents of the unit
  * @returns the problems, or "" when there are none
  */
-export const cascadeProblem = (d: ConsultReply | null, deps: Dependent[]) => {
+export function cascadeProblem(d: ConsultReply | null, deps: Dependent[]) {
   if (!d || d.choice !== "skip" || !deps.length) return "";
   const ways = new Map<string, string>((d.dependents || []).map((x) => [x.unit, x.way]));
   const missing = deps.filter((x) => !WAYS.includes(String(ways.get(x.unit)))).map((x) => x.unit);
@@ -123,7 +129,8 @@ export const cascadeProblem = (d: ConsultReply | null, deps: Dependent[]) => {
   ]
     .filter(Boolean)
     .join("; ");
-};
+}
+
 /**
  * Checks an answer on the live plan before it holds, a skip that defers dependents behind named
  * units and a plan choice alike.
@@ -171,8 +178,7 @@ export async function reviewAnswer(
   const p = await checkCandidate(cand, notes, `${t.unit} dependents`);
   return { ...p, problem: p.problem || "", placed: p.problem ? [] : placed.map((x) => x.unit) };
 }
-/** A consultation changes the live plan, so consultations run one at a time. */
-const oneConsultation = limit(1);
+
 /**
  * Consults the decision agent. A failure that the checks do not decide goes to it as a ticket: what
  * happened, what was tried, the evidence, the diff and the design. It always chooses
@@ -181,8 +187,8 @@ const oneConsultation = limit(1);
  * @param t - the ticket
  * @returns the answer as the place applies it
  */
-export const consult = (t: ConsultTicket) =>
-  oneConsultation(async () => {
+export function consult(t: ConsultTicket) {
+  return oneConsultation(async () => {
     const deps = t.dependents || [];
     const opts = {
       role: "decider" as const,
@@ -312,3 +318,4 @@ export const consult = (t: ConsultTicket) =>
     if (c.choice === "rewind") c.rewind = rv.rewind;
     return c;
   });
+}

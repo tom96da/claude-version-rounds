@@ -139,13 +139,16 @@ export const UNIT_CHECK_ROUNDS = 2;
 /**
  * The three limits of the run, each set by the input: lanes in progress, units running across all
  * lanes, heavy jobs at once.
+ *
+ * @param k - the name of the limit
+ * @returns the limit, 4 by default
  */
-export const limitArg = (k: "maxLanes" | "maxUnits" | "maxHeavy") => {
+export function limitArg(k: "maxLanes" | "maxUnits" | "maxHeavy") {
   const v = args[k] === undefined ? 4 : args[k];
   if (!Number.isInteger(v) || v < 1)
     throw new Error(`args.${k} is a whole number of at least 1 (default 4)`);
   return v;
-};
+}
 export const MAX_LANES = limitArg("maxLanes");
 export const MAX_UNITS = limitArg("maxUnits");
 export const MAX_HEAVY = limitArg("maxHeavy");
@@ -170,6 +173,12 @@ export const TRAILER: Record<string, string> = {
 };
 /** The steps of the project's checks. A step that the summary lacks counts as failed. */
 export const EXPECTED_STEPS = P.checkSteps;
-/** The build environment of an agent, with its build directory and its cores. */
-export const ENV = (target: string) =>
-  `${P.buildEnv.replaceAll("<target>", target)}${PINNED ? `. Run every build, test and check under taskset -c ${REST_CPUS}: the cores ${BENCH_CPUS} are kept for the bench` : ""}`;
+/**
+ * The build environment of an agent, with its build directory and its cores.
+ *
+ * @param target - the build directory of the agent
+ * @returns the sentence of the prompt
+ */
+export function ENV(target: string) {
+  return `${P.buildEnv.replaceAll("<target>", target)}${PINNED ? `. Run every build, test and check under taskset -c ${REST_CPUS}: the cores ${BENCH_CPUS} are kept for the bench` : ""}`;
+}

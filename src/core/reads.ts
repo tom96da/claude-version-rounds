@@ -97,8 +97,16 @@ export function withReads<S extends ObjectSchema, R>(schema: S, reads: R): WithR
   return { ...rest, properties: { ...properties, reads }, required: append(required, "reads") };
 }
 
-/** A tuple with one more item at its end. */
-const append = <T extends readonly unknown[], X>(t: T, x: X): [...T, X] => [...t, x];
+/**
+ * A tuple with one more item at its end.
+ *
+ * @param t - the tuple
+ * @param x - the item
+ * @returns the tuple with the item at its end
+ */
+function append<T extends readonly unknown[], X>(t: T, x: X): [...T, X] {
+  return [...t, x];
+}
 
 /**
  * The prompt text that asks for the `reads` field.

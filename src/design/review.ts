@@ -62,45 +62,51 @@ export const CRITERIA_TEXT =
     ? `For this round the definition of a finding and the score anchors of the project rules are replaced by this text: ${args.criteria}`
     : "";
 /** The findings of the reviews before, for a reviewer to give each a state. */
-export const previousText = (previous: RoutedFinding[]) =>
-  previous.length
+export function previousText(previous: RoutedFinding[]) {
+  return previous.length
     ? `Findings of the reviews before, with the resolution of the fixer and its evidence (resolutionEvidence): ${JSON.stringify(previous)}
 Return the state of every one of them in "previous" (see "Findings before" in the rules of your role).`
     : "";
-export const reviewPrompt = (
+}
+export function reviewPrompt(
   d: DesignSpec,
   round: number,
   model: string,
   previous: RoutedFinding[],
-) => `Work in ${REPO}. You review ${DIR}/${d.file} (letter ${d.letter}), round ${round}, as a ${model} reviewer.
+) {
+  return `Work in ${REPO}. You review ${DIR}/${d.file} (letter ${d.letter}), round ${round}, as a ${model} reviewer.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/reviewer.md whole, then the project rules of your role: ${REVIEWER_RULES.join(", ")}.
 The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.${d.letter === U ? ` Also read ${UNITS_JSON} and check that it holds the same units, lanes, needs, titles and files as the units file, and run \`node ${TOOLS}/check-units.mjs ${UNITS_JSON}\`.` : ""}
 ${previousText(previous)}
 ${CRITERIA_TEXT}
 Save the report to ${DIR}/reviews/round-${round}-${d.letter}.md.
 Final reply: the schema (report path, production, other, previous, unmeasured).`;
-export const wholePrompt = (
-  files: string,
-  report: string,
-  previous: RoutedFinding[],
-) => `Work in ${REPO}. You review the whole version design set once: ${files} of ${DIR}, and 00-PLAN.md.
+}
+export function wholePrompt(files: string, report: string, previous: RoutedFinding[]) {
+  return `Work in ${REPO}. You review the whole version design set once: ${files} of ${DIR}, and 00-PLAN.md.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/whole-reviewer.md whole, then the project rules of your role: ${WHOLE_RULES.join(", ")}.
 The goal of the round is in ${GOAL}. ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
 ${previousText(previous)}
 ${CRITERIA_TEXT}
 Save the report to ${report}.
 Final reply: the schema.`;
+}
 
 /**
  * The script gives the ids, `<reviewed letter or "whole">r<round>-<n>`, production first, then
  * other.
+ *
+ * @param rev - the reply of the reviewer
+ * @param prefix - the start of every id
+ * @param letter - the design a finding names when it names none
+ * @returns the findings with their ids
  */
-export const idsOf = (
+export function idsOf(
   rev: { production: ReviewItem[]; other: ReviewItem[] },
   prefix: string,
   letter: string,
-): Finding[] =>
-  [
+): Finding[] {
+  return [
     ...rev.production.map((f) => ({ ...f, list: "production" as const })),
     ...rev.other.map((f) => ({ ...f, list: "other" as const })),
   ].map((f, i) => ({
@@ -109,24 +115,36 @@ export const idsOf = (
     design: f.design || letter,
     kind: f.kind || "finding",
   }));
+}
 /**
  * The reviewer's state of each previous finding; a disputed rejection is also listed again as a new
  * finding by the reviewer.
+ *
+ * @param st - the design
+ * @param rev - the reply of the reviewer
+ * @param r - the round of the review
  */
-export const takePrevious = (
+export function takePrevious(
   st: DesignState,
   rev: { previous?: { id: string; state: string }[] },
   r: number,
-) => {
+) {
   for (const p of rev.previous || []) {
     const f = st.previous.find((x) => x.id === p.id);
     if (f && p.state === "rejection-disputed")
       st.disputed.push({ round: r, id: f.id, content: f.content });
   }
   st.previous = [];
-};
-/** Records a review of a design in its history. */
-export const record = (st: DesignState, r: number, model: string, findings: Finding[]) => {
+}
+/**
+ * Records a review of a design in its history.
+ *
+ * @param st - the design
+ * @param r - the round of the review
+ * @param model - the model of the reviewer
+ * @param findings - the findings of the review
+ */
+export function record(st: DesignState, r: number, model: string, findings: Finding[]) {
   const own = findings.filter((f) => f.design === st.letter);
   st.reviews++;
   st.lastReviewed = r;
@@ -138,7 +156,7 @@ export const record = (st: DesignState, r: number, model: string, findings: Find
     suggestions: own.filter((f) => f.kind === "suggestion").length,
     other: own.filter((f) => f.list === "other").length,
   });
-};
+}
 
 /**
  * One review of one design at its own round.

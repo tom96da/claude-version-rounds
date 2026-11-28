@@ -39,17 +39,18 @@ export const measurerReads = [
   ...MEASURER_RULES,
   GOAL,
 ].map((file) => ({ file }));
-export const measurePrompt = (d: DesignSpec, tag: string) => `${measurerHead}
+export function measurePrompt(d: DesignSpec, tag: string) {
+  return `${measurerHead}
 Case: a measurement pass for design ${d.letter}. Its requests are in ${DIR}/measure-requests-${d.letter}.md. Write the answers to ${DIR}/measure-results-${tag}-${d.letter}.md.${environmentsText}
 Final reply: the schema.`;
-export const applyMeasurePrompt = (
-  d: DesignSpec,
-  file: string,
-) => `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
+}
+export function applyMeasurePrompt(d: DesignSpec, file: string) {
+  return `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
 The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
 Case: measured results. Read the design and ${file} whole.
 Final reply: the schema.`;
+}
 
 /**
  * Measurement is a gate. A design is measured until a pass answers nothing new; an answered pass is

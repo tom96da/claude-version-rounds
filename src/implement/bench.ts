@@ -28,34 +28,50 @@ export interface BenchState {
 /**
  * The build outputs of the bench in the order of the project's benchOutputs, as the bench run takes
  * them.
+ *
+ * @param dir - the build directory
+ * @param sep - the separator
+ * @returns the paths of the outputs
  */
-export const outs = (dir: string, sep = ",") => P.benchOutputs.map((f) => `${dir}/${f}`).join(sep);
+export function outs(dir: string, sep = ",") {
+  return P.benchOutputs.map((f) => `${dir}/${f}`).join(sep);
+}
 
-/** The command that runs the bench of a build against the build before it. */
-export const benchCmd = (dir: string, before: string) =>
-  `bash ${TOOL.benchRun} ${PINNED ? BENCH_CPUS : "-"} 3 ${dir}/runs before=${outs(before)} after=${outs(dir)}`;
+/**
+ * The command that runs the bench of a build against the build before it.
+ *
+ * @param dir - the build to measure
+ * @param before - the build it is compared with
+ * @returns the command
+ */
+export function benchCmd(dir: string, before: string) {
+  return `bash ${TOOL.benchRun} ${PINNED ? BENCH_CPUS : "-"} 3 ${dir}/runs before=${outs(before)} after=${outs(dir)}`;
+}
 
-export const baselineText = (u: Unit, lane: string) =>
-  ` This unit records the baseline of the bench. Follow the design ${u.design} section ${u.section} and the bench method it names: the bench app is ${DIR}/bench${args.benchFrom ? `; when it does not exist yet, copy it from ${args.benchFrom}` : "; when it does not exist yet, make it as the design says"}, and it holds the scenarios that the design and ${DIR}/01-UNITS.md name. Run ${PINNED ? `BUILD_CPUS=${REST_CPUS} ` : ""}bash ${TOOL.benchBuild} ${wtOf(lane)} ${targetOf(lane)} ${ROOT}/bench/baseline ${DIR}/bench, then bash ${TOOL.benchRun} ${PINNED ? BENCH_CPUS : "-"} 3 ${ROOT}/bench/baseline/runs base=${outs(`${ROOT}/bench/baseline`)}. Write its "base" entry to ${ROOT}/bench/baseline/medians.json as {"<scenario>": {"median": n, "spread": n}} and the table to ${DIR}/measure-results-host.md. Keep ${outs(`${ROOT}/bench/baseline`, " and ")}: the later units are measured against them.`;
+export function baselineText(u: Unit, lane: string) {
+  return ` This unit records the baseline of the bench. Follow the design ${u.design} section ${u.section} and the bench method it names: the bench app is ${DIR}/bench${args.benchFrom ? `; when it does not exist yet, copy it from ${args.benchFrom}` : "; when it does not exist yet, make it as the design says"}, and it holds the scenarios that the design and ${DIR}/01-UNITS.md name. Run ${PINNED ? `BUILD_CPUS=${REST_CPUS} ` : ""}bash ${TOOL.benchBuild} ${wtOf(lane)} ${targetOf(lane)} ${ROOT}/bench/baseline ${DIR}/bench, then bash ${TOOL.benchRun} ${PINNED ? BENCH_CPUS : "-"} 3 ${ROOT}/bench/baseline/runs base=${outs(`${ROOT}/bench/baseline`)}. Write its "base" entry to ${ROOT}/bench/baseline/medians.json as {"<scenario>": {"median": n, "spread": n}} and the table to ${DIR}/measure-results-host.md. Keep ${outs(`${ROOT}/bench/baseline`, " and ")}: the later units are measured against them.`;
+}
 
 /**
  * The bench only measures: before the review of a commit against the baseline, and after a fix pass
  * that changed production code, against the build before the change, on the scenarios that the
  * change affects.
  */
-export const benchPrompt = (
+export function benchPrompt(
   u: Unit,
   lane: string,
   dir: string,
   tag: string,
   prev: string | null | undefined,
-) => `Work in the worktree ${wtOf(lane)}. You measure the bench of unit ${u.id} (${tag}) of ${args.version}.
+) {
+  return `Work in the worktree ${wtOf(lane)}. You measure the bench of unit ${u.id} (${tag}) of ${args.version}.
 ${readingText(readList("measurer", u.id), u.id)}
 The bench app: ${DIR}/bench.
 1. Build: ${PINNED ? `BUILD_CPUS=${REST_CPUS} ` : ""}bash ${TOOL.benchBuild} ${wtOf(lane)} ${targetOf(lane)} ${dir} ${DIR}/bench.
 2. Measure against ${prev ? `the build before the change, ${prev} (its sha is in ${prev}/sha); this bench follows a fix pass` : `the baseline ${ROOT}/bench/baseline (${[...P.benchOutputs, "medians.json"].join(", ")})`}: ${benchCmd(dir, prev || `${ROOT}/bench/baseline`)}.
 3. The results file: ${DIR}/measure-results-bench-${u.id}-${tag}.md.
 Final reply: the schema (every scenario you kept with before, after, beforeSpread and afterSpread).`;
+}
 
 /**
  * Measures the bench of a unit and records the result.
@@ -125,9 +141,8 @@ export async function benchMeasure(
  * @param adopt - whether a change made for speed may stay
  * @returns the step that runs after a fold
  */
-export const benchAfterFold =
-  (u: Unit, lane: string, state: BenchState, adopt: boolean) =>
-  async (resolutions: Resolution[], ctx: FixSite): Promise<void> => {
+export function benchAfterFold(u: Unit, lane: string, state: BenchState, adopt: boolean) {
+  return async (resolutions: Resolution[], ctx: FixSite): Promise<void> => {
     const changed = resolutions.filter((r) => r.resolution === "fixed" && r.productionChanged);
     if (!changed.length) return;
     const b = await benchMeasure(u, lane, `again${++state.n}`, state.dir);
@@ -152,3 +167,4 @@ export const benchAfterFold =
       })),
     );
   };
+}

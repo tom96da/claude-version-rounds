@@ -14,7 +14,7 @@ export let aloneActive = false;
  */
 export const heavyQueue: { alone: boolean; go: () => void }[] = [];
 /** Starts the waiting jobs that the machine has room for, in their order. */
-export const heavyPump = () => {
+export function heavyPump() {
   while (heavyQueue.length) {
     const q = heavyQueue[0];
     if (q.alone ? heavyActive === 0 && !aloneActive : !aloneActive && heavyActive < MAX_HEAVY) {
@@ -24,7 +24,7 @@ export const heavyPump = () => {
       q.go();
     } else break;
   }
-};
+}
 /**
  * Runs a job once the machine has room. Heavy jobs share the machine, up to MAX_HEAVY at once or
  * one performance run alone.
@@ -46,12 +46,32 @@ export async function heavyRun<T>(alone: boolean, fn: () => Promise<T>) {
     heavyPump();
   }
 }
-/** Runs a heavy job beside the others. */
-export const heavy = <T>(fn: () => Promise<T>) => heavyRun(false, fn);
-/** Runs a job that needs the machine alone. */
-export const alone = <T>(fn: () => Promise<T>) => heavyRun(true, fn);
+/**
+ * Runs a heavy job beside the others.
+ *
+ * @param fn - the job
+ * @returns what the job returns
+ */
+export function heavy<T>(fn: () => Promise<T>) {
+  return heavyRun(false, fn);
+}
+/**
+ * Runs a job that needs the machine alone.
+ *
+ * @param fn - the job
+ * @returns what the job returns
+ */
+export function alone<T>(fn: () => Promise<T>) {
+  return heavyRun(true, fn);
+}
 /** One bench measures at a time; it is a heavy job too, since it builds. */
 export const benchSlot = limit(1);
-/** Runs a bench, on its own cores when they are pinned, else alone. */
-export const benchExec = <T>(fn: () => Promise<T>) =>
-  PINNED ? benchSlot(() => heavy(fn)) : alone(fn);
+/**
+ * Runs a bench, on its own cores when they are pinned, else alone.
+ *
+ * @param fn - the bench
+ * @returns what the bench returns
+ */
+export function benchExec<T>(fn: () => Promise<T>) {
+  return PINNED ? benchSlot(() => heavy(fn)) : alone(fn);
+}

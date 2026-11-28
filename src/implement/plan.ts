@@ -5,13 +5,6 @@ import { DIR, ROOT } from "./config.ts";
 import type { Pr, Unit } from "./input.ts";
 import { args } from "./input.ts";
 
-/** A deep copy of a JSON value. */
-export const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
-/**
- * The line a unit runs on: its lane, or the child worktree "<lane>+<branch>" of its fork branch
- * ("+" is in no lane name).
- */
-export const lineOf = (u: Unit) => (u.branch === undefined ? u.lane : `${u.lane}+${u.branch}`);
 /**
  * The live plan, the master of the plan during the run, built from units.json: the lanes, the
  * order of the units, the PRs and the branches. Every value derived from it is computed again after
@@ -22,8 +15,10 @@ export const plan: { units: Unit[]; prs: Pr[] } = {
   units: clone(args.units),
   prs: clone(args.prs),
 };
+
 /** Whether the plan has one lane. */
 export const ONE_LANE = new Set(args.units.map((u) => u.lane)).size === 1;
+
 /**
  * The values derived from the plan: each unit by id, the lanes, the unit before each unit on its
  * line, the dependency order and the order of the commits of each lane.
@@ -33,10 +28,41 @@ export let unitById: Record<string, Unit>,
   prevInLane: Record<string, string[]>,
   topoIndex: Record<string, number>,
   histOf: Record<string, string[]>;
+
 /** The PR whose last unit (in the order of the plan) is this unit, with one lane. */
 export let prAt: Record<string, Pr> = {};
+
+/** The file of the live plan after a change. */
+export const PLAN_RUN = `${DIR}/units.run.json`;
+
+/** The warnings of the live-plan checks and of the lane queue. */
+export const planWarnings: { after: string; warning: string }[] = [];
+
+derive();
+
+/**
+ * A deep copy of a JSON value.
+ *
+ * @param x - the value
+ * @returns the copy
+ */
+export function clone<T>(x: T): T {
+  return JSON.parse(JSON.stringify(x));
+}
+
+/**
+ * The line a unit runs on: its lane, or the child worktree "<lane>+<branch>" of its fork branch
+ * ("+" is in no lane name).
+ *
+ * @param u - the unit
+ * @returns the line
+ */
+export function lineOf(u: Unit) {
+  return u.branch === undefined ? u.lane : `${u.lane}+${u.branch}`;
+}
+
 /** Computes the values derived from the plan again. */
-export const derive = () => {
+export function derive() {
   unitById = Object.fromEntries(plan.units.map((u) => [u.id, u]));
   lanes = [...new Set(plan.units.map((u) => u.lane))];
   // the unit before a unit in its lane counts as a dependency, since its commit is built on that
@@ -96,17 +122,36 @@ export const derive = () => {
       if (last) prAt[last] = pr;
     }
   }
-};
-/** The units a unit needs, with the unit before it on its line. */
-export const depsOf = (id: string) => [...unitById[id].needs, ...prevInLane[id]];
+}
+
+/**
+ * The units a unit needs, with the unit before it on its line.
+ *
+ * @param id - the unit
+ * @returns the ids of those units
+ */
+export function depsOf(id: string) {
+  return [...unitById[id].needs, ...prevInLane[id]];
+}
+
 /**
  * The units a unit waits for: its needs, its order dependencies and the units before it in its
  * lane.
+ *
+ * @param id - the unit
+ * @returns the ids of those units
  */
-export const waitsOf = (id: string) => [...depsOf(id), ...(unitById[id].after || [])];
-derive();
-/** Every unit that a unit needs, directly or through other units. */
-export const needClosure = (u: Unit) => {
+export function waitsOf(id: string) {
+  return [...depsOf(id), ...(unitById[id].after || [])];
+}
+
+/**
+ * Every unit that a unit needs, directly or through other units.
+ *
+ * @param u - the unit
+ * @returns the ids of those units
+ */
+export function needClosure(u: Unit) {
   const out = new Set<string>();
   const walk = (id: string) => {
     for (const n of depsOf(id))
@@ -117,12 +162,16 @@ export const needClosure = (u: Unit) => {
   };
   walk(u.id);
   return out;
-};
+}
+
 /**
  * The units that need a unit through needs, directly or through other units, which are the
  * dependents of a skip.
+ *
+ * @param id - the unit
+ * @returns each dependent, and whether its needs name the unit
  */
-export const dependentsOf = (id: string) => {
+export function dependentsOf(id: string) {
   const reach = (x: string, seen = new Set<string>()) => {
     for (const n of unitById[x].needs)
       if (!seen.has(n)) {
@@ -134,24 +183,52 @@ export const dependentsOf = (id: string) => {
   return plan.units
     .filter((v) => v.id !== id && reach(v.id).has(id))
     .map((v) => ({ unit: v.id, direct: v.needs.includes(id) }));
-};
-/** The worktree of a lane or line. */
-export const wtOf = (lane: string) => `${ROOT}/wt/${lane}`;
-/** The build directory of a lane or line. */
-export const targetOf = (lane: string) => `${ROOT}/target-${lane}`;
-/** The file of the live plan after a change. */
-export const PLAN_RUN = `${DIR}/units.run.json`;
-/** The warnings of the live-plan checks and of the lane queue. */
-export const planWarnings: { after: string; warning: string }[] = [];
-/** The PR that holds a unit. */
-export const prOf = (prs: Pr[], id: string) => prs.find((p) => p.units.includes(id));
+}
+
+/**
+ * The worktree of a lane or line.
+ *
+ * @param lane - the lane or line
+ * @returns the path of the worktree
+ */
+export function wtOf(lane: string) {
+  return `${ROOT}/wt/${lane}`;
+}
+
+/**
+ * The build directory of a lane or line.
+ *
+ * @param lane - the lane or line
+ * @returns the path of the build directory
+ */
+export function targetOf(lane: string) {
+  return `${ROOT}/target-${lane}`;
+}
+
+/**
+ * The PR that holds a unit.
+ *
+ * @param prs - the PRs
+ * @param id - the unit
+ * @returns the PR, or undefined
+ */
+export function prOf(prs: Pr[], id: string) {
+  return prs.find((p) => p.units.includes(id));
+}
+
 /**
  * A unit deferred behind another goes right behind it in the table; it waits for it by `after` when
  * that one is in another lane, and it moves into the latest PR among its own, the one of the unit
  * it goes behind and the one of the unit before it in its lane (a deferred unit that passes the
  * last unit of its PR moves on).
+ *
+ * @param units - the units of the candidate plan
+ * @param prs - the PRs of the candidate plan
+ * @param id - the unit to defer
+ * @param behind - the unit it goes behind
+ * @returns the move of the unit to another PR, or "" when it stays in its PR
  */
-export const deferIn = (units: Unit[], prs: Pr[], id: string, behind: string) => {
+export function deferIn(units: Unit[], prs: Pr[], id: string, behind: string) {
   const at = (x: string) => units.findIndex((u) => u.id === x);
   const [x] = units.splice(at(id), 1);
   units.splice(at(behind) + 1, 0, x);
@@ -171,20 +248,31 @@ export const deferIn = (units: Unit[], prs: Pr[], id: string, behind: string) =>
   own.units = own.units.filter((u) => u !== id);
   into.units.push(id);
   return `${id} moves from ${own.id} to ${into.id}`;
-};
-/** Sorts the units of each PR in the order of the table. */
-export const sortPrs = (units: Unit[], prs: Pr[]) => {
+}
+
+/**
+ * Sorts the units of each PR in the order of the table.
+ *
+ * @param units - the units in the order of the table
+ * @param prs - the PRs
+ */
+export function sortPrs(units: Unit[], prs: Pr[]) {
   const pos = Object.fromEntries(units.map((u, i) => [u.id, i]));
   for (const p of prs) p.units.sort((a, b) => pos[a] - pos[b]);
-};
+}
+
 /**
  * Every unit that a unit waits for, by needs, after and the lane order, directly or not.
+ *
+ * @param id - the unit
+ * @param seen - the units found so far
+ * @returns the ids of those units
  */
-export const closureAll = (id: string, seen = new Set<string>()) => {
+export function closureAll(id: string, seen = new Set<string>()) {
   for (const n of waitsOf(id))
     if (unitById[n] && !seen.has(n)) {
       seen.add(n);
       closureAll(n, seen);
     }
   return seen;
-};
+}

@@ -84,9 +84,6 @@ type FetchPlan =
  */
 export const covered: Record<string, Set<string>> = {};
 
-/** The covered units of a line, made on first use. */
-export const coveredOf = (line: string) => (covered[line] = covered[line] || new Set());
-
 /**
  * What a join or a rebase recorded, by the unit that started it. A rewind of that unit sets it
  * back.
@@ -96,8 +93,60 @@ export const snaps: Record<string, Snap> = {};
 /** The count of snapshots, for their order. */
 export let snapSeq = 0;
 
-/** Records the state of a lane before the first join or rebase that a unit starts. */
-export const snapshot = (id: string, lane: string) => {
+/** The outcome of each PR stage, built or failed, by the index of the PR. */
+export const prOutcome: Record<number, string> = {};
+
+/** The PR branch that the next PR is built on. */
+export let prevBranch = BASE;
+
+/** The steps that stayed red in the stage of the PR below. */
+export let prevRed: Step[] = [];
+
+/** The lanes whose worktrees were removed after their last PR. */
+export const cleaned = new Set<string>();
+
+/** The lanes held while the PR chain rebases their commits; no unit of them starts. */
+export const held = new Set<string>();
+
+/** The lane of the PR stage. */
+export let stageLane: string | null = ONE_LANE ? lanes[0] : null;
+
+/**
+ * The PR branches form one linear chain, and each is a pointer at the commit of the PR's last unit,
+ * made by unit-commit.mjs only after it checked the commits (no cherry-pick copy, no integration
+ * worktree). With one lane the PR stage runs in the lane worktree after the last unit of each PR,
+ * before the next unit starts; with several lanes it runs in the worktree of the lane of the PR's
+ * last commit, after the PR chain.
+ */
+export let STAGE_WT: string | null = ONE_LANE ? wtOf(lanes[0]) : null;
+
+/** The build directory of the PR stage. */
+export let STAGE_TARGET: string | null = ONE_LANE ? targetOf(lanes[0]) : null;
+
+export function integratePrompt(job: string, wt: string, data: string, fb: string) {
+  return `Work in the worktree ${wt}. You are the integrator of the implementation round of ${args.version}. The job: ${job}.
+${readingText(readList("integrator", fb), fb)}
+${data}
+Final reply: the schema.`;
+}
+
+/**
+ * The covered units of a line, made on first use.
+ *
+ * @param line - the line
+ * @returns the covered units of the line
+ */
+export function coveredOf(line: string) {
+  return (covered[line] = covered[line] || new Set());
+}
+
+/**
+ * Records the state of a lane before the first join or rebase that a unit starts.
+ *
+ * @param id - the unit that starts the join or rebase
+ * @param lane - its lane
+ */
+export function snapshot(id: string, lane: string) {
   if (snaps[id]) return;
   const mine = (k: string) => k === lane || k.startsWith(`${lane}+`);
   snaps[id] = {
@@ -114,17 +163,7 @@ export const snapshot = (id: string, lane: string) => {
     ),
     baseOf: Object.fromEntries(Object.entries(baseOf).filter(([k]) => mine(k))),
   };
-};
-
-export const integratePrompt = (
-  job: string,
-  wt: string,
-  data: string,
-  fb: string,
-) => `Work in the worktree ${wt}. You are the integrator of the implementation round of ${args.version}. The job: ${job}.
-${readingText(readList("integrator", fb), fb)}
-${data}
-Final reply: the schema.`;
+}
 
 /**
  * Sonnet integrates; after a conflict whose two behaviours it could not keep, Opus does the job
@@ -184,9 +223,16 @@ export async function integrator(
   return g;
 }
 
-/** The new commit of a unit in the reply of an integrator, empty when it has none. */
-export const newOf = (g: IntegrateReply, unit: string) =>
-  g.commits.find((c) => c.unit === unit)?.new || "";
+/**
+ * The new commit of a unit in the reply of an integrator, empty when it has none.
+ *
+ * @param g - the reply of the integrator
+ * @param unit - the unit
+ * @returns the new commit
+ */
+export function newOf(g: IntegrateReply, unit: string) {
+  return g.commits.find((c) => c.unit === unit)?.new || "";
+}
 
 /**
  * Records the new commits of a line with unit-commit.mjs remap, exactly after the integrator, or
@@ -336,21 +382,35 @@ export async function joinBranches(u: Unit): Promise<LineResult> {
   return null;
 }
 
-/** The outcome of each PR stage, built or failed, by the index of the PR. */
-export const prOutcome: Record<number, string> = {};
-
-/** The index of the PR that holds a unit. */
-export const prIndexOf = (id: string) => plan.prs.findIndex((p) => p.units.includes(id));
+/**
+ * The index of the PR that holds a unit.
+ *
+ * @param id - the unit
+ * @returns the index of the PR, -1 when no PR holds it
+ */
+export function prIndexOf(id: string) {
+  return plan.prs.findIndex((p) => p.units.includes(id));
+}
 
 /**
  * A commit of a PR whose stage started belongs to its PR branch. A rebase onto another lane replays
  * only the commits of the line after it, so the new base must hold it.
+ *
+ * @param id - the unit
+ * @returns whether the stage of its PR started
  */
-export const inStartedPr = (id: string) => prStarted.has(String(plan.prs[prIndexOf(id)]?.id));
+export function inStartedPr(id: string) {
+  return prStarted.has(String(plan.prs[prIndexOf(id)]?.id));
+}
 
-/** The commits of a unit's lane that belong to a PR whose stage started. */
-export const keptOf = (u: Unit) =>
-  histOf[u.lane].filter(
+/**
+ * The commits of a unit's lane that belong to a PR whose stage started.
+ *
+ * @param u - the unit
+ * @returns the ids of those units
+ */
+export function keptOf(u: Unit) {
+  return histOf[u.lane].filter(
     (id) =>
       unitById[id].lane === u.lane &&
       inLane(unitById[id]) &&
@@ -358,10 +418,17 @@ export const keptOf = (u: Unit) =>
       records[id].sha &&
       inStartedPr(id),
   );
+}
 
-/** The units of other lanes that a unit needs and its line does not hold yet. */
-export const missingOf = (u: Unit, line: string) =>
-  [...needClosure(u)].filter(
+/**
+ * The units of other lanes that a unit needs and its line does not hold yet.
+ *
+ * @param u - the unit
+ * @param line - its line
+ * @returns the ids of the missing units
+ */
+export function missingOf(u: Unit, line: string) {
+  return [...needClosure(u)].filter(
     (id) =>
       unitById[id].lane !== u.lane &&
       unitById[id].kind === "commit" &&
@@ -369,13 +436,19 @@ export const missingOf = (u: Unit, line: string) =>
       records[id].sha &&
       !coveredOf(line).has(id),
   );
+}
 
 /**
  * How a line gets the commits it misses. The line's own commits are rebased onto the needed commit
  * that holds all of them; when none does, onto the PR branch that holds them once its stage has run
  * (the unit waits for it before it takes a unit slot); otherwise the decision agent decides.
+ *
+ * @param u - the unit
+ * @param line - its line
+ * @returns the commit or PR branch to rebase onto, or the units with no way, or null when
+ *   nothing is missing
  */
-export const fetchPlan = (u: Unit, line: string): FetchPlan | null => {
+export function fetchPlan(u: Unit, line: string): FetchPlan | null {
   const miss = missingOf(u, line);
   if (!miss.length) return null;
   const all = [...miss, ...coveredOf(line), ...keptOf(u)];
@@ -396,13 +469,18 @@ export const fetchPlan = (u: Unit, line: string): FetchPlan | null => {
       what: `the PR branch ${plan.prs[p].branch}`,
     };
   return { none: miss };
-};
+}
 
-/** Whether a unit waits for a PR stage that has not run yet. */
-export const waitsForPr = (u: Unit) => {
+/**
+ * Whether a unit waits for a PR stage that has not run yet.
+ *
+ * @param u - the unit
+ * @returns whether it waits
+ */
+export function waitsForPr(u: Unit) {
   const f = fetchPlan(u, lineOf(u));
   return !!f && f.pr !== undefined && !prOutcome[f.pr];
-};
+}
 
 /**
  * Brings the commits of other lanes that a unit needs into its line.
@@ -459,44 +537,17 @@ export async function fetchLine(u: Unit, line: string): Promise<LineResult> {
   return null;
 }
 
-/** The PR branch that the next PR is built on. */
-export let prevBranch = BASE;
-
-/** The steps that stayed red in the stage of the PR below. */
-export let prevRed: Step[] = [];
-
-/** The lanes whose worktrees were removed after their last PR. */
-export const cleaned = new Set<string>();
-
-/** The lanes held while the PR chain rebases their commits; no unit of them starts. */
-export const held = new Set<string>();
-
-/** The lane of the PR stage. */
-export let stageLane: string | null = ONE_LANE ? lanes[0] : null;
-
-/**
- * The PR branches form one linear chain, and each is a pointer at the commit of the PR's last unit,
- * made by unit-commit.mjs only after it checked the commits (no cherry-pick copy, no integration
- * worktree). With one lane the PR stage runs in the lane worktree after the last unit of each PR,
- * before the next unit starts; with several lanes it runs in the worktree of the lane of the PR's
- * last commit, after the PR chain.
- */
-export let STAGE_WT: string | null = ONE_LANE ? wtOf(lanes[0]) : null;
-
-/** The build directory of the PR stage. */
-export let STAGE_TARGET: string | null = ONE_LANE ? targetOf(lanes[0]) : null;
-
 /**
  * The worktree, the build directory and the lane of the PR stage, which the start sets with one
  * lane and chainPr with several.
  *
  * @returns the worktree, the build directory and the lane
  */
-export const stageOf = () => {
+export function stageOf() {
   if (STAGE_WT === null || STAGE_TARGET === null || stageLane === null)
     throw new Error("stop: no stage worktree");
   return { wt: STAGE_WT, target: STAGE_TARGET, lane: stageLane };
-};
+}
 
 /**
  * Builds the PR chain before the stage of a PR with several lanes. Its lanes are held (no unit of

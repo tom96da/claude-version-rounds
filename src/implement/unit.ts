@@ -87,22 +87,42 @@ interface CascadeEntry {
   placed: boolean;
 }
 
-export const commitPrompt = (
-  u: Unit,
-  lane: string,
-  headBefore: string,
-  impl: ImplReply,
-) => `Work in the worktree ${wtOf(lane)} (branch lane/${args.version}/${lane}). You are the committer of unit ${u.id}. The implementer of the unit has finished and ran no git command.
-${readingText(readList("committer", u.id), u.id)} The model that wrote the content is ${TRAILER[u.model] || TRAILER.sonnet}.
-The head before the unit: ${headBefore}. The planned title: "${u.title}". The files that the unit expects: ${JSON.stringify(u.files)}. The paths that the implementer reports as changed: ${JSON.stringify(impl.changedPaths)}. The outside paths that it declared, with their reasons: ${JSON.stringify(impl.outsideFiles)}.
-Final reply: ok, the sha, the full message, headMoved, deviations (the declared outside paths with their reasons), undeclared, a note.`;
 /** The measurement of each request set, started once and shared by the units that ask for it. */
 export const measured: Record<string, Promise<FromSchema<typeof MEASURE_SCHEMA> | null>> = {};
+
 /**
  * How each unit goes on after a unit it depends on was skipped, by unit. Every one that may still
  * run gets its skip notice.
  */
 export const cascade: Record<string, CascadeEntry[]> = {};
+
+export function commitPrompt(u: Unit, lane: string, headBefore: string, impl: ImplReply) {
+  return `Work in the worktree ${wtOf(lane)} (branch lane/${args.version}/${lane}). You are the committer of unit ${u.id}. The implementer of the unit has finished and ran no git command.
+${readingText(readList("committer", u.id), u.id)} The model that wrote the content is ${TRAILER[u.model] || TRAILER.sonnet}.
+The head before the unit: ${headBefore}. The planned title: "${u.title}". The files that the unit expects: ${JSON.stringify(u.files)}. The paths that the implementer reports as changed: ${JSON.stringify(impl.changedPaths)}. The outside paths that it declared, with their reasons: ${JSON.stringify(impl.outsideFiles)}.
+Final reply: ok, the sha, the full message, headMoved, deviations (the declared outside paths with their reasons), undeclared, a note.`;
+}
+
+/**
+ * An implementer that says "no change is needed" is audited by Opus, who may edit and run in a
+ * throwaway worktree of its own.
+ */
+export function auditPrompt(u: Unit, lane: string, impl: ImplReply, n: number) {
+  return `Work in ${REPO}. You audit the claim of an implementer that unit ${u.id} of ${args.version} needs no change.
+${readingText(readList("reviewer", u.id), u.id)}
+Your throwaway worktree: make it with \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} audit-${u.id}-${n} lane/${args.version}/${lane}\` (a copy of the lane at its head; it is ${ROOT}/wt/audit-${u.id}-${n}). The lane worktree is ${wtOf(lane)}. ${ENV(`${ROOT}/target-audit-${u.id}-${n}`)}.
+Read the design ${u.design} section ${u.section} and the unit ${JSON.stringify(u)}. The claim of the implementer: ${JSON.stringify({ reason: impl.noChangeReason || "", report: impl.report })}.
+The results file: ${DIR}/measure-results-audit-${u.id}-${n}.md.
+Final reply: the schema.`;
+}
+
+export function leaveOutTestsPrompt(u: Unit, lane: string, parent: string, red: Step[]) {
+  return `Work in the worktree ${wtOf(lane)}. You are the recovery agent of unit ${u.id} of ${args.version}. ${readingText(readList("recovery", u.id), u.id)}
+Event: a new test that stays red. The whole-repo checks of the unit stay red after the fix rounds: ${JSON.stringify(red)}. The logs are ${OUT}/${u.id}-c*.log. The commit of the unit: git diff ${parent}..HEAD. The patch of a test left out: ${DIR}/failing-tests/${u.id}.patch, the note of its cause: ${DIR}/failing-tests/${u.id}.md.
+${foldText({ base: parent, backupTag: `${lane}-${u.id}-tests`.replace(/[^A-Za-z0-9-]+/g, "-") })}
+Final reply: ok, a note, the patch path ("" when nothing was left out), leftOut (test, cause) and existing (test, step).`;
+}
+
 /**
  * Carries out the ways of the dependents of a skipped unit and writes their skip notices.
  *
@@ -170,22 +190,15 @@ NOTICE_MD`,
 }
 
 /**
- * An implementer that says "no change is needed" is audited by Opus, who may edit and run in a
- * throwaway worktree of its own.
+ * Has Opus audit the claim of an implementer that its unit needs no change.
+ *
+ * @param u - the unit
+ * @param lane - its lane
+ * @param impl - the reply of the implementer
+ * @param n - the number of the audit
+ * @returns the reply of the auditor, or null when it gave none
  */
-export const auditPrompt = (
-  u: Unit,
-  lane: string,
-  impl: ImplReply,
-  n: number,
-) => `Work in ${REPO}. You audit the claim of an implementer that unit ${u.id} of ${args.version} needs no change.
-${readingText(readList("reviewer", u.id), u.id)}
-Your throwaway worktree: make it with \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} audit-${u.id}-${n} lane/${args.version}/${lane}\` (a copy of the lane at its head; it is ${ROOT}/wt/audit-${u.id}-${n}). The lane worktree is ${wtOf(lane)}. ${ENV(`${ROOT}/target-audit-${u.id}-${n}`)}.
-Read the design ${u.design} section ${u.section} and the unit ${JSON.stringify(u)}. The claim of the implementer: ${JSON.stringify({ reason: impl.noChangeReason || "", report: impl.report })}.
-The results file: ${DIR}/measure-results-audit-${u.id}-${n}.md.
-Final reply: the schema.`;
-
-export const auditNoChange = (u: Unit, lane: string, impl: ImplReply, n: number) => {
+export function auditNoChange(u: Unit, lane: string, impl: ImplReply, n: number) {
   audits.add(`audit-${u.id}-${n}`);
   return heavy(() =>
     call("opus", auditPrompt(u, lane, impl, n), {
@@ -196,17 +209,7 @@ export const auditNoChange = (u: Unit, lane: string, impl: ImplReply, n: number)
       scope: u.id,
     }),
   );
-};
-
-export const leaveOutTestsPrompt = (
-  u: Unit,
-  lane: string,
-  parent: string,
-  red: Step[],
-) => `Work in the worktree ${wtOf(lane)}. You are the recovery agent of unit ${u.id} of ${args.version}. ${readingText(readList("recovery", u.id), u.id)}
-Event: a new test that stays red. The whole-repo checks of the unit stay red after the fix rounds: ${JSON.stringify(red)}. The logs are ${OUT}/${u.id}-c*.log. The commit of the unit: git diff ${parent}..HEAD. The patch of a test left out: ${DIR}/failing-tests/${u.id}.patch, the note of its cause: ${DIR}/failing-tests/${u.id}.md.
-${foldText({ base: parent, backupTag: `${lane}-${u.id}-tests`.replace(/[^A-Za-z0-9-]+/g, "-") })}
-Final reply: ok, a note, the patch path ("" when nothing was left out), leftOut (test, cause) and existing (test, step).`;
+}
 
 /**
  * Runs one unit from its implementer to its recorded commit.

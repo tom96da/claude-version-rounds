@@ -31,6 +31,7 @@ import {
   slug,
   unitsOf,
 } from "./state.ts";
+
 /** A plan as units.json holds it. */
 export interface Candidate {
   /** The units in order. */
@@ -38,6 +39,7 @@ export interface Candidate {
   /** The PRs in order. */
   prs: Pr[];
 }
+
 /** The range of a lane that a rewind does again. */
 export interface Rewind {
   /** The unit to go back to. */
@@ -47,10 +49,13 @@ export interface Rewind {
   /** The lane of the range. */
   lane: string;
 }
+
 /** A plan change the checks refused. */
 type Refused = { problem: string; rewind?: undefined; cand?: undefined; placed?: string[] };
+
 /** A rewind whose range holds. */
 type RewindPlan = { rewind: Rewind; problem?: string; cand?: undefined; placed?: string[] };
+
 /** A plan change the live-plan check passed. */
 export type Checked = {
   /** The new plan. */
@@ -66,8 +71,10 @@ export type Checked = {
   problem?: string;
   rewind?: undefined;
 };
+
 /** The outcome of a plan change. */
 export type PlanResult = Refused | RewindPlan | Checked;
+
 /** An answer that asks for a plan change. */
 export interface PlanAnswer {
   /** The change. */
@@ -89,6 +96,7 @@ export interface PlanAnswer {
   /** The quoted passages of the basis. */
   citations?: { file: string; line?: number; quote: string }[];
 }
+
 /** Where a plan change is asked, with the unit of the ticket, the unit it runs and its lane. */
 export interface Ticket {
   /** The unit of the ticket. */
@@ -98,18 +106,29 @@ export interface Ticket {
   /** The lane of the ticket. */
   lane?: string;
 }
+
 /** The warnings of the last live plan, so a check reports only new ones. */
 export let knownWarnings = new Set<string>();
-/** The table of the live plan, as check-units.mjs reads it. */
-export const planFile = (p: Candidate) => ({
-  ...Object.fromEntries(
-    Object.entries(args).filter(([k]) => !["rules", "units", "prs", "done"].includes(k)),
-  ),
-  prs: p.prs,
-  units: p.units,
-});
+
 /** The count of the plan checks. */
 export let planSeq = 0;
+
+/**
+ * The table of the live plan, as check-units.mjs reads it.
+ *
+ * @param p - the candidate plan
+ * @returns the content of the file
+ */
+export function planFile(p: Candidate) {
+  return {
+    ...Object.fromEntries(
+      Object.entries(args).filter(([k]) => !["rules", "units", "prs", "done"].includes(k)),
+    ),
+    prs: p.prs,
+    units: p.units,
+  };
+}
+
 /**
  * A runner writes the candidate and runs check-units.mjs on it; only a candidate without errors
  * becomes units.run.json. The file is for the report and for a later run; this run never reads it
@@ -136,6 +155,7 @@ node ${TOOLS}/check-units.mjs ${next} ${REPO}; rc=$?; if [ $rc = 0 ]; then mv ${
     return { ok: false, errors: ["the runner of the plan check gave no answer"], warnings: [] };
   return { ok: v.ok, errors: v.errors, warnings: v.warnings || [] };
 }
+
 /**
  * Builds the candidate plan of a plan choice and checks it.
  *
@@ -250,6 +270,7 @@ export async function planCandidate(d: PlanAnswer, t: Ticket): Promise<PlanResul
   }
   return checkCandidate({ units, prs }, notes.filter(Boolean), target);
 }
+
 /**
  * Checks a candidate plan. The PRs whose units change must not have started their stage, and then
  * the live-plan check decides.
@@ -282,6 +303,7 @@ export async function checkCandidate(
     allWarnings: v.warnings,
   };
 }
+
 /**
  * Makes a checked change the plan. The derived values are computed again, and the change goes to
  * the decision record and to the end report. The caller is a consultation, which runs alone.

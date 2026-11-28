@@ -439,8 +439,16 @@ const DEPENDENTS = {
   },
 } as const;
 
-export const consultSchema = (choices: readonly string[], deps: readonly unknown[] = []) =>
-  ({
+/**
+ * The schema of a consultation answer at a site; the dependents and the plan fields are there only
+ * where the site offers them.
+ *
+ * @param choices - the choices the site can apply
+ * @param deps - the dependents of the unit, for a skip
+ * @returns the schema
+ */
+export function consultSchema(choices: readonly string[], deps: readonly unknown[] = []) {
+  return {
     type: "object",
     properties: {
       choice: { enum: choices },
@@ -458,7 +466,8 @@ export const consultSchema = (choices: readonly string[], deps: readonly unknown
       ...(deps.length ? ["dependents"] : []),
       ...(choices.some((c) => PLAN_CHOICES.includes(c)) ? Object.keys(PLAN_FIELDS) : []),
     ],
-  }) as ConsultSchema;
+  } as ConsultSchema;
+}
 
 export const RECOVERY_SCHEMA = {
   type: "object",

@@ -132,73 +132,111 @@ export const handout: { design: string; id: string; why: string }[] = [];
  */
 export const unmeasurable: { letter: string; id: string; why: string }[] = [];
 
-/** The state of a design before it is written. */
-export const newState = (d: DesignSpec): DesignState => ({
-  letter: d.letter,
-  file: d.file,
-  model: d.model,
-  d,
-  written: false,
-  round: 0,
-  inbox: { findings: [], reports: [], decisions: [] },
-  reviews: 0,
-  lastReviewed: 0,
-  secondOpus: false,
-  reviewDue: false,
-  dirty: false,
-  unsettled: null,
-  history: [],
-  openQuestions: [],
-  asked: {},
-  failures: [],
-  failed: [],
-  capDecided: false,
-  rejected: [],
-  disputed: [],
-  unclassified: [],
-  previous: [],
-  unmeasured: [],
-});
-/** Takes the open questions and the rejections of a reply into the state of its design. */
-export const absorb = (st: DesignState, out: Partial<DesignReply> | null) => {
+/**
+ * The state of a design before it is written.
+ *
+ * @param d - the design as designs.json gives it
+ * @returns the state
+ */
+export function newState(d: DesignSpec): DesignState {
+  return {
+    letter: d.letter,
+    file: d.file,
+    model: d.model,
+    d,
+    written: false,
+    round: 0,
+    inbox: { findings: [], reports: [], decisions: [] },
+    reviews: 0,
+    lastReviewed: 0,
+    secondOpus: false,
+    reviewDue: false,
+    dirty: false,
+    unsettled: null,
+    history: [],
+    openQuestions: [],
+    asked: {},
+    failures: [],
+    failed: [],
+    capDecided: false,
+    rejected: [],
+    disputed: [],
+    unclassified: [],
+    previous: [],
+    unmeasured: [],
+  };
+}
+/**
+ * Takes the open questions and the rejections of a reply into the state of its design.
+ *
+ * @param st - the design
+ * @param out - the reply, or null
+ */
+export function absorb(st: DesignState, out: Partial<DesignReply> | null) {
   if (!out) return;
   st.dirty = true;
   // questions accumulate; decideAll skips the ones already decided for this design
   if (out.openQuestions) st.openQuestions.push(...out.openQuestions);
   if (out.rejected) st.rejected.push(...out.rejected);
-};
+}
 /**
  * Only a heavy finding that the fixer accepted and fixed asks for another review. A heavy
  * unclassified finding also asks for a review, so that a reviewer classifies it.
+ *
+ * @param st - the design
+ * @returns whether a finding asks for another review
  */
-export const pending = (st: DesignState) =>
-  st.previous.some(
+export function pending(st: DesignState) {
+  return st.previous.some(
     (f) => isHeavy(f) && (f.resolution === "fixed" || f.resolution === "unclassified"),
   );
+}
 /**
  * A heavy finding is left at the end when no review confirmed its fix, or when it stayed
  * unclassified; the decision agent decides it.
+ *
+ * @param st - the design
+ * @returns the heavy findings left
  */
-export const leftOf = (st: DesignState) =>
-  st.previous.filter((f) => isHeavy(f) && f.resolution !== "rejected");
+export function leftOf(st: DesignState) {
+  return st.previous.filter((f) => isHeavy(f) && f.resolution !== "rejected");
+}
 /**
  * An agent that failed twice is decided by the decision agent; the script never stops for it. The
  * failure of an apply call of decisions is decided but not applied again (that would loop).
+ *
+ * @param st - the design
+ * @param label - the label of the agent that failed
  */
-export const fail = (st: DesignState, label: string) => {
+export function fail(st: DesignState, label: string) {
   const what = `the agent of "${label}" gave no answer after one retry`;
   st.unsettled ||= what;
   st.failed.push(label);
   st.failures.push({ what, apply: !label.endsWith(" decisions") });
-};
+}
 /** The designs that are written. */
-export const live = () => states.filter((s) => s.written);
+export function live() {
+  return states.filter((s) => s.written);
+}
 /**
  * A design has nothing to do in round r once its cap has passed, or after its Fable round with
  * nothing to review.
+ *
+ * @param st - the design
+ * @param r - the round
+ * @returns whether the design has nothing to do
  */
-export const idle = (st: DesignState, r: number) =>
-  r > MAX_ROUNDS || (r > WHOLE_ROUND && !st.secondOpus && !st.reviewDue && !pending(st));
-/** Whether findings or decisions of other designs wait for the design's next fix. */
-export const hasInbox = (st: DesignState) =>
-  st.inbox.findings.length > 0 || st.inbox.decisions.length > 0 || st.inbox.reports.length > 0;
+export function idle(st: DesignState, r: number) {
+  return r > MAX_ROUNDS || (r > WHOLE_ROUND && !st.secondOpus && !st.reviewDue && !pending(st));
+}
+/**
+ * Whether findings or decisions of other designs wait for the design's next fix.
+ *
+ * @param st - the design
+ * @returns whether anything waits
+ */
+export function hasInbox(st: DesignState) {
+  return (
+    st.inbox.findings.length > 0 || st.inbox.decisions.length > 0 || st.inbox.reports.length > 0
+  );
+}

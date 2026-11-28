@@ -80,37 +80,38 @@ type FixerOutcome =
   | (FixReply & { skipped?: undefined; note?: string })
   | { skipped: true; note: string };
 
-export const fixPrompt = (
+export function fixPrompt(
   ctx: FixSite,
   findings: ReviewFinding[],
   decisions: unknown[] | null,
   answers: unknown[],
-) => `Work in the worktree ${ctx.wt}. ${ctx.where}
+) {
+  return `Work in the worktree ${ctx.wt}. ${ctx.where}
 ${readingText(readList("fixer", ctx.fb), ctx.fb)}
 You fix the findings of a review. ${ENV(ctx.target)}.
 ${decisions ? "Decisions for the escalated findings: " + JSON.stringify(decisions) : ""}
 ${answers && answers.length ? "Decisions and advice already given for your questions: " + JSON.stringify(answers) : ""}
 Findings: ${JSON.stringify(findings)}
 Final reply: the schema.`;
+}
 
-export const foldText = (ctx: Pick<FixSite, "backupTag" | "base" | "foldNote">) =>
-  `The fold: the backup branch backup-${ctx.backupTag}, the base ${ctx.base}. ${ctx.foldNote || ""}`;
+export function foldText(ctx: Pick<FixSite, "backupTag" | "base" | "foldNote">) {
+  return `The fold: the backup branch backup-${ctx.backupTag}, the base ${ctx.base}. ${ctx.foldNote || ""}`;
+}
 
-export const fixupPrompt = (
-  ctx: FixSite,
-  changes: FixReply["changesByCommit"],
-) => `Work in the worktree ${ctx.wt}. You are the committer. ${readingText(readList("committer", ctx.fb), ctx.fb)}
+export function fixupPrompt(ctx: FixSite, changes: FixReply["changesByCommit"]) {
+  return `Work in the worktree ${ctx.wt}. You are the committer. ${readingText(readList("committer", ctx.fb), ctx.fb)}
 The job: the fixups of a fix pass in the range ${ctx.base}..HEAD, then the fold. The changes of the fixer, by the commit they belong to: ${JSON.stringify(changes)}.
 ${foldText(ctx)}
 Final reply: ok, a note, and in detail the new sha of every commit that was changed.`;
+}
 
-export const settlePrompt = (
-  site: SettleSite,
-  runFormat: boolean,
-) => `Work in the worktree ${site.wt}. You are the committer. ${readingText(readList("committer", site.fb), site.fb)}
+export function settlePrompt(site: SettleSite, runFormat: boolean) {
+  return `Work in the worktree ${site.wt}. You are the committer. ${readingText(readList("committer", site.fb), site.fb)}
 The job: settling the uncommitted changes in the range ${site.base}..HEAD${runFormat ? `, after the formatters ${P.formatCommands.join(" and ")}` : ""}.
 ${foldText({ ...site, backupTag: `${(site.wt || "").split("/").pop()}-${site.label}-settle-${site.tag || "x"}`.replace(/[^A-Za-z0-9-]+/g, "-") })}
 Final reply: ok, and the remaining paths in "detail".`;
+}
 
 /**
  * Has a committer settle the uncommitted changes of a worktree.

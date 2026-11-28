@@ -76,12 +76,13 @@ export interface ImplementDecision {
 }
 
 /** The prompt of the decision agent for one question. */
-export const decidePrompt = (
+export function decidePrompt(
   q: ImplementQuestion,
   results: string,
   extra: string,
   earlier: { question: string; decision: string }[],
-) => `Work in ${REPO}. You are the decision agent of the implementation round of ${args.version}.
+) {
+  return `Work in ${REPO}. You are the decision agent of the implementation round of ${args.version}.
 ${readingText(readList("decider", q.fb), q.fb)}
 Question from ${q.unit}${q.kind ? " (" + q.kind + ")" : ""}: ${q.question}
 Context: ${q.context || ""}
@@ -93,17 +94,16 @@ ${extra || ""}
 ${q.claim ? 'This question is a claim of a reviewer: the change of the code goes in "codeChange", empty when the code already follows the behaviour.' : ""}
 Name the kind of the question in "questionKind".${appendText(q.unit, q.question)}
 Final reply: the schema.`;
+}
 
 /** The prompt of a measurement that the decision agent asked for. */
-export const measurePrompt = (
-  requests: unknown,
-  tag: string,
-  fb: string,
-) => `Work in ${REPO}. You are the measurer of the implementation round of ${args.version}: the requests that a unit needs answered.
+export function measurePrompt(requests: unknown, tag: string, fb: string) {
+  return `Work in ${REPO}. You are the measurer of the implementation round of ${args.version}: the requests that a unit needs answered.
 ${readingText(readList("measurer", fb), fb)}
 The requests: ${JSON.stringify(requests)}.${PINNED ? ` Run them under taskset -c ${REST_CPUS} (the cores ${BENCH_CPUS} are kept for the bench).` : ""}
 The artifact directory: ${DIR}. The results file: ${DIR}/measure-results-impl-${tag}.md.
 Final reply: the schema.`;
+}
 
 /** Decides a question of a unit or a stage; the same question gets the same decision again. */
 export const decide = createDecider<ImplementQuestion, DecideAnswer, ImplementDecision>({

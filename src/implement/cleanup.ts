@@ -12,14 +12,13 @@ import { cleanUnit } from "./runner.ts";
 import { CLEAN_SCHEMA, GATHER_SCHEMA } from "./schemas.ts";
 import { madeLines, report, records, audits } from "./state.ts";
 
-export const gatherPrompt = (
-  names: string[],
-  into: string,
-) => `Work in ${REPO}. Read only, change nothing. For each lane in ${JSON.stringify(names)} (worktree ${ROOT}/wt/<lane>, branch lane/${args.version}/<lane>) return the output of \`git -C <worktree> status --porcelain\` as "status" (empty text when it prints nothing) and the output of \`git cherry ${into} lane/${args.version}/<lane>\` as "cherry". Never touch ${REPO} itself or any remote.
+export function gatherPrompt(names: string[], into: string) {
+  return `Work in ${REPO}. Read only, change nothing. For each lane in ${JSON.stringify(names)} (worktree ${ROOT}/wt/<lane>, branch lane/${args.version}/<lane>) return the output of \`git -C <worktree> status --porcelain\` as "status" (empty text when it prints nothing) and the output of \`git cherry ${into} lane/${args.version}/<lane>\` as "cherry". Never touch ${REPO} itself or any remote.
 Final reply: the schema.`;
+}
 
 /** Every command is given with literal paths, so the agent removes only what the script names. */
-export const removePrompt = (names: string[], final: boolean) => {
+export function removePrompt(names: string[], final: boolean) {
   const cmds: string[] = [];
   for (const l of names)
     cmds.push(
@@ -42,7 +41,7 @@ export const removePrompt = (names: string[], final: boolean) => {
 ${final ? `Delete no backup branch: put each existing branch whose name starts with backup in "kept" with the reason "backup of a fold". Keep the logs in ${ROOT} and ${OUT}.` : ""}
 Put in "kept" each command that failed, with the place and the reason; list nothing else. Never touch ${REPO} itself or any remote. Run no push.
 Final reply: the schema.`;
-};
+}
 
 /**
  * The evidence comes from one agent and the script decides, so nothing is deleted before the

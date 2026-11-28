@@ -35,12 +35,12 @@ import { absorb, fail, leftOf, live, newState, states, handout } from "./state.t
 import type { DesignState } from "./state.ts";
 import { checkUnits } from "./units.ts";
 
-const writerPrompt = (
-  d: DesignSpec,
-) => `Work in ${REPO}. You are the writer of ${DIR}/${d.file} (letter ${d.letter}). Scope: ${d.scope}.
+function writerPrompt(d: DesignSpec) {
+  return `Work in ${REPO}. You are the writer of ${DIR}/${d.file} (letter ${d.letter}). Scope: ${d.scope}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/writer.md whole, then the project rules of your role: ${WRITER_RULES.join(", ")}.
 The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
 Final reply: the schema.`;
+}
 
 /** Runs the round and returns its report. */
 export async function main() {
