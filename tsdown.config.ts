@@ -1,0 +1,23 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import type { UserConfig } from "tsdown";
+import { defineConfig } from "tsdown";
+
+import { workflowScript } from "./build/workflowScript.ts";
+
+/** One build per round, so the modules both rounds import go into each script. */
+const round = (name: string): UserConfig => ({
+  entry: { [name]: `src/${name}/main.ts` },
+  outDir: "workflows",
+  clean: false,
+  format: "esm",
+  platform: "neutral",
+  dts: false,
+  minify: false,
+  outExtensions: () => ({ js: ".js" }),
+  outputOptions: { comments: false },
+  plugins: [workflowScript()],
+});
+
+export default defineConfig([round("design"), round("implement")]);

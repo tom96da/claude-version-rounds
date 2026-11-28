@@ -1,0 +1,24 @@
+{
+  "name": "claude-version-rounds",
+  "private": true,
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsdown && node build/check.ts",
+    "format": "oxfmt --check",
+    "format:write": "oxfmt --write",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "typecheck": "tsc -b"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "^7.0.2009",
+    "rolldown": "1.3.4",
+    "tsdown": "0.23.7",
+    "typescript": "7.1.0-beta"
+  },
+  "packageManager": "pnpm@12.21.0"
+}
