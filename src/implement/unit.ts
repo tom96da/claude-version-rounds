@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { askLoop, call, oneFile, run } from "#core";
+import { appendLedger, askLoop, call, oneFile, run } from "#core";
 import type { FromSchema } from "#core";
 
 import { baselineText, benchAfterFold, benchMeasure } from "./bench.ts";
@@ -29,7 +29,6 @@ import { benchExec, heavy } from "./heavy.ts";
 import { args } from "./input.ts";
 import type { Unit } from "./input.ts";
 import { fetchLine, joinBranches } from "./integrate.ts";
-import { appendLedger } from "./ledger.ts";
 import { dependentsOf, lineOf, targetOf, unitById, wtOf } from "./plan.ts";
 import { notices, readList, readingText } from "./reading.ts";
 import {
@@ -485,7 +484,14 @@ Final reply: the schema (the commands you ran with their exit codes).`,
           provisional: !au,
           measurements: au && au.resultFile ? [{ id: `audit-${u.id}`, file: au.resultFile }] : [],
         };
-        judged("no-change audit", u.id, aq.question, ad.decision, ad, await appendLedger(aq, ad));
+        judged(
+          "no-change audit",
+          u.id,
+          aq.question,
+          ad.decision,
+          ad,
+          await appendLedger(`ledger ${aq.unit}`, "Decide", aq.unit, aq.question, ad),
+        );
         if (au && au.confirmed) {
           await rescue({
             wt: wtOf(line),

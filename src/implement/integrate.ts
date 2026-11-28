@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { call, run } from "#core";
+import { appendLedger, call, run } from "#core";
 import type { FromSchema } from "#core";
 
 import { checkLoop, nextCheckSeq } from "./checks.ts";
@@ -11,7 +11,6 @@ import { BASE, P, UNIT_CHECK_ROUNDS } from "./config.ts";
 import { consult } from "./consult.ts";
 import { args } from "./input.ts";
 import type { Pr, Unit } from "./input.ts";
-import { appendLedger } from "./ledger.ts";
 import {
   ONE_LANE,
   histOf,
@@ -151,7 +150,14 @@ export const integrator = async (
         citations: [],
         measurements: [],
       };
-      judged("integration", fb, q.question, d.decision, d, await appendLedger(q, d));
+      judged(
+        "integration",
+        fb,
+        q.question,
+        d.decision,
+        d,
+        await appendLedger(`ledger ${q.unit}`, "Decide", q.unit, q.question, d),
+      );
     }
   return g;
 };

@@ -1,12 +1,11 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { call, limit } from "#core";
+import { appendLedger, call, limit } from "#core";
 import type { FromSchema } from "#core";
 
 import { DIR, REPO } from "./config.ts";
 import { args } from "./input.ts";
-import { appendLedger } from "./ledger.ts";
 import { PLAN_RUN, clone, deferIn, plan, planWarnings, unitById } from "./plan.ts";
 import { readList, readingText } from "./reading.ts";
 import type { PlanResult, Rewind, Ticket } from "./replan.ts";
@@ -250,7 +249,10 @@ export const consult = (t: ConsultTicket) =>
     };
     const what = `Consultation: ${t.what}`;
     const lg = await appendLedger(
-      { unit: t.unit, question: what },
+      `ledger ${t.unit}`,
+      "Decide",
+      t.unit,
+      what,
       cd,
       c.designChange ? ["design change"] : [],
     );

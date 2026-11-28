@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { setReadCheck, readLimits, setLimits } from "#core";
+import { setReadCheck, readLimits, setLedger, setLimits } from "#core";
 
 import { args } from "./input.ts";
 if (!args || !args.version || !Array.isArray(args.prs) || !Array.isArray(args.units)) {
@@ -56,6 +56,8 @@ export const SC = abs(args.flowDir);
 export const LEDGER = args.ledger ? abs(args.ledger) : `${DIR}/DECISIONS.md`;
 export const GOAL = abs(args.goal);
 export const TOOLS = abs(args.toolsDir);
+
+setLedger({ tool: `${TOOLS}/verify-basis.mjs`, root: REPO, file: LEDGER });
 /**
  * The reading of every agent but the runner: roles/common.md and roles/<role>.md of this workflow,
  * the project lists that merge-args.mjs --impl merged into args.rules (common, then the role's),

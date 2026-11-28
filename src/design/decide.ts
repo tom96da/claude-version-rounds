@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { NO_ANSWER, createDecider, qKey, reportReasons } from "#core";
-import type { Model, ObjectSchema, WithSchema } from "#core";
+import type { FromSchema, Model, ObjectSchema, WithSchema } from "#core";
 
 import { advise } from "./advice.ts";
 import { call } from "./asks.ts";
@@ -19,8 +19,6 @@ import {
   environmentsText,
 } from "./config.ts";
 import { fixCall, unrouted } from "./fix.ts";
-import type { DecideReply } from "./ledger.ts";
-import { LEDGER_PLACE } from "./ledger.ts";
 import { applyPrompt, decidePrompt, measurerHead, measurerReads } from "./prompts.ts";
 import { sharedQ } from "./reconcile.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
@@ -28,6 +26,9 @@ import type { DesignQuestion, DesignState } from "./state.ts";
 import { leftOf, live, handout, unmeasurable } from "./state.ts";
 import { unitsTried } from "./units.ts";
 import { news } from "./wait.ts";
+
+/** A reply of the decision agent. */
+type DecideReply = FromSchema<typeof DECIDE_SCHEMA>;
 
 /** One decision of the round, as the fixers apply it and the final report lists it. */
 export interface DesignDecision {
@@ -162,7 +163,6 @@ Final reply: the schema.`,
       : "\nThe measurement failed.";
   },
   fallback: { ...NO_ANSWER, designs: [] },
-  ledger: LEDGER_PLACE,
   from: (q) => `design ${q.letter} (${q.kind})`,
   ledgerLabel: (q, n) => `ledger ${q.letter} ${n}`,
   decisionOf: (e) => e.decision,

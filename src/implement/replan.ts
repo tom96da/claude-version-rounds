@@ -1,12 +1,11 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { oneFile, runTool } from "#core";
+import { appendLedger, oneFile, runTool } from "#core";
 
 import { DIR, REPO, TOOLS } from "./config.ts";
 import type { Pr, Unit } from "./input.ts";
 import { args } from "./input.ts";
-import { appendLedger } from "./ledger.ts";
 import {
   clone,
   closureAll,
@@ -289,6 +288,13 @@ export const applyPlan = async (p: Checked, t: Ticket, d: PlanAnswer) => {
     citations: d.citations || [],
     measurements: [],
   };
-  judged("plan change", t.unit, q.question, pd.decision, pd, await appendLedger(q, pd));
+  judged(
+    "plan change",
+    t.unit,
+    q.question,
+    pd.decision,
+    pd,
+    await appendLedger(`ledger ${q.unit}`, "Decide", q.unit, q.question, pd),
+  );
   bump();
 };

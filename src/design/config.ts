@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { setReadCheck, readLimits, setLimits } from "#core";
+import { setReadCheck, readLimits, setLedger, setLimits } from "#core";
 
 import { args } from "./input.ts";
 if (!args || !args.version || !Array.isArray(args.designs) || !args.units) {
@@ -149,3 +149,7 @@ export const chapterText = (letter: string | undefined) => {
   return c ? ` The chapter of this design is "${c}".` : "";
 };
 export const LEDGER = `${DIR}/DECISIONS.md`;
+/** The directory of the tools both rounds share. */
+export const TOOLS = `${REPO}/${args.toolsDir}`;
+
+setLedger({ tool: `${TOOLS}/verify-basis.mjs`, root: REPO, file: LEDGER });

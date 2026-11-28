@@ -61,6 +61,18 @@ export interface LedgerPlace {
   file: string;
 }
 
+/** The decision record of the run, set by `setLedger`. */
+const place: LedgerPlace = { tool: "", root: "", file: "" };
+
+/**
+ * Sets the decision record and its tool. Call it before the first decision.
+ *
+ * @param p - the record, the repository its citations are read from and the path of verify-basis.mjs
+ */
+export function setLedger(p: LedgerPlace) {
+  Object.assign(place, p);
+}
+
 /** An entry of the decision record, as the script reads it. */
 export interface LedgerResult {
   /** The id of the entry. */
@@ -89,12 +101,11 @@ export function ledgerResult(v: VerifyOutput | null | undefined): LedgerResult |
 /**
  * The text that tells a decision agent to append its own decision, at the end of its prompt.
  *
- * @param place - the decision record and its tool
  * @param from - who asked, as the entry names it
  * @param question - the question
  * @returns the text, starting with a line break
  */
-export function appendText(place: LedgerPlace, from: string, question: string) {
+export function appendText(from: string, question: string) {
   return `
 When your outcome is "decided" or "impossible", your answer cites a passage or a measurement, it is not provisional and its form follows your role file, append it to the decision record as your last step: fill the JSON line below from your final reply (impossible is true for the outcome "impossible"), run the command, and return the JSON it prints, unchanged, as "ledger". Otherwise leave "ledger" out.
 node ${place.tool} ${place.root} --append ${place.file} <<'BASIS_JSON'
@@ -108,17 +119,15 @@ BASIS_JSON`;
  *
  * @param label - the display label of the runner
  * @param phase - the phase of the caller
- * @param place - the decision record and its tool
  * @param from - who asked, as the entry names it
  * @param question - the question
  * @param d - the answer
  * @param reasons - the reasons of "report afterwards" that the answer does not carry
  * @returns the entry, or null when nothing was appended
  */
-export async function appendByRunner(
+export async function appendLedger(
   label: string,
   phase: string,
-  place: LedgerPlace,
   from: string,
   question: string,
   d: LedgerAnswer,

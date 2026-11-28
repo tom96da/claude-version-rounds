@@ -1,13 +1,12 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { call, field } from "#core";
+import { appendLedger, call, field } from "#core";
 
 import { DIR, RECOVERY_MODEL, REPO, ROOT } from "./config.ts";
 import type { ConsultTicket, Consulted } from "./consult.ts";
 import { consult } from "./consult.ts";
 import { args } from "./input.ts";
-import { appendLedger } from "./ledger.ts";
 import { plan } from "./plan.ts";
 import { readList, readingText } from "./reading.ts";
 import { unitCommit } from "./runner.ts";
@@ -123,7 +122,14 @@ export const logRecovery = async (e: RecoveryEntry) => {
     measurements: [],
     recovery: true,
   };
-  judged("recovery", e.unit, q.question, d.decision, d, await appendLedger(q, d));
+  judged(
+    "recovery",
+    e.unit,
+    q.question,
+    d.decision,
+    d,
+    await appendLedger(`ledger ${q.unit}`, "Decide", q.unit, q.question, d),
+  );
 };
 /** Ev: {event, unit (the key of its feedback copy), lane, wt, phase, design, what} */
 export const recover = async (ev: RecoveryEvent) => {

@@ -3,8 +3,8 @@
 
 import type { Answer } from "./decision.ts";
 import { ended, formProblem, hasBasis, qKey } from "./decision.ts";
-import type { LedgerAnswer, LedgerPlace, LedgerResult, VerifyOutput } from "./ledger.ts";
-import { appendByRunner, appendedText, ledgerResult } from "./ledger.ts";
+import type { LedgerAnswer, LedgerResult, VerifyOutput } from "./ledger.ts";
+import { appendLedger, appendedText, ledgerResult } from "./ledger.ts";
 import type { Model } from "./limit.ts";
 
 /** A question as the decision loop reads it. */
@@ -55,8 +55,6 @@ export interface DeciderForm<Q extends Question, A extends DecideAnswer, E> {
   measure: (q: Q, d: A, n: number, round: number) => Promise<string>;
   /** The answer when the decision agent gave none. */
   fallback: A;
-  /** The decision record. */
-  ledger: LedgerPlace;
   /** Who asked, as the entry of the record names it. */
   from: (q: Q) => string;
   /** The label of the runner that appends when the agent did not. */
@@ -149,17 +147,10 @@ export function createDecider<Q extends Question, A extends DecideAnswer, E>(
     const earlierEntry = appended.at(-1);
     const lg =
       ledgerResult(answer.ledger) ||
-      (await appendByRunner(
-        form.ledgerLabel(q, n),
-        "Decide",
-        form.ledger,
-        form.from(q),
-        q.question,
-        {
-          ...answer,
-          ...(earlierEntry ? { supersedes: earlierEntry } : {}),
-        },
-      ));
+      (await appendLedger(form.ledgerLabel(q, n), "Decide", form.from(q), q.question, {
+        ...answer,
+        ...(earlierEntry ? { supersedes: earlierEntry } : {}),
+      }));
     const entry = form.toEntry(q, answer, lg, n);
     taken.push({ scope, question: q.question, decision: form.decisionOf(entry) });
     return entry;

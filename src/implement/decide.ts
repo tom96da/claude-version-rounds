@@ -1,14 +1,13 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { call, NO_ANSWER, createDecider, reportReasons, appendText } from "#core";
+import { appendText, call, createDecider, NO_ANSWER, reportReasons } from "#core";
 import type { FromSchema } from "#core";
 
 import { advise } from "./advice.ts";
 import { BENCH_CPUS, DIR, LEDGER, PINNED, REPO, REST_CPUS } from "./config.ts";
 import { heavy } from "./heavy.ts";
 import { args } from "./input.ts";
-import { LEDGER_PLACE } from "./ledger.ts";
 import { readList, readingText } from "./reading.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
 import { report, judged } from "./state.ts";
@@ -91,7 +90,7 @@ ${earlier && earlier.length ? "Decisions already taken in this run for " + q.uni
 ${results ? "Measurement results and advice so far:\n" + results : ""}
 ${extra || ""}
 ${q.claim ? 'This question is a claim of a reviewer: the change of the code goes in "codeChange", empty when the code already follows the behaviour.' : ""}
-Name the kind of the question in "questionKind".${appendText(LEDGER_PLACE, q.unit, q.question)}
+Name the kind of the question in "questionKind".${appendText(q.unit, q.question)}
 Final reply: the schema.`;
 
 export const measurePrompt = (
@@ -147,7 +146,6 @@ export const decide = createDecider<ImplementQuestion, DecideAnswer, ImplementDe
       : "\nThe measurement failed.";
   },
   fallback: { ...NO_ANSWER, needsMac: false, designChange: "", units: [], options: [] },
-  ledger: LEDGER_PLACE,
   from: (q) => q.unit,
   ledgerLabel: (q) => `ledger ${q.unit}`,
   decisionOf: (e) => e.decision,
