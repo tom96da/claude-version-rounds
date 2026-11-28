@@ -18,6 +18,6 @@ export { inRoot } from "./place.ts";
 export type { ObjectSchema, ReadEntry, WithReads } from "./reads.ts";
 export { run } from "./run.ts";
 export type { WithSchema } from "./run.ts";
-export { runTool, stdin, toolSchema } from "./runner.ts";
-export { count, field, list } from "./schema.ts";
+export { UNITS_TOOL_SCHEMA, runTool, stdin, toolSchema } from "./runner.ts";
+export { STR, STRS, count, field, list } from "./schema.ts";
 export type { FromSchema } from "./schema.ts";

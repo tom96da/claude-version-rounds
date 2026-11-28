@@ -3,6 +3,7 @@
 
 import { VERIFY_TOOL_SCHEMA } from "./ledger.ts";
 import type { ObjectSchema } from "./reads.ts";
+import { STR } from "./schema.ts";
 
 /** A decision answer as the rules read it. */
 export interface Answer {
@@ -92,8 +93,6 @@ export function reportReasons(provisional: boolean, d: Answer) {
     ...(d.designChange ? ["design change"] : []),
   ];
 }
-
-const STR = { type: "string" } as const;
 
 /**
  * The fields of a decision answer that both rounds ask for. A basis is a quoted passage (file,

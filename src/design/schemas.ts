@@ -1,10 +1,19 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { DECIDE_FIELDS, decideLast, PREVIOUS, toolSchema } from "#core";
+import { DECIDE_FIELDS, decideLast, PREVIOUS, STR, STRS } from "#core";
 
-import { ASKS } from "./advice.ts";
+import { ASK_KINDS } from "./config.ts";
 
+/** What a designer asks the adviser. */
+export const ASKS = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: { kind: { enum: ASK_KINDS }, question: STR, context: STR },
+    required: ["kind", "question", "context"],
+  },
+} as const;
 export const DESIGN_FIELD = {
   type: "string",
   description:
@@ -12,7 +21,7 @@ export const DESIGN_FIELD = {
 } as const;
 export const FINDING = {
   type: "object",
-  properties: { content: { type: "string" }, evidence: { type: "string" }, design: DESIGN_FIELD },
+  properties: { content: STR, evidence: STR, design: DESIGN_FIELD },
   required: ["content", "evidence"],
 } as const;
 export const SCORE = {
@@ -28,25 +37,25 @@ export const SCORE = {
 export const SCORED = {
   type: "object",
   properties: {
-    content: { type: "string" },
-    evidence: { type: "string" },
+    content: STR,
+    evidence: STR,
     design: DESIGN_FIELD,
     kind: { enum: ["finding", "suggestion"] },
     effect: { type: "string", description: "for a suggestion: the expected effect" },
     score: SCORE,
-    scoreReason: { type: "string" },
+    scoreReason: STR,
   },
   required: ["content", "evidence", "kind", "score", "scoreReason"],
 } as const;
 export const WRITE_SCHEMA = {
   type: "object",
   properties: {
-    file: { type: "string" },
+    file: STR,
     openQuestions: {
       type: "array",
       items: {
         type: "object",
-        properties: { title: { type: "string" }, recommendation: { type: "string" } },
+        properties: { title: STR, recommendation: STR },
         required: ["title"],
       },
     },
@@ -55,13 +64,35 @@ export const WRITE_SCHEMA = {
       type: "array",
       items: {
         type: "object",
-        properties: { finding: { type: "string" }, evidence: { type: "string" } },
+        properties: { finding: STR, evidence: STR },
         required: ["finding", "evidence"],
       },
     },
     asks: ASKS,
   },
   required: ["file", "openQuestions"],
+} as const;
+export const REVIEW_SCHEMA = {
+  type: "object",
+  properties: {
+    report: STR,
+    production: { type: "array", items: SCORED },
+    other: { type: "array", items: FINDING },
+    previous: PREVIOUS,
+    unmeasured: STRS,
+  },
+  required: ["report", "production", "other", "previous", "unmeasured"],
+} as const;
+export const WHOLE_SCHEMA = {
+  type: "object",
+  properties: {
+    report: STR,
+    production: { type: "array", items: { ...SCORED, required: [...SCORED.required, "design"] } },
+    other: { type: "array", items: { ...FINDING, required: [...FINDING.required, "design"] } },
+    previous: PREVIOUS,
+    unmeasured: STRS,
+  },
+  required: ["report", "production", "other", "previous", "unmeasured"],
 } as const;
 /** The fixer answers every finding id with fixed or rejected and its evidence. */
 export const FIX_SCHEMA = {
@@ -73,7 +104,7 @@ export const FIX_SCHEMA = {
       items: {
         type: "object",
         properties: {
-          id: { type: "string" },
+          id: STR,
           resolution: { enum: ["fixed", "rejected"] },
           evidence: { type: "string", minLength: 1 },
         },
@@ -83,40 +114,18 @@ export const FIX_SCHEMA = {
   },
   required: [...WRITE_SCHEMA.required, "resolutions"],
 } as const;
-export const REVIEW_SCHEMA = {
-  type: "object",
-  properties: {
-    report: { type: "string" },
-    production: { type: "array", items: SCORED },
-    other: { type: "array", items: FINDING },
-    previous: PREVIOUS,
-    unmeasured: { type: "array", items: { type: "string" } },
-  },
-  required: ["report", "production", "other", "previous", "unmeasured"],
-} as const;
-export const WHOLE_SCHEMA = {
-  type: "object",
-  properties: {
-    report: { type: "string" },
-    production: { type: "array", items: { ...SCORED, required: [...SCORED.required, "design"] } },
-    other: { type: "array", items: { ...FINDING, required: [...FINDING.required, "design"] } },
-    previous: PREVIOUS,
-    unmeasured: { type: "array", items: { type: "string" } },
-  },
-  required: ["report", "production", "other", "previous", "unmeasured"],
-} as const;
 export const MEASURE_SCHEMA = {
   type: "object",
   properties: {
     answered: { type: "number" },
-    resultFile: { type: "string" },
+    resultFile: STR,
     notMeasured: {
       type: "array",
       items: {
         type: "object",
         properties: {
-          id: { type: "string" },
-          why: { type: "string" },
+          id: STR,
+          why: STR,
           handout: { type: "boolean" },
         },
         required: ["id", "why", "handout"],
@@ -125,11 +134,7 @@ export const MEASURE_SCHEMA = {
   },
   required: ["answered", "notMeasured"],
 } as const;
-
-/**
- * What a fixer returns after it applied measured results: the elements of the design that it
- * changed.
- */
+/** What a fixer returns after it applied measured results, with the elements of the design it changed. */
 export const APPLY_MEASURE_SCHEMA = {
   ...WRITE_SCHEMA,
   properties: {
@@ -157,11 +162,11 @@ export const RECONCILE_SCHEMA = {
       items: {
         type: "object",
         properties: {
-          name: { type: "string" },
-          definedIn: { type: "array", items: { type: "string" } },
-          neededBy: { type: "array", items: { type: "string" } },
-          ownerProposal: { type: "string" },
-          reason: { type: "string" },
+          name: STR,
+          definedIn: STRS,
+          neededBy: STRS,
+          ownerProposal: STR,
+          reason: STR,
         },
         required: ["name", "definedIn", "neededBy", "ownerProposal", "reason"],
       },
@@ -169,14 +174,6 @@ export const RECONCILE_SCHEMA = {
   },
   required: ["items"],
 } as const;
-
-/**
- * The table of the implementation round: the check runs as a command, and an error goes back to the
- * units writer, at most 3 runs.
- */
-export const UNITS_CHECK_SCHEMA = toolSchema({
-  warnings: { type: "array", items: { type: "string" } },
-});
 /**
  * The decision agent always decides. Outcome "impossible" (a feature to realize is technically
  * impossible at all) is the only answer that reaches the owner, and only on a verified basis.
@@ -200,7 +197,7 @@ export const DECIDE_SCHEMA = {
     ledger: DECIDE_FIELDS.ledger,
     designs: {
       type: "array",
-      items: { type: "string" },
+      items: STR,
       description:
         "the letters of the designs whose fixer applies the decision (for impossible: the design and every design that depends on the feature)",
     },
@@ -221,5 +218,5 @@ export const DECIDE_SCHEMA = {
     "measureRequests",
   ],
 } as const;
-/** The last round of a question can only decide */
+/** The last round of a question can only decide, since no measurement and no advice is left. */
 export const DECIDE_LAST = decideLast(DECIDE_SCHEMA);

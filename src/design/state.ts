@@ -97,7 +97,7 @@ export interface DesignState {
   reviewDue: boolean;
   /** An agent edited the design or its measure requests since the last measurement pass. */
   dirty: boolean;
-  /** The first failure of an agent of this design. */
+  /** The first failure of an agent of this design, decided by the decision agent. */
   unsettled: string | null;
   /** The reviews of the design. */
   history: ReviewEntry[];
@@ -137,6 +137,15 @@ export interface DesignQuestion {
   apply: boolean;
 }
 
+/** The state of every design, the units included once they are written. */
+export const states: DesignState[] = [];
+/** Requests that the project hands out to the owner, since they could not be measured here. */
+export const handout: { design: string; id: string; why: string }[] = [];
+/**
+ * The requests that could not be measured here, waiting to become questions of kind "unmeasurable".
+ */
+export const unmeasurable: { letter: string; id: string; why: string }[] = [];
+
 export const newState = (d: DesignSpec): DesignState => ({
   letter: d.letter,
   file: d.file,
@@ -148,24 +157,18 @@ export const newState = (d: DesignSpec): DesignState => ({
   reviews: 0,
   lastReviewed: 0,
   secondOpus: false,
-  // a measured result changed the specification or the approach: the design is reviewed once more
   reviewDue: false,
-  // an agent edited the design or its measure requests since the last measurement pass
   dirty: false,
-  // the first failure of an agent of this design (decided by the decision agent)
   unsettled: null,
   history: [],
   openQuestions: [],
-  // the keys of the questions of this design that were decided and applied
   asked: {},
-  // agents of this design that gave no answer after one retry, waiting for a decision
   failures: [],
   failed: [],
   capDecided: false,
   rejected: [],
   disputed: [],
   unclassified: [],
-  // the findings routed to this design since its last review, each with the fixer's resolution
   previous: [],
   unmeasured: [],
 });
@@ -177,7 +180,7 @@ export const absorb = (st: DesignState, out: Partial<DesignReply> | null) => {
   if (out.rejected) st.rejected.push(...out.rejected);
 };
 /**
- * Only a heavy finding that the fixer accepted and fixed asks for another review. a heavy
+ * Only a heavy finding that the fixer accepted and fixed asks for another review. A heavy
  * unclassified finding also asks for a review, so that a reviewer classifies it.
  */
 export const pending = (st: DesignState) =>
@@ -200,9 +203,6 @@ export const fail = (st: DesignState, label: string) => {
   st.failed.push(label);
   st.failures.push({ what, apply: !label.endsWith(" decisions") });
 };
-
-/** The state of every design, the units included once they are written. */
-export const states: DesignState[] = [];
 export const live = () => states.filter((s) => s.written);
 /**
  * A design has nothing to do in round r once its cap has passed, or after its Fable round with
@@ -213,7 +213,3 @@ export const idle = (st: DesignState, r: number) =>
 /** Whether findings or decisions of other designs wait for the design's next fix. */
 export const hasInbox = (st: DesignState) =>
   st.inbox.findings.length > 0 || st.inbox.decisions.length > 0 || st.inbox.reports.length > 0;
-/** Requests that the project hands out to the owner (they could not be measured here) */
-export const handout: { design: string; id: string; why: string }[] = [];
-/** The requests that could not be measured here, waiting to become questions of kind "unmeasurable" */
-export const unmeasurable: { letter: string; id: string; why: string }[] = [];

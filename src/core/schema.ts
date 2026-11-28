@@ -1,6 +1,11 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+/** The schema of a string. */
+export const STR = { type: "string" } as const;
+/** The schema of a list of strings. */
+export const STRS = { type: "array", items: STR } as const;
+
 /** The value a JSON Schema describes, for the forms the rounds write. */
 export type FromSchema<S> = S extends { enum: readonly (infer E)[] }
   ? E

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { appendLedger, oneFile, runTool } from "#core";
+import { UNITS_TOOL_SCHEMA, appendLedger, oneFile, runTool } from "#core";
 
 import { DIR, REPO, TOOLS } from "./config.ts";
 import type { Pr, Unit } from "./input.ts";
@@ -20,7 +20,6 @@ import {
   sortPrs,
   unitById,
 } from "./plan.ts";
-import { UNITS_TOOL_SCHEMA } from "./schemas.ts";
 import {
   bump,
   judged,

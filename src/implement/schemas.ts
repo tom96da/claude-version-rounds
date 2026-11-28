@@ -1,20 +1,11 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { DECIDE_FIELDS, decideLast, PREVIOUS, toolSchema } from "#core";
+import { DECIDE_FIELDS, decideLast, PREVIOUS, STR, STRS, toolSchema } from "#core";
 
 import { ASK_KINDS } from "./config.ts";
 
-// ---------- schemas ----------
-export const STR = { type: "string" } as const;
-export const STRS = { type: "array", items: STR } as const;
-export const PATHS = {
-  type: "array",
-  items: { type: "object", properties: { path: STR, reason: STR }, required: ["path", "reason"] },
-} as const;
-/**
- * What an implementer or a fixer asks the adviser, and the suppressions it made as a last resort
- */
+/** What an implementer or a fixer asks the adviser. */
 export const ASKS = {
   type: "array",
   items: {
@@ -23,9 +14,34 @@ export const ASKS = {
     required: ["kind", "question", "context"],
   },
 } as const;
+/** The suppressions an implementer or a fixer made as a last resort. */
 export const SUPPRESSIONS = {
   type: "array",
   items: { type: "object", properties: { place: STR, reason: STR }, required: ["place", "reason"] },
+} as const;
+export const PATHS = {
+  type: "array",
+  items: { type: "object", properties: { path: STR, reason: STR }, required: ["path", "reason"] },
+} as const;
+export const FINDING = {
+  type: "object",
+  properties: { id: STR, content: STR, evidence: STR, commit: STR },
+  required: ["id", "content", "evidence", "commit"],
+} as const;
+/**
+ * Kind finding is a problem to fix; kind suggestion is an idea (developer experience, performance)
+ * with its expected effect, which starts no review round and is never unresolved when declined.
+ */
+export const SCORED = {
+  type: "object",
+  properties: {
+    ...FINDING.properties,
+    kind: { enum: ["finding", "suggestion"] },
+    effect: STR,
+    score: { type: "number", minimum: 1, maximum: 10 },
+    scoreReason: STR,
+  },
+  required: [...FINDING.required, "kind", "score", "scoreReason"],
 } as const;
 export const IMPL_SCHEMA = {
   type: "object",
@@ -84,26 +100,6 @@ export const COMMIT_SCHEMA = {
     note: STR,
   },
   required: ["ok", "sha", "message", "headMoved", "deviations", "undeclared"],
-} as const;
-export const FINDING = {
-  type: "object",
-  properties: { id: STR, content: STR, evidence: STR, commit: STR },
-  required: ["id", "content", "evidence", "commit"],
-} as const;
-/**
- * Kind: a finding is a problem to fix; a suggestion is an idea (developer experience, performance)
- * with its expected effect, which starts no review round and is never unresolved when declined
- */
-export const SCORED = {
-  type: "object",
-  properties: {
-    ...FINDING.properties,
-    kind: { enum: ["finding", "suggestion"] },
-    effect: STR,
-    score: { type: "number", minimum: 1, maximum: 10 },
-    scoreReason: STR,
-  },
-  required: [...FINDING.required, "kind", "score", "scoreReason"],
 } as const;
 export const REVIEW_SCHEMA = {
   type: "object",
@@ -211,8 +207,6 @@ export const CLEAN_TOOL_SCHEMA = toolSchema({
   freeAfter: { type: "number" },
   removedBytes: { type: "number" },
 });
-/** The JSON check-units.mjs prints. */
-export const UNITS_TOOL_SCHEMA = toolSchema({ warnings: STRS });
 export const GIT_SCHEMA = {
   type: "object",
   properties: { ok: { type: "boolean" }, note: STR, detail: STRS },
@@ -270,7 +264,6 @@ export const CLEAN_SCHEMA = {
   },
   required: ["removed", "kept", "evidence"],
 } as const;
-
 export const LOG_SCHEMA = {
   type: "object",
   properties: {
@@ -309,7 +302,6 @@ export const GATHER_SCHEMA = {
   },
   required: ["lanes"],
 } as const;
-
 /**
  * The bench reports numbers only: before is the baseline or the build before a change, after is
  * this build.
@@ -337,14 +329,19 @@ export const BENCH_SCHEMA = {
   },
   required: ["ok", "resultFile", "scenarios", "note"],
 } as const;
-
-/** The choices of a consultation; a site offers only the ones it can apply */
+/** The choices of a consultation; a site offers only the ones it can apply. */
 export const CHOICES = ["continue", "partial", "skip", "stop"];
-/** The choices at a failure of a unit before its commit: the plan changes as well */
+/** The choices at a failure of a unit before its commit, the plan changes among them. */
 export const UNIT_CHOICES = ["skip", "defer", "move", "split", "rewind", "stop"];
-/** How a dependent of a skipped unit goes on */
+/**
+ * The choices of a consultation that change the plan. defer, move and split apply to a unit that
+ * has no record and does not run (the unit of the ticket may, since its edits are saved and taken
+ * out first); rewind goes back in the lane.
+ */
+export const PLAN_CHOICES = ["defer", "move", "split", "rewind"];
+/** How a dependent of a skipped unit goes on. */
 export const WAYS = ["continue", "defer", "skip"];
-/** The fields of a plan change (roles/decider.md, "A consultation") */
+/** The fields of a plan change (roles/decider.md, "A consultation"). */
 export const PLAN_FIELDS = {
   target: {
     type: "string",
@@ -469,7 +466,6 @@ export const LEAVEOUT_SCHEMA = {
   },
   required: ["ok", "note", "patch", "leftOut", "existing"],
 } as const;
-
 export const AUDIT_SCHEMA = {
   type: "object",
   properties: {
@@ -481,17 +477,10 @@ export const AUDIT_SCHEMA = {
   },
   required: ["confirmed", "summary", "evidence", "change", "resultFile"],
 } as const;
-
 /**
- * The choices of a consultation that change the plan. defer, move and split apply to a unit that
- * has no record and does not run (the unit of the ticket may, since its edits are saved and taken
- * out first); rewind goes back in the lane.
- */
-export const PLAN_CHOICES = ["defer", "move", "split", "rewind"];
-/**
- * The confidence is not reported: the script derives it from whether verify-basis.mjs could verify
- * the basis. The answer forms follow roles/decider.md: questionKind, approval for an approval
- * question, options for a method question.
+ * The confidence is not reported, since the script derives it from whether verify-basis.mjs could
+ * verify the basis. The answer forms follow roles/decider.md: questionKind, approval for an
+ * approval question, options for a method question.
  */
 export const DECIDE_SCHEMA = {
   type: "object",
@@ -541,5 +530,5 @@ export const DECIDE_SCHEMA = {
     "measureRequests",
   ],
 } as const;
-/** The last round can only decide: no measurement and no advice is left */
+/** The last round of a question can only decide, since no measurement and no advice is left. */
 export const DECIDE_LAST = decideLast(DECIDE_SCHEMA);

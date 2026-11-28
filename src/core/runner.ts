@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { run } from "./run.ts";
+import { STRS } from "./schema.ts";
 import type { FromSchema } from "./schema.ts";
 
 /** The fields every tool prints, and the mark of a command that printed no JSON. */
@@ -34,6 +35,9 @@ export function toolSchema<const P extends object>(properties: P) {
     required: ["ok", "errors"],
   } as const;
 }
+
+/** The JSON check-units.mjs prints. */
+export const UNITS_TOOL_SCHEMA = toolSchema({ warnings: STRS });
 
 /**
  * The input of a command on its stdin, as a quoted here-document.

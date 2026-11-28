@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { readFailures, readUnchecked, run, runTool } from "#core";
+import { UNITS_TOOL_SCHEMA, readFailures, readUnchecked, run, runTool } from "#core";
 
 import { checkLoop, nextCheckSeq } from "./checks.ts";
 import { cleanupLanes } from "./cleanup.ts";
@@ -14,7 +14,7 @@ import { errText, guardAtStart } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import type { UnitToolOutput } from "./runner.ts";
 import { copyFeedback, unitCommit } from "./runner.ts";
-import { GIT_SCHEMA, LOG_SCHEMA, UNITS_TOOL_SCHEMA } from "./schemas.ts";
+import { GIT_SCHEMA, LOG_SCHEMA } from "./schemas.ts";
 import { bump, madeLines, prStarted, records, report, until } from "./state.ts";
 
 /** Runs the round and returns its report. */

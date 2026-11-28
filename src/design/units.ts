@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { runTool } from "#core";
+import { UNITS_TOOL_SCHEMA, runTool } from "#core";
 
 import { call } from "./asks.ts";
 import { DIR, GOAL, REPO, TOOLS, U, chapterText } from "./config.ts";
@@ -15,7 +15,7 @@ import {
   unitsPrompt,
   unitsReads,
 } from "./prompts.ts";
-import { UNITS_CHECK_SCHEMA, WRITE_SCHEMA } from "./schemas.ts";
+import { WRITE_SCHEMA } from "./schemas.ts";
 import { absorb, fail, newState, states } from "./state.ts";
 
 /** Whether the units writer has run. */
@@ -56,7 +56,7 @@ export async function checkUnits() {
     unitsCheck = await runTool(
       `check units.json ${i}`,
       `node ${TOOLS}/check-units.mjs ${UNITS_JSON} ${REPO}`,
-      UNITS_CHECK_SCHEMA,
+      UNITS_TOOL_SCHEMA,
       "Units",
     );
     if (!unitsCheck || unitsCheck.ok || i === 3) break;

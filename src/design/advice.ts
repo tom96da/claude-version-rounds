@@ -8,18 +8,6 @@ import { ADVISER_RULES, ASK_KINDS, DIR, FLOW, GOAL, REPO, chapterText } from "./
 import { feedbackOf } from "./feedback.ts";
 import { args } from "./input.ts";
 
-export const ASKS = {
-  type: "array",
-  items: {
-    type: "object",
-    properties: {
-      kind: { enum: ASK_KINDS },
-      question: { type: "string" },
-      context: { type: "string" },
-    },
-    required: ["kind", "question", "context"],
-  },
-} as const;
 export const ASK_TEXT = `\nWhen you are stuck on a fact that can be read but you could not find it, put it in "asks" (the kind, one of ${ASK_KINDS.map((k) => `"${k}"`).join(", ")}, the question and the context) and stop: an adviser reads it and you are started again with its advice.`;
 /** The adviser's reply in the design round, with its reading list. */
 const DESIGN_ADVICE_SCHEMA = ADVICE_SCHEMA;
