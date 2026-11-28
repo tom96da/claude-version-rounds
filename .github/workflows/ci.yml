@@ -61,6 +61,7 @@ jobs:
             test:
               - 'src/**'
               - 'build/**'
+              - 'workflows/**'
               - 'tools/**'
               - 'skills/**'
               - 'tests/design/**'
@@ -128,6 +129,9 @@ jobs:
 
       - name: Build
         run: pnpm exec tsdown && node build/check.ts
+
+      - name: Diff
+        run: git diff --exit-code -- workflows/
 
   # The tools run under Node when an agent runs them.
   tools:

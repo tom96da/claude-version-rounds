@@ -1,0 +1,5290 @@
+export const meta = {
+  name: "implement",
+  description:
+    "Implementation round of one version: units in parallel lanes with a Sonnet review loop per commit, a PR chain with whole-repo checks, an Opus review per PR, one Fable whole review, a decision agent for open questions, cleanup. Pushes nothing.",
+  phases: [
+    { title: "Setup" },
+    { title: "Implement" },
+    { title: "Review" },
+    { title: "Fix" },
+    { title: "Check" },
+    { title: "Commit" },
+    { title: "Integrate" },
+    { title: "Measure" },
+    { title: "Decide" },
+    { title: "Advise" },
+    { title: "Recover" },
+    { title: "Whole review" },
+    { title: "Cleanup" },
+  ],
+};
+// src/core/advice.ts
+const ADVICE_SCHEMA = {
+	type: "object",
+	properties: {
+		advice: { type: "string" },
+		basis: { type: "string" }
+	},
+	required: ["advice", "basis"]
+};
+const advised = /* @__PURE__ */ new Set();
+async function advise$1(request) {
+	const key = `${request.asker}|${String(request.question).trim().replace(/\s+/g, " ").toLowerCase()}`;
+	const model = advised.has(key) ? "fable" : "opus";
+	advised.add(key);
+	const a = await request.ask(model);
+	await request.record(model, {
+		advice: a ? a.advice : "the adviser gave no answer",
+		basis: a ? a.basis : ""
+	});
+	return a;
+}
+
+// src/core/asks.ts
+async function askLoop(loop) {
+	const answers = [];
+	let last = null;
+	for (let round = 0;; round++) {
+		const out = await loop.ask(answers, round);
+		if (out === null) return {
+			out: null,
+			last,
+			answers,
+			limited: false
+		};
+		last = out;
+		if (!loop.asks(out)) return {
+			out,
+			last,
+			answers,
+			limited: false
+		};
+		if (round >= loop.max) return {
+			out: null,
+			last,
+			answers,
+			limited: true
+		};
+		const more = await loop.serve(out);
+		if (!more.length) return {
+			out,
+			last,
+			answers,
+			limited: false
+		};
+		answers.push(...more);
+	}
+}
+
+// src/core/schema.ts
+const STR = { type: "string" };
+const STRS = {
+	type: "array",
+	items: STR
+};
+function field(out, key) {
+	return typeof out === "object" && out !== null ? Object.getOwnPropertyDescriptor(out, key)?.value : void 0;
+}
+function count(out, key) {
+	return list(out, key).length;
+}
+function list(out, key) {
+	const v = field(out, key);
+	return Array.isArray(v) ? v : [];
+}
+
+// src/core/limit.ts
+function limit(n) {
+	let active = 0;
+	const queue = [];
+	return async (fn) => {
+		if (active >= n) await new Promise((resolve) => queue.push(resolve));
+		else active++;
+		try {
+			return await fn();
+		} finally {
+			const next = queue.shift();
+			if (next) next();
+			else active--;
+		}
+	};
+}
+const slots = {
+	opus: limit(2),
+	fable: limit(1),
+	sonnet: (fn) => fn(),
+	haiku: (fn) => fn(),
+	measure: limit(2)
+};
+const DEFAULTS = {
+	maxOpus: 2,
+	maxFable: 1,
+	maxMeasure: 3,
+	maxAskRounds: 1e400
+};
+function readLimits(input, project) {
+	const out = { ...DEFAULTS };
+	for (const k of Object.keys(DEFAULTS)) {
+		const v = field(input, k) ?? field(project, k) ?? DEFAULTS[k];
+		if (v !== 1e400 && (!Number.isInteger(v) || v < 1)) throw new Error(`${k} is a whole number of at least 1 (the input or the project file sets it)`);
+		out[k] = v;
+	}
+	return out;
+}
+function setLimits(l) {
+	slots.opus = limit(l.maxOpus);
+	slots.fable = limit(l.maxFable);
+	slots.measure = limit(l.maxMeasure);
+}
+const oneFile = limit(1);
+
+// src/core/run.ts
+const ROLE_PHASES = {
+	writer: "Write",
+	reconciler: "Reconcile",
+	reviewer: "Review",
+	"whole-reviewer": "Whole review",
+	fixer: "Fix",
+	measurer: "Measure",
+	decider: "Decide",
+	adviser: "Advise",
+	"units-writer": "Units",
+	implementer: "Implement",
+	committer: "Commit",
+	integrator: "Integrate",
+	diagnoser: "Check",
+	recovery: "Recover"
+};
+function phaseOf(opts) {
+	return opts.role === "runner" ? opts.phase : ROLE_PHASES[opts.role];
+}
+function once(model, prompt, opts) {
+	return slots[model](() => agent(prompt, {
+		...opts,
+		phase: phaseOf(opts),
+		model: model === "measure" ? "sonnet" : model
+	}));
+}
+async function run(model, prompt, opts) {
+	const out = await once(model, prompt, opts);
+	if (out !== null) return out;
+	log(`${opts.label} gave no answer, so it runs once more`);
+	return once(model, prompt, {
+		...opts,
+		label: `${opts.label} retry`
+	});
+}
+
+// src/core/runner.ts
+const TOOL_FIELDS = {
+	ok: { type: "boolean" },
+	errors: {
+		type: "array",
+		items: { type: "string" }
+	},
+	notRun: {
+		type: "boolean",
+		description: "true when the command printed no JSON object"
+	}
+};
+function toolSchema(properties) {
+	return {
+		type: "object",
+		properties: {
+			...TOOL_FIELDS,
+			...properties
+		},
+		required: ["ok", "errors"]
+	};
+}
+const UNITS_TOOL_SCHEMA = toolSchema({ warnings: STRS });
+function stdin(tag, input) {
+	return ` <<'${tag}'\n${JSON.stringify(input)}\n${tag}`;
+}
+function runTool(label, command, schema, phase) {
+	return run("haiku", `Run this command exactly as written, run no other command and edit nothing else. Its last line of output is one JSON object: reply with that object, its fields unchanged, and with errors as [] when the object has none. When the command prints no JSON object, reply with notRun true, ok false and its output in errors.
+${command}`, {
+		label,
+		role: "runner",
+		phase,
+		schema
+	});
+}
+
+// src/core/ledger.ts
+const VERIFY_TOOL_SCHEMA = toolSchema({
+	entry: { type: "string" },
+	items: {
+		type: "array",
+		items: {
+			type: "object",
+			properties: {
+				ok: { type: "boolean" },
+				item: { type: "string" },
+				reason: { type: "string" }
+			},
+			required: [
+				"ok",
+				"item",
+				"reason"
+			]
+		}
+	}
+});
+const place$2 = {
+	tool: "",
+	root: "",
+	file: ""
+};
+function setLedger(p) {
+	Object.assign(place$2, p);
+}
+function ledgerResult(v) {
+	if (!v || !v.entry) return null;
+	return {
+		entry: v.entry,
+		basisVerified: v.ok,
+		unverified: (v.items || []).filter((x) => !x.ok).map((x) => `${x.item}: ${x.reason}`)
+	};
+}
+function appendText(from, question) {
+	return `
+When your outcome is "decided" or "impossible", your answer cites a passage or a measurement, it is not provisional and its form follows your role file, append it to the decision record as your last step: fill the JSON line below from your final reply (impossible is true for the outcome "impossible"), run the command, and return the JSON it prints, unchanged, as "ledger". Otherwise leave "ledger" out.
+node ${place$2.tool} ${place$2.root} --append ${place$2.file} <<'BASIS_JSON'
+{"citations": [...], "measurements": [...], "entry": {"from": ${JSON.stringify(from)}, "question": ${JSON.stringify(question)}, "decision": "...", "basis": "...", "provisional": false, "importantKind": "...", "approval": "...", "designChange": "...", "options": [...], "proposedStandard": "...", "impossible": false}}
+BASIS_JSON`;
+}
+async function appendLedger(label, phase, from, question, d, reasons = []) {
+	const input = {
+		citations: d.citations || [],
+		measurements: d.measurements || [],
+		entry: {
+			from,
+			question,
+			decision: d.decision,
+			basis: d.basis || "",
+			provisional: !!d.provisional,
+			reportAfterwards: reasons,
+			importantKind: d.importantKind || "",
+			approval: d.approval || "",
+			designChange: d.designChange || "",
+			options: d.options || [],
+			proposedStandard: d.proposedStandard || "",
+			impossible: d.outcome === "impossible",
+			recovery: !!d.recovery,
+			...d.supersedes ? { supersedes: d.supersedes } : {}
+		}
+	};
+	return ledgerResult(await runTool(label, `node ${place$2.tool} ${place$2.root} --append ${place$2.file}${stdin("BASIS_JSON", input)}`, VERIFY_TOOL_SCHEMA, phase));
+}
+function appendedText(out) {
+	const entry = field(field(out, "ledger"), "entry");
+	return typeof entry === "string" && entry ? ` Your reply appended ${entry} to the decision record: when your decision stays the same, do not append again and return that "ledger" unchanged; when it changes, append the new decision with "supersedes": "${entry}" in its entry.` : "";
+}
+
+// src/core/reads.ts
+function readsSchema(partDescription) {
+	return {
+		type: "array",
+		items: {
+			type: "object",
+			properties: {
+				file: { type: "string" },
+				part: {
+					type: "string",
+					description: partDescription
+				},
+				linesRead: { type: "number" },
+				totalLines: { type: "number" },
+				quote: {
+					type: "string",
+					description: "one line from the second half of the file (or of the part)"
+				}
+			},
+			required: [
+				"file",
+				"linesRead",
+				"totalLines",
+				"quote"
+			]
+		}
+	};
+}
+function withReads(schema, reads) {
+	const { properties: _p, required: _r, ...rest } = schema;
+	const properties = schema.properties;
+	const required = schema.required;
+	return {
+		...rest,
+		properties: {
+			...properties,
+			reads
+		},
+		required: append(required, "reads")
+	};
+}
+function append(t, x) {
+	return [...t, x];
+}
+function readsText(entries) {
+	return `\nIn "reads", list every file you read, each with linesRead, totalLines and a quote of one line from the second half of the file (for a file read in part, give "part" as "start-end" and quote from the second half of that part). It holds at least the reading list of this prompt: ${entries.map((f) => f.part ? `${f.file} lines ${f.part}` : f.file).join(", ")}. A script checks the counts and the quote against the files.`;
+}
+const CHECK_READS = toolSchema({ items: {
+	type: "array",
+	items: {
+		type: "object",
+		properties: {
+			file: { type: "string" },
+			ok: { type: "boolean" },
+			reason: { type: "string" },
+			unread: { type: "string" }
+		},
+		required: ["file", "ok"]
+	}
+} });
+function readResult(v) {
+	if (v.notRun) return {
+		ran: false,
+		ok: false,
+		reasons: v.errors
+	};
+	return {
+		ran: true,
+		ok: v.ok,
+		reasons: [...v.errors, ...(v.items || []).filter((x) => !x.ok).map((x) => `${x.file}: ${x.reason}`)]
+	};
+}
+function selfCheckText(checker, repo, expected) {
+	return `
+Before you start the task, read the listed files and check your reading: run this command with your "reads" in place of READS. When it names lines not read, read them, correct "reads" and run it again until it passes. Only then start the task, and return the last JSON it printed, unchanged, as "readCheck".
+node ${checker} ${repo} <<'READS_JSON'
+{"expected": ${JSON.stringify(expected)}, "reads": READS}
+READS_JSON`;
+}
+async function readCheck(check) {
+	const input = {
+		expected: check.expected,
+		reads: check.reads || []
+	};
+	const v = await runTool(check.label, `node ${check.checker} ${check.repo}${stdin("READS_JSON", input)}`, CHECK_READS, check.phase);
+	if (v === null) return {
+		ran: false,
+		ok: false,
+		reasons: ["the reading check gave no answer"]
+	};
+	return readResult(v);
+}
+
+// src/core/call.ts
+const readFailures = [];
+const readUnchecked = [];
+const READS = readsSchema("\"start-end\" for a file read in part");
+const place$1 = {
+	repo: "",
+	checker: ""
+};
+function setReadCheck(repo, checker) {
+	place$1.repo = repo;
+	place$1.checker = checker;
+}
+function asking(out) {
+	return count(out, "questions") > 0 || count(out, "adviceRequests") > 0 || count(out, "asks") > 0 || field(out, "outcome") === "advice";
+}
+async function call(model, prompt, opts, tail = "") {
+	const { reads, scope: _scope, owners: _owners, ...rest } = opts;
+	const withList = withReads(opts.schema, READS);
+	const schema = {
+		...withList,
+		properties: {
+			...withList.properties,
+			readCheck: CHECK_READS
+		}
+	};
+	const agentOpts = {
+		...rest,
+		schema
+	};
+	const owners = opts.owners || [opts.scope];
+	const full = prompt + readsText(reads) + selfCheckText(place$1.checker, place$1.repo, reads) + tail;
+	const check = async (out, again) => {
+		const own = field(out, "readCheck");
+		if (own && typeof own.ok === "boolean") return readResult({
+			...own,
+			errors: own.errors || []
+		});
+		return readCheck({
+			label: `readcheck ${opts.label}${again ? " reread" : ""}`,
+			phase: phaseOf(opts),
+			repo: place$1.repo,
+			checker: place$1.checker,
+			expected: reads,
+			reads: readsOf(out)
+		});
+	};
+	const failed = (reasons) => {
+		for (const s of owners) readFailures.push({
+			scope: s,
+			label: opts.label,
+			reasons
+		});
+	};
+	const unchecked = () => {
+		for (const s of owners) readUnchecked.push({
+			scope: s,
+			label: opts.label
+		});
+	};
+	const out = await run(model, full, agentOpts);
+	if (out === null) return null;
+	if (asking(out)) return out;
+	const first = await check(out, false);
+	if (!first.ran) unchecked();
+	if (first.ok || !first.ran) return out;
+	const again = await run(model, `${full}\nYour last reply failed the reading check: ${first.reasons.join("; ")}. Read those files whole now (the part named, for a file read in part), then do the task again and reply with the full schema.${appendedText(out)}`, {
+		...agentOpts,
+		label: `${opts.label} reread`
+	});
+	if (again === null) {
+		failed(first.reasons);
+		return out;
+	}
+	if (asking(again)) return again;
+	const second = await check(again, true);
+	if (!second.ran) unchecked();
+	else if (!second.ok) failed(second.reasons);
+	return again;
+}
+function readsOf(out) {
+	const reads = field(out, "reads");
+	return Array.isArray(reads) ? reads : void 0;
+}
+
+// src/core/decision.ts
+const ENDED = ["decided", "impossible"];
+function ended(outcome) {
+	return ENDED.includes(outcome);
+}
+function qKey(text) {
+	return text.trim().replace(/\s+/g, " ").toLowerCase();
+}
+function hasBasis(d) {
+	return (d.citations || []).length + (d.measurements || []).length > 0;
+}
+function formProblem(d, needsApproval) {
+	if (!d || !ended(d.outcome)) return "";
+	if ((d.questionKind === "approval" || needsApproval) && !["yes", "no"].includes(String(d.approval))) return "an approval question is answered with approval \"yes\" or \"no\"";
+	if (d.questionKind === "method" && (d.options || []).length < 2) return "a method question names the options considered (at least two) with the reason for each";
+	return "";
+}
+function reportReasons(provisional, d) {
+	return [
+		...provisional ? ["provisional"] : [],
+		...d.importantKind ? ["important kind"] : [],
+		...d.approval === "no" ? ["approval no"] : [],
+		...d.designChange ? ["design change"] : []
+	];
+}
+const DECIDE_FIELDS = {
+	outcome: { enum: [
+		"decided",
+		"impossible",
+		"measure",
+		"advice"
+	] },
+	adviceRequest: STR,
+	decision: STR,
+	basis: STR,
+	citations: {
+		type: "array",
+		items: {
+			type: "object",
+			properties: {
+				file: STR,
+				line: { type: "number" },
+				quote: STR
+			},
+			required: ["file", "quote"]
+		}
+	},
+	measurements: {
+		type: "array",
+		items: {
+			type: "object",
+			properties: {
+				id: STR,
+				file: STR
+			},
+			required: ["id", "file"]
+		}
+	},
+	provisional: { type: "boolean" },
+	importantKind: {
+		type: "string",
+		description: "the IMPORTANT KIND of the project rules that the decision changes, empty for any other decision"
+	},
+	questionKind: { enum: [
+		"approval",
+		"method",
+		"fact"
+	] },
+	approval: {
+		enum: [
+			"",
+			"yes",
+			"no"
+		],
+		description: "for an approval question: yes or no; empty for any other question"
+	},
+	options: {
+		type: "array",
+		items: {
+			type: "object",
+			properties: {
+				option: STR,
+				why: {
+					type: "string",
+					description: "why it was rejected, or why it was chosen"
+				}
+			},
+			required: ["option", "why"]
+		},
+		description: "for a method question: the options considered (at least two)"
+	},
+	proposedStandard: STR,
+	measureRequests: {
+		type: "array",
+		items: {
+			type: "object",
+			properties: {
+				id: STR,
+				what: STR,
+				decides: STR
+			},
+			required: [
+				"id",
+				"what",
+				"decides"
+			]
+		}
+	},
+	ledger: {
+		...VERIFY_TOOL_SCHEMA,
+		description: "the JSON verify-basis.mjs printed on the append"
+	}
+};
+function decideLast(schema) {
+	return {
+		...schema,
+		properties: {
+			...schema.properties,
+			outcome: { enum: ENDED }
+		}
+	};
+}
+
+// src/core/decide.ts
+const END = "No more measurement or advice: answer outcome \"decided\" or \"impossible\".";
+function createDecider(form) {
+	const byQuestion = /* @__PURE__ */ new Map();
+	const taken = [];
+	const seq = {};
+	async function decideOne(q) {
+		const scope = form.scope(q);
+		const n = seq[scope] = (seq[scope] || 0) + 1;
+		const earlier = taken.filter((x) => x.scope === scope).map((x) => ({
+			question: x.question,
+			decision: x.decision
+		})).sort((a, b) => a.question.localeCompare(b.question));
+		let results = "";
+		let d = null;
+		const appended = [];
+		const note = (x) => {
+			const e = x && ledgerResult(x.ledger);
+			if (e && !appended.includes(e.entry)) appended.push(e.entry);
+		};
+		for (let round = 0; round <= 2; round++) {
+			const last = round === 2;
+			const end = (last ? END : "") + (form.needsApproval(q) ? "\nThis question is an approval: answer approval yes or no." : "");
+			const ask = (model, extra, suffix) => form.ask(model, q, {
+				label: form.label(q, n, round, suffix),
+				last,
+				results,
+				extra,
+				earlier
+			});
+			d = await ask("opus", end, "");
+			note(d);
+			if (d && ended(d.outcome) && (!hasBasis(d) || d.provisional) && form.fableWanted(d)) {
+				const f = await ask("fable", `${end}\nAn Opus agent answered "${d.decision}" ${d.provisional ? "provisionally" : "without a quoted passage or a measurement"} (${d.basis}). Find the basis (read the standard or the source, or measure) and decide again.${appendedText(d)}`, "fable");
+				note(f);
+				if (f) d = f;
+			}
+			const problem = formProblem(d, form.needsApproval(q));
+			if (problem) {
+				const again = await ask("opus", `${end}\nYour answer did not take the required form: ${problem}. Answer again in that form.${appendedText(d)}`, "form");
+				note(again);
+				if (again) d = again;
+			}
+			if (!d || ended(d.outcome)) break;
+			if (last) {
+				d = {
+					...d,
+					outcome: "decided",
+					provisional: true
+				};
+				break;
+			}
+			results += d.outcome === "advice" ? await form.advise(q, d) : await form.measure(q, d, n, round);
+		}
+		const answer = d || form.fallback;
+		const earlierEntry = appended.at(-1);
+		const lg = ledgerResult(answer.ledger) || await appendLedger(form.ledgerLabel(q, n), "Decide", form.from(q), q.question, {
+			...answer,
+			...earlierEntry ? { supersedes: earlierEntry } : {}
+		});
+		const entry = form.toEntry(q, answer, lg, n);
+		taken.push({
+			scope,
+			question: q.question,
+			decision: form.decisionOf(entry)
+		});
+		return entry;
+	}
+	return (q) => {
+		const k = qKey(q.question);
+		let p = byQuestion.get(k);
+		if (!p) byQuestion.set(k, p = decideOne(q));
+		return p;
+	};
+}
+const NO_ANSWER = {
+	outcome: "decided",
+	decision: "no answer: decide by DEFAULT of the rules of the decision agent",
+	basis: "the decision agent failed",
+	citations: [],
+	measurements: [],
+	provisional: true,
+	importantKind: "",
+	proposedStandard: "",
+	questionKind: "",
+	approval: "",
+	options: []
+};
+
+// src/core/feedback.ts
+const place = {
+	repo: "",
+	dir: ""
+};
+function setFeedback(repo, dir) {
+	place.repo = repo;
+	place.dir = dir;
+}
+const feedbackFailures = [];
+function feedbackOf(key) {
+	if (!key) throw new Error("no feedback copy is named for this agent");
+	return `${place.dir}/feedback/${key}.md`;
+}
+const COPY_SCHEMA = {
+	type: "object",
+	properties: {
+		ok: { type: "boolean" },
+		note: { type: "string" }
+	},
+	required: ["ok", "note"]
+};
+async function copyFor(key, phase) {
+	const to = feedbackOf(key);
+	const r = await oneFile(() => run("haiku", `Work in ${place.repo}. Run this command exactly as written, run no other command, and return ok true when it exits 0, otherwise ok false with its output as "note":
+mkdir -p ${place.dir}/feedback && cp ${place.dir}/FEEDBACK.md ${to}`, {
+		label: `feedback ${key}`,
+		role: "runner",
+		phase,
+		schema: COPY_SCHEMA
+	}));
+	if (!r || !r.ok) feedbackFailures.push({
+		key,
+		reason: `the feedback copy ${to} was not made: ${r ? r.note : "no answer"}`
+	});
+}
+
+// src/core/findings.ts
+const SCORE_MIN = 6;
+const PREVIOUS = {
+	type: "array",
+	items: {
+		type: "object",
+		properties: {
+			id: { type: "string" },
+			state: { enum: [
+				"fixed",
+				"not-fixed",
+				"rejection-ok",
+				"rejection-disputed"
+			] }
+		},
+		required: ["id", "state"]
+	}
+};
+function isHeavy(f) {
+	return f.kind !== "suggestion" && (f.score ?? -1e400) >= 6;
+}
+
+// src/core/place.ts
+function inRoot(root, place) {
+	return place.startsWith("/") ? place : `${root}/${place}`;
+}
+
+// src/implement/input.ts
+const input = args;
+
+// src/implement/config.ts
+if (!input || !input.version || !Array.isArray(input.prs) || !Array.isArray(input.units)) throw new Error("args needs {version, prs, units, rules} (sharedFiles and ledger are optional): the skill impl-round passes the output of merge-args.mjs --impl on units.json");
+for (const k of [
+	"root",
+	"outDir",
+	"flowDir",
+	"toolsDir",
+	"goal"
+]) if (typeof input[k] !== "string" || !input[k]) throw new Error(`args.${k} is required (the input of the run carries it)`);
+const REPO = input.root;
+const DIR = inRoot(REPO, input.outDir);
+const FLOW = inRoot(REPO, input.flowDir);
+const GOAL = inRoot(REPO, input.goal);
+const TOOLS = inRoot(REPO, input.toolsDir);
+const LEDGER = input.ledger ? inRoot(REPO, input.ledger) : `${DIR}/DECISIONS.md`;
+setReadCheck(REPO, `${TOOLS}/check-reads.mjs`);
+setLedger({
+	tool: `${TOOLS}/verify-basis.mjs`,
+	root: REPO,
+	file: LEDGER
+});
+setFeedback(REPO, DIR);
+const chapterOf = new Map((input.designs || []).map((d) => [inRoot(DIR, d.file), d.chapter]));
+for (const u of input.units) if (typeof chapterOf.get(inRoot(REPO, u.design)) !== "string" || !chapterOf.get(inRoot(REPO, u.design))) throw new Error(`unit ${u.id}: its design ${u.design} has no chapter in args.designs (the skill copies file and chapter of every design from designs.json)`);
+const P = input.project;
+if (!P || typeof P !== "object") throw new Error("args.project is required: the input names projectFile, and merge-args.mjs --impl merges it");
+for (const k of [
+	"runDirPrefix",
+	"buildEnv",
+	"formatCommands",
+	"standards",
+	"standardsCommitPaths",
+	"benchCpus",
+	"restCpus",
+	"benchOutputs",
+	"tools",
+	"checkSteps"
+]) if (P[k] === void 0 || P[k] === "") throw new Error(`args.project.${k} is required (the project file carries it)`);
+const TOOL = {};
+for (const k of [
+	"checks",
+	"worktreeSetup",
+	"benchBuild",
+	"benchRun",
+	"regenerable"
+]) {
+	if (typeof P.tools[k] !== "string" || !P.tools[k]) throw new Error(`args.project.tools.${k} is required (the project file carries it)`);
+	TOOL[k] = inRoot(REPO, P.tools[k]);
+}
+if (!Array.isArray(P.askKinds?.impl) || !P.askKinds.impl.length) throw new Error("args.project.askKinds.impl needs the kinds of fact an implementer or a fixer may ask the adviser for");
+const LIMITS = readLimits(input, P);
+setLimits(LIMITS);
+const ASK_KINDS = P.askKinds.impl;
+const MAX_RESTARTS = LIMITS.maxAskRounds;
+const ROLES = [
+	"implementer",
+	"reviewer",
+	"wholeReviewer",
+	"fixer",
+	"decider",
+	"adviser",
+	"diagnoser",
+	"measurer",
+	"integrator",
+	"recovery",
+	"committer"
+];
+if (!input.rules || !Array.isArray(input.rules.common) || !input.rules.roles) throw new Error("args.rules needs {common, roles}: pass the output of merge-args.mjs --impl on units.json");
+for (const r of ROLES) if (!Array.isArray(input.rules.roles[r]) || !input.rules.roles[r].length) throw new Error(`args.rules.roles.${r} needs the project rules of the ${r} (see roles/); rules.json carries them under implRoles`);
+const V = input.version.replace(/\./g, "");
+const ROOT = `${P.runDirPrefix}${V}`;
+const OUT = `${ROOT}/chk`;
+const BASE = input.base || "main";
+function limitArg(k) {
+	const v = input[k] === void 0 ? 4 : input[k];
+	if (!Number.isInteger(v) || v < 1) throw new Error(`args.${k} is a whole number of at least 1 (default 4)`);
+	return v;
+}
+const MAX_LANES = limitArg("maxLanes");
+const MAX_UNITS = limitArg("maxUnits");
+const MAX_HEAVY = limitArg("maxHeavy");
+const RECOVERY_MODEL = "sonnet";
+const BENCH_CPUS = P.benchCpus;
+const REST_CPUS = P.restCpus;
+const PINNED = !input.benchAlone;
+const sharedFiles = input.sharedFiles || [];
+const TRAILER = {
+	sonnet: "Claude Sonnet 5.5",
+	haiku: "Claude Haiku 5.5",
+	opus: "Claude Opus 5.5",
+	fable: "Claude Fable 5.1"
+};
+const EXPECTED_STEPS = P.checkSteps;
+function ENV(target) {
+	return `${P.buildEnv.replaceAll("<target>", target)}${PINNED ? `. Run every build, test and check under taskset -c ${REST_CPUS}: the cores ${BENCH_CPUS} are kept for the bench` : ""}`;
+}
+
+// src/implement/plan.ts
+const plan = {
+	units: clone(input.units),
+	prs: clone(input.prs)
+};
+const ONE_LANE = new Set(input.units.map((u) => u.lane)).size === 1;
+let unitById;
+let lanes;
+let prevInLane;
+let topoIndex;
+let histOf;
+let prAt = {};
+const PLAN_RUN = `${DIR}/units.run.json`;
+const planWarnings = [];
+derive();
+function clone(x) {
+	return JSON.parse(JSON.stringify(x));
+}
+function lineOf(u) {
+	return u.branch === void 0 ? u.lane : `${u.lane}+${u.branch}`;
+}
+function derive() {
+	unitById = Object.fromEntries(plan.units.map((u) => [u.id, u]));
+	lanes = [...new Set(plan.units.map((u) => u.lane))];
+	prevInLane = {};
+	const trunk = {};
+	const tip = {};
+	const branchKey = (u) => u.branch === void 0 ? null : lineOf(u);
+	for (const u of plan.units) {
+		const b = branchKey(u);
+		const prev = b && tip[b] ? tip[b] : trunk[u.lane];
+		prevInLane[u.id] = prev ? [prev] : [];
+		if (b) tip[b] = u.id;
+		else trunk[u.lane] = u.id;
+	}
+	for (const u of plan.units) if (!branchKey(u)) for (const n of u.needs) {
+		const k = unitById[n] && unitById[n].lane === u.lane && branchKey(unitById[n]);
+		if (k && !prevInLane[u.id].includes(tip[k])) prevInLane[u.id].push(tip[k]);
+	}
+	histOf = {};
+	for (const l of lanes) {
+		const out = [];
+		const add = (k) => {
+			for (const v of plan.units) if (branchKey(v) === k && !out.includes(v.id)) out.push(v.id);
+		};
+		for (const v of plan.units.filter((x) => x.lane === l && !branchKey(x))) {
+			for (const n of v.needs) if (unitById[n] && unitById[n].lane === l && branchKey(unitById[n])) add(branchKey(unitById[n]));
+			out.push(v.id);
+		}
+		for (const v of plan.units) if (v.lane === l && branchKey(v)) add(branchKey(v));
+		histOf[l] = out;
+	}
+	topoIndex = {};
+	const seenT = /* @__PURE__ */ new Set();
+	const visitT = (id) => {
+		if (seenT.has(id)) return;
+		seenT.add(id);
+		for (const n of depsOf(id)) visitT(n);
+		topoIndex[id] = Object.keys(topoIndex).length;
+	};
+	for (const u of plan.units) visitT(u.id);
+	prAt = {};
+	if (ONE_LANE) {
+		const order = Object.fromEntries(histOf[lanes[0]].map((id, i) => [id, i]));
+		for (const pr of plan.prs) {
+			const last = [...pr.units].sort((a, b) => order[a] - order[b]).pop();
+			if (last) prAt[last] = pr;
+		}
+	}
+}
+function depsOf(id) {
+	return [...unitById[id].needs, ...prevInLane[id]];
+}
+function waitsOf(id) {
+	return [...depsOf(id), ...unitById[id].after || []];
+}
+function needClosure(u) {
+	const out = /* @__PURE__ */ new Set();
+	const walk = (id) => {
+		for (const n of depsOf(id)) if (!out.has(n)) {
+			out.add(n);
+			walk(n);
+		}
+	};
+	walk(u.id);
+	return out;
+}
+function dependentsOf(id) {
+	const reach = (x, seen = /* @__PURE__ */ new Set()) => {
+		for (const n of unitById[x].needs) if (!seen.has(n)) {
+			seen.add(n);
+			reach(n, seen);
+		}
+		return seen;
+	};
+	return plan.units.filter((v) => v.id !== id && reach(v.id).has(id)).map((v) => ({
+		unit: v.id,
+		direct: v.needs.includes(id)
+	}));
+}
+function wtOf(lane) {
+	return `${ROOT}/wt/${lane}`;
+}
+function targetOf(lane) {
+	return `${ROOT}/target-${lane}`;
+}
+function prOf(prs, id) {
+	return prs.find((p) => p.units.includes(id));
+}
+function deferIn(units, prs, id, behind) {
+	const at = (x) => units.findIndex((u) => u.id === x);
+	const [x] = units.splice(at(id), 1);
+	units.splice(at(behind) + 1, 0, x);
+	if (units[at(behind)].lane !== x.lane && !x.needs.includes(behind) && !(x.after || []).includes(behind)) x.after = [...x.after || [], behind];
+	const own = prOf(prs, id);
+	if (!own) return "";
+	const before = units.slice(0, at(id)).filter((u) => u.lane === x.lane && prOf(prs, u.id)).pop();
+	const into = [prOf(prs, behind), before && prOf(prs, before.id)].filter((p) => p !== void 0).reduce((a, p) => prs.indexOf(p) > prs.indexOf(a) ? p : a, own);
+	if (into === own) return "";
+	own.units = own.units.filter((u) => u !== id);
+	into.units.push(id);
+	return `${id} moves from ${own.id} to ${into.id}`;
+}
+function sortPrs(units, prs) {
+	const pos = Object.fromEntries(units.map((u, i) => [u.id, i]));
+	for (const p of prs) p.units.sort((a, b) => pos[a] - pos[b]);
+}
+function closureAll(id, seen = /* @__PURE__ */ new Set()) {
+	for (const n of waitsOf(id)) if (unitById[n] && !seen.has(n)) {
+		seen.add(n);
+		closureAll(n, seen);
+	}
+	return seen;
+}
+
+// src/implement/reading.ts
+function chaptersOf(key) {
+	const pr = plan.prs.find((p) => p.id === key);
+	const us = plan.units.filter((u) => pr ? pr.units.includes(u.id) : u.id === key);
+	return [...new Set((us.length ? us : plan.units).map((u) => chapterOf.get(inRoot(REPO, u.design))))];
+}
+const FEEDBACK_ENTRY = "<outDir>/FEEDBACK.md";
+const ROLE_FILE = { wholeReviewer: "whole-reviewer" };
+const ROLE_BEFORE = {
+	fixer: ["implementer"],
+	wholeReviewer: ["reviewer"]
+};
+const notices = {};
+function readList(role, fb) {
+	return [.../* @__PURE__ */ new Set([
+		`${FLOW}/roles/common.md`,
+		...(ROLE_BEFORE[role] || []).map((r) => `${FLOW}/roles/${r}.md`),
+		`${FLOW}/roles/${ROLE_FILE[role] || role}.md`,
+		...[...input.rules.common, ...input.rules.roles[role]].filter((p) => p !== FEEDBACK_ENTRY).map((p) => inRoot(REPO, p.replaceAll("<outDir>", input.outDir))),
+		...[
+			"decider",
+			"integrator",
+			"recovery"
+		].includes(role) ? [LEDGER] : [],
+		GOAL,
+		feedbackOf(fb),
+		...role === "implementer" && fb !== void 0 && notices[fb] ? [notices[fb]] : []
+	])].map((file) => ({ file }));
+}
+function readingText(list, key) {
+	const cs = chaptersOf(key).map((c) => JSON.stringify(c));
+	return `Read these files whole first, in this order: ${list.map((f) => f.file).join(", ")}. The decision record is ${LEDGER}. The chapter${cs.length > 1 ? "s" : ""} of the goal file for this work: ${cs.join(", ")}.`;
+}
+
+// src/implement/schemas.ts
+const ASKS = {
+	type: "array",
+	items: {
+		type: "object",
+		properties: {
+			kind: { enum: ASK_KINDS },
+			question: STR,
+			context: STR
+		},
+		required: [
+			"kind",
+			"question",
+			"context"
+		]
+	}
+};
+const SUPPRESSIONS = {
+	type: "array",
+	items: {
+		type: "object",
+		properties: {
+			place: STR,
+			reason: STR
+		},
+		required: ["place", "reason"]
+	}
+};
+const PATHS = {
+	type: "array",
+	items: {
+		type: "object",
+		properties: {
+			path: STR,
+			reason: STR
+		},
+		required: ["path", "reason"]
+	}
+};
+const FINDING = {
+	type: "object",
+	properties: {
+		id: STR,
+		content: STR,
+		evidence: STR,
+		commit: STR
+	},
+	required: [
+		"id",
+		"content",
+		"evidence",
+		"commit"
+	]
+};
+const SCORED = {
+	type: "object",
+	properties: {
+		...FINDING.properties,
+		kind: { enum: ["finding", "suggestion"] },
+		effect: STR,
+		score: {
+			type: "number",
+			minimum: 1,
+			maximum: 10
+		},
+		scoreReason: STR
+	},
+	required: [
+		...FINDING.required,
+		"kind",
+		"score",
+		"scoreReason"
+	]
+};
+const IMPL_SCHEMA = {
+	type: "object",
+	properties: {
+		report: STR,
+		adviceRequests: ASKS,
+		suppressions: SUPPRESSIONS,
+		designDeviations: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					what: STR,
+					section: STR,
+					reason: STR,
+					evidence: STR
+				},
+				required: [
+					"what",
+					"section",
+					"reason",
+					"evidence"
+				]
+			}
+		},
+		changedPaths: STRS,
+		outsideFiles: PATHS,
+		questions: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					question: STR,
+					context: STR,
+					options: STRS
+				},
+				required: ["question", "context"]
+			}
+		},
+		commands: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					cmd: STR,
+					exit: { type: "number" }
+				},
+				required: ["cmd", "exit"]
+			}
+		},
+		noChange: { type: "boolean" },
+		noChangeReason: STR,
+		neededSpecs: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					path: STR,
+					url: STR,
+					reason: STR
+				},
+				required: [
+					"path",
+					"url",
+					"reason"
+				]
+			}
+		}
+	},
+	required: [
+		"report",
+		"changedPaths",
+		"outsideFiles",
+		"questions",
+		"commands"
+	]
+};
+const COMMIT_SCHEMA = {
+	type: "object",
+	properties: {
+		ok: { type: "boolean" },
+		sha: STR,
+		message: STR,
+		headMoved: { type: "boolean" },
+		deviations: PATHS,
+		undeclared: STRS,
+		note: STR
+	},
+	required: [
+		"ok",
+		"sha",
+		"message",
+		"headMoved",
+		"deviations",
+		"undeclared"
+	]
+};
+const REVIEW_SCHEMA = {
+	type: "object",
+	properties: {
+		report: STR,
+		production: {
+			type: "array",
+			items: SCORED
+		},
+		other: {
+			type: "array",
+			items: SCORED
+		},
+		previous: PREVIOUS,
+		unmeasured: STRS
+	},
+	required: [
+		"report",
+		"production",
+		"other",
+		"previous",
+		"unmeasured"
+	]
+};
+const FIX_SCHEMA = {
+	type: "object",
+	properties: {
+		resolutions: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					id: STR,
+					resolution: { enum: [
+						"fixed",
+						"rejected",
+						"escalated",
+						"declined"
+					] },
+					speed: { type: "boolean" },
+					productionChanged: { type: "boolean" },
+					evidence: STR
+				},
+				required: [
+					"id",
+					"resolution",
+					"productionChanged",
+					"evidence"
+				]
+			}
+		},
+		changesByCommit: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					commit: STR,
+					paths: STRS,
+					note: STR
+				},
+				required: ["commit", "paths"]
+			}
+		},
+		outsideFiles: PATHS,
+		questions: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					question: STR,
+					context: STR
+				},
+				required: ["question", "context"]
+			}
+		},
+		adviceRequests: ASKS,
+		suppressions: SUPPRESSIONS
+	},
+	required: [
+		"resolutions",
+		"changesByCommit",
+		"outsideFiles",
+		"questions"
+	]
+};
+const MEASURE_SCHEMA = {
+	type: "object",
+	properties: {
+		resultFile: STR,
+		answered: { type: "number" },
+		failed: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					id: STR,
+					reason: STR
+				},
+				required: ["id", "reason"]
+			}
+		},
+		needsMac: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					id: STR,
+					reason: STR
+				},
+				required: ["id", "reason"]
+			}
+		}
+	},
+	required: [
+		"resultFile",
+		"answered",
+		"failed",
+		"needsMac"
+	]
+};
+const STEPS_SCHEMA = {
+	type: "object",
+	properties: {
+		summary: STR,
+		done: { type: "boolean" }
+	},
+	required: ["summary"]
+};
+const UNIT_TOOL_SCHEMA = toolSchema({
+	sha: STR,
+	subject: STR,
+	files: STRS,
+	truncated: { type: "boolean" },
+	lost: STRS,
+	units: {
+		type: "array",
+		items: {
+			type: "object",
+			properties: {
+				unit: STR,
+				new: STR
+			},
+			required: ["unit", "new"]
+		}
+	},
+	below: STR,
+	head: STR,
+	branch: STR,
+	movedFrom: STR,
+	snapshot: {
+		type: "object",
+		properties: {
+			branches: {
+				type: "object",
+				additionalProperties: STR
+			},
+			worktrees: STRS,
+			remote: STR
+		},
+		required: [
+			"branches",
+			"worktrees",
+			"remote"
+		]
+	}
+});
+const CLEAN_TOOL_SCHEMA = toolSchema({
+	stop: { type: "boolean" },
+	message: STR,
+	removed: STRS,
+	kept: STRS,
+	freeBefore: { type: "number" },
+	freeAfter: { type: "number" },
+	removedBytes: { type: "number" }
+});
+const GIT_SCHEMA = {
+	type: "object",
+	properties: {
+		ok: { type: "boolean" },
+		note: STR,
+		detail: STRS
+	},
+	required: ["ok", "note"]
+};
+const INTEGRATE_SCHEMA = {
+	type: "object",
+	properties: {
+		ok: { type: "boolean" },
+		commits: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					unit: STR,
+					old: STR,
+					new: STR
+				},
+				required: [
+					"unit",
+					"old",
+					"new"
+				]
+			}
+		},
+		conflicts: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					file: STR,
+					resolution: STR,
+					beyondMarkers: { type: "boolean" },
+					paths: STRS
+				},
+				required: [
+					"file",
+					"resolution",
+					"beyondMarkers"
+				]
+			}
+		},
+		unsolved: {
+			type: "string",
+			description: "a conflict whose two behaviours cannot both be kept: both sides and why; empty otherwise"
+		},
+		note: STR
+	},
+	required: [
+		"ok",
+		"commits",
+		"conflicts",
+		"unsolved",
+		"note"
+	]
+};
+const CLEAN_SCHEMA = {
+	type: "object",
+	properties: {
+		removed: STRS,
+		kept: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					name: STR,
+					place: STR,
+					reason: STR
+				},
+				required: [
+					"name",
+					"place",
+					"reason"
+				]
+			}
+		},
+		evidence: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					name: STR,
+					status: STR,
+					cherry: STR
+				},
+				required: [
+					"name",
+					"status",
+					"cherry"
+				]
+			}
+		}
+	},
+	required: [
+		"removed",
+		"kept",
+		"evidence"
+	]
+};
+const LOG_SCHEMA = {
+	type: "object",
+	properties: { prs: {
+		type: "array",
+		items: {
+			type: "object",
+			properties: {
+				branch: STR,
+				commits: {
+					type: "array",
+					items: {
+						type: "object",
+						properties: {
+							sha: STR,
+							message: STR
+						},
+						required: ["sha", "message"]
+					}
+				}
+			},
+			required: ["branch", "commits"]
+		}
+	} },
+	required: ["prs"]
+};
+const GATHER_SCHEMA = {
+	type: "object",
+	properties: { lanes: {
+		type: "array",
+		items: {
+			type: "object",
+			properties: {
+				name: STR,
+				status: STR,
+				cherry: STR
+			},
+			required: [
+				"name",
+				"status",
+				"cherry"
+			]
+		}
+	} },
+	required: ["lanes"]
+};
+const BENCH_SCHEMA = {
+	type: "object",
+	properties: {
+		ok: { type: "boolean" },
+		resultFile: STR,
+		scenarios: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					name: STR,
+					before: { type: "number" },
+					after: { type: "number" },
+					beforeSpread: { type: "number" },
+					afterSpread: { type: "number" }
+				},
+				required: [
+					"name",
+					"before",
+					"after",
+					"beforeSpread",
+					"afterSpread"
+				]
+			}
+		},
+		note: STR
+	},
+	required: [
+		"ok",
+		"resultFile",
+		"scenarios",
+		"note"
+	]
+};
+const CHOICES = [
+	"continue",
+	"partial",
+	"skip",
+	"stop"
+];
+const UNIT_CHOICES = [
+	"skip",
+	"defer",
+	"move",
+	"split",
+	"rewind",
+	"stop"
+];
+const PLAN_CHOICES = [
+	"defer",
+	"move",
+	"split",
+	"rewind"
+];
+const WAYS = [
+	"continue",
+	"defer",
+	"skip"
+];
+const PLAN_FIELDS = {
+	target: {
+		type: "string",
+		description: "defer, move, split: the unit that changes (empty: the unit of the ticket); rewind: the unit of this lane to go back to"
+	},
+	after: {
+		type: "string",
+		description: "defer: the unit it goes behind"
+	},
+	lane: {
+		type: "string",
+		description: "move: the lane it moves to (empty: its own)"
+	},
+	pr: {
+		type: "string",
+		description: "move: the PR it moves to (empty: its own)"
+	},
+	parts: {
+		type: "array",
+		description: "split: the parts in order; they become <unit>-1, <unit>-2, ... with the design and the section of the unit",
+		items: {
+			type: "object",
+			properties: {
+				title: STR,
+				files: STRS,
+				needs: STRS
+			},
+			required: [
+				"title",
+				"files",
+				"needs"
+			]
+		}
+	}
+};
+const CONSULT_FIELDS = {
+	reason: STR,
+	basis: STR,
+	leaveOut: STR,
+	citations: {
+		type: "array",
+		items: {
+			type: "object",
+			properties: {
+				file: STR,
+				line: { type: "number" },
+				quote: STR
+			},
+			required: ["file", "quote"]
+		}
+	},
+	designChange: {
+		type: "string",
+		description: "the design whose purpose or specification the answer changes, and what changes; empty when none changes"
+	}
+};
+const DEPENDENTS = {
+	type: "array",
+	description: "for skip: every unit of the dependents of the ticket, with its way, what it misses and what it uses instead",
+	items: {
+		type: "object",
+		properties: {
+			unit: STR,
+			way: { enum: WAYS },
+			missing: STR,
+			instead: STR,
+			after: {
+				type: "string",
+				description: "for defer: the unit it goes behind; empty: it is held back"
+			}
+		},
+		required: [
+			"unit",
+			"way",
+			"missing",
+			"instead",
+			"after"
+		]
+	}
+};
+function consultSchema(choices, deps = []) {
+	return {
+		type: "object",
+		properties: {
+			choice: { enum: choices },
+			...CONSULT_FIELDS,
+			...deps.length ? { dependents: DEPENDENTS } : {},
+			...choices.some((c) => PLAN_CHOICES.includes(c)) ? PLAN_FIELDS : {}
+		},
+		required: [
+			"choice",
+			"reason",
+			"basis",
+			"leaveOut",
+			"citations",
+			"designChange",
+			...deps.length ? ["dependents"] : [],
+			...choices.some((c) => PLAN_CHOICES.includes(c)) ? Object.keys(PLAN_FIELDS) : []
+		]
+	};
+}
+const RECOVERY_SCHEMA = {
+	type: "object",
+	properties: {
+		ok: {
+			type: "boolean",
+			description: "true when the work can go on"
+		},
+		actions: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					what: STR,
+					why: STR,
+					check: STR
+				},
+				required: [
+					"what",
+					"why",
+					"check"
+				]
+			}
+		},
+		consult: {
+			type: "string",
+			description: "a plan change that the work needs, for the decision agent; empty otherwise"
+		},
+		note: STR
+	},
+	required: [
+		"ok",
+		"actions",
+		"consult",
+		"note"
+	]
+};
+const LEAVEOUT_SCHEMA = {
+	type: "object",
+	properties: {
+		ok: { type: "boolean" },
+		note: STR,
+		patch: STR,
+		leftOut: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					test: STR,
+					cause: STR
+				},
+				required: ["test", "cause"]
+			}
+		},
+		existing: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					test: STR,
+					step: STR
+				},
+				required: ["test", "step"]
+			}
+		}
+	},
+	required: [
+		"ok",
+		"note",
+		"patch",
+		"leftOut",
+		"existing"
+	]
+};
+const AUDIT_SCHEMA = {
+	type: "object",
+	properties: {
+		confirmed: { type: "boolean" },
+		summary: STR,
+		evidence: STR,
+		change: STR,
+		resultFile: STR
+	},
+	required: [
+		"confirmed",
+		"summary",
+		"evidence",
+		"change",
+		"resultFile"
+	]
+};
+const DECIDE_SCHEMA = {
+	type: "object",
+	properties: {
+		outcome: DECIDE_FIELDS.outcome,
+		adviceRequest: DECIDE_FIELDS.adviceRequest,
+		decision: DECIDE_FIELDS.decision,
+		basis: DECIDE_FIELDS.basis,
+		citations: DECIDE_FIELDS.citations,
+		measurements: DECIDE_FIELDS.measurements,
+		provisional: DECIDE_FIELDS.provisional,
+		needsMac: { type: "boolean" },
+		importantKind: DECIDE_FIELDS.importantKind,
+		designChange: {
+			type: "string",
+			description: "the design whose purpose or specification the decision changes, and what changes; empty when none changes"
+		},
+		questionKind: DECIDE_FIELDS.questionKind,
+		approval: DECIDE_FIELDS.approval,
+		options: DECIDE_FIELDS.options,
+		units: {
+			type: "array",
+			items: STR,
+			description: "for impossible: the units that depend on the feature"
+		},
+		proposedStandard: DECIDE_FIELDS.proposedStandard,
+		ledger: DECIDE_FIELDS.ledger,
+		codeChange: STR,
+		measureRequests: DECIDE_FIELDS.measureRequests
+	},
+	required: [
+		"outcome",
+		"decision",
+		"basis",
+		"citations",
+		"measurements",
+		"provisional",
+		"needsMac",
+		"importantKind",
+		"designChange",
+		"questionKind",
+		"approval",
+		"options",
+		"units",
+		"proposedStandard",
+		"measureRequests"
+	]
+};
+const DECIDE_LAST = decideLast(DECIDE_SCHEMA);
+
+// src/implement/state.ts
+const report = {
+	commits: [],
+	deviations: [],
+	undeclared: [],
+	rejected: [],
+	unresolved: [],
+	unstable: [],
+	blocked: [],
+	failedUnits: [],
+	needsMac: [],
+	prs: [],
+	final: null,
+	kept: [],
+	decisions: [],
+	needsSpecs: [],
+	stepWarnings: [],
+	finalCommits: [],
+	bench: [],
+	skipped: [],
+	reportAfterwards: [],
+	impossible: [],
+	proposedStandards: [],
+	suggestions: [],
+	designDeviations: [],
+	judgments: [],
+	failures: [],
+	leftOutTests: [],
+	leftOutParts: [],
+	suppressions: [],
+	advice: [],
+	consultations: [],
+	stoppedLanes: [],
+	planChanges: [],
+	disk: [],
+	recovery: [],
+	refused: [],
+	cascade: []
+};
+const records = {};
+const taken = /* @__PURE__ */ new Set();
+const running = /* @__PURE__ */ new Set();
+const laneState = {};
+const laneIdle = {};
+const prStarted = /* @__PURE__ */ new Set();
+const joined = /* @__PURE__ */ new Set();
+const madeLines = /* @__PURE__ */ new Set();
+const baseOf = {};
+let guardStart = null;
+const rewound = {};
+const audits = /* @__PURE__ */ new Set();
+let wake = () => {};
+let changed = new Promise((r) => wake = r);
+function bump() {
+	const w = wake;
+	changed = new Promise((r) => wake = r);
+	w();
+}
+async function until(cond) {
+	while (!cond()) await changed;
+}
+function setDone(id, rec) {
+	records[id] = rec;
+	bump();
+	return rec;
+}
+function setGuardStart(snapshot) {
+	guardStart = snapshot;
+}
+function unitsOf(lane) {
+	return plan.units.filter((x) => x.lane === lane);
+}
+function runBase() {
+	return guardStart && guardStart.branches[BASE] || BASE;
+}
+function inLane(v) {
+	return v.branch === void 0 || joined.has(lineOf(v));
+}
+function shaBefore(ids, id, counts) {
+	for (let i = ids.indexOf(id) - 1; i >= 0; i--) if (records[ids[i]] && records[ids[i]].sha && counts(unitById[ids[i]])) return records[ids[i]].sha;
+	return null;
+}
+function recordedHead(lane, id) {
+	const u = unitById[id];
+	const line = u ? lineOf(u) : lane;
+	return shaBefore(u && u.branch !== void 0 ? plan.units.filter((v) => lineOf(v) === line).map((v) => v.id) : histOf[lane] || [], id, (v) => line !== lane || inLane(v)) || baseOf[line] || runBase();
+}
+function byKeys(...ks) {
+	return (a, b) => {
+		for (const k of ks) if (String(a[k]) !== String(b[k])) return String(a[k]) < String(b[k]) ? -1 : 1;
+		return 0;
+	};
+}
+function judged(kind, unit, question, decision, d, lg) {
+	return report.judgments.push({
+		kind,
+		unit,
+		question,
+		decision,
+		basis: d.basis || "",
+		quotes: (d.citations || []).map((c) => `${c.file}${c.line ? ":" + c.line : ""} "${c.quote}"`),
+		measurements: (d.measurements || []).map((m) => `${m.id} (${m.file})`),
+		recorded: lg ? `${LEDGER} ${lg.entry}` : "not recorded: the ledger call failed"
+	});
+}
+function slug(x) {
+	return String(x).replace(/[^A-Za-z0-9]+/g, "-");
+}
+
+// src/implement/advice.ts
+const adviceSeq = {};
+function appendAdvice(entry, n) {
+	return oneFile(() => run("haiku", `Work in ${REPO}. Read only, except the one file you append to. Append one entry to ${DIR}/ADVICE.md (create it when it does not exist): the next id (A1, A2, ... after the last one in the file), then these fields, each on its own line: unit, asker, kind, model, question, advice, basis. Edit nothing else and run no git command.
+Entry: ${JSON.stringify(entry)}
+Final reply: ok true.`, {
+		label: `advicelog ${entry.unit} ${n}`,
+		role: "runner",
+		phase: "Advise",
+		schema: GIT_SCHEMA
+	}));
+}
+function advise(who, wt, kind, question, context, fb) {
+	return advise$1({
+		asker: who,
+		question,
+		ask: (model) => call(model, `Work in ${wt || REPO}. You are the adviser of the implementation round of ${input.version}.
+${readingText(readList("adviser", fb), fb)}
+Kind: ${kind}. Who asks: ${who}. Question: ${question}
+Context: ${context || ""}
+Final reply: the schema.`, {
+			label: `advise ${who} ${kind}`,
+			role: "adviser",
+			schema: ADVICE_SCHEMA,
+			agentType: "Explore",
+			reads: readList("adviser", fb),
+			scope: fb
+		}),
+		record: (model, answer) => {
+			const entry = {
+				who,
+				kind,
+				model,
+				reason: question,
+				...answer
+			};
+			report.advice.push(entry);
+			const n = adviceSeq[fb] = (adviceSeq[fb] || 0) + 1;
+			return appendAdvice({
+				unit: fb,
+				asker: who,
+				kind,
+				model,
+				question,
+				advice: entry.advice,
+				basis: entry.basis
+			}, n);
+		}
+	});
+}
+
+// src/implement/replan.ts
+let knownWarnings = /* @__PURE__ */ new Set();
+let planSeq = 0;
+function planFile(p) {
+	return {
+		...Object.fromEntries(Object.entries(input).filter(([k]) => ![
+			"rules",
+			"units",
+			"prs",
+			"done"
+		].includes(k))),
+		prs: p.prs,
+		units: p.units
+	};
+}
+async function checkPlan(cand, why) {
+	const next = `${DIR}/units.run.next.json`;
+	const v = await oneFile(() => runTool(`plan ${++planSeq} ${slug(why)}`, `cat > ${next} <<'PLAN_JSON'
+${JSON.stringify(planFile(cand))}
+PLAN_JSON
+node ${TOOLS}/check-units.mjs ${next} ${REPO}; rc=$?; if [ $rc = 0 ]; then mv ${next} ${PLAN_RUN}; else rm -f ${next}; fi`, UNITS_TOOL_SCHEMA, "Decide"));
+	if (!v) return {
+		ok: false,
+		errors: ["the runner of the plan check gave no answer"],
+		warnings: []
+	};
+	return {
+		ok: v.ok,
+		errors: v.errors,
+		warnings: v.warnings || []
+	};
+}
+async function planCandidate(d, t) {
+	const target = String(d.target || "").trim() || t.unit;
+	const x = unitById[target];
+	if (!x) return { problem: `${target} is not a unit of the plan` };
+	if (d.choice === "rewind") {
+		if (x.lane !== t.lane) return { problem: `${target} is not a unit of the lane ${t.lane}` };
+		const ids = unitsOf(x.lane).map((v) => v.id);
+		if (t.own && ids.indexOf(target) > ids.indexOf(t.own)) return { problem: `${target} comes after ${t.own} in its lane` };
+		const cut = ids.slice(ids.indexOf(target));
+		const joins = (j, v) => unitById[j].branch === void 0 && unitById[j].needs.some((n) => unitById[n] && lineOf(unitById[n]) === lineOf(v));
+		const keys = new Set(unitsOf(x.lane).filter((v) => v.branch !== void 0 && (cut.includes(v.id) || cut.some((j) => joins(j, v)))).map(lineOf));
+		const range = ids.filter((id) => cut.includes(id) || keys.has(lineOf(unitById[id])));
+		const other = plan.units.filter((v) => v.lane !== x.lane && [...closureAll(v.id)].some((id) => range.includes(id))).map((v) => v.id);
+		if (other.length) return { problem: `units of other lanes depend on the range ${range.join(", ")}: ${other.join(", ")}` };
+		const crossed = plan.prs.filter((p) => prStarted.has(p.id) && p.units.some((id) => range.includes(id))).map((p) => p.id);
+		if (crossed.length) return { problem: `the stage of ${crossed.join(", ")}, which holds units of the range ${range.join(", ")}, has started` };
+		return { rewind: {
+			target,
+			range,
+			lane: x.lane
+		} };
+	}
+	if (target !== t.own && records[target]) return { problem: `${target} has ${records[target].sha ? "a commit" : "a result"} already, so it is not changed` };
+	if (target !== t.own && running.has(target)) return { problem: `${target} is running` };
+	const units = clone(plan.units);
+	const prs = clone(plan.prs);
+	const notes = [];
+	if (d.choice === "defer") {
+		const behind = String(d.after || "").trim();
+		if (!unitById[behind] || behind === target) return { problem: `defer names no other unit of the plan to go behind (after: "${behind}")` };
+		notes.push(`${target} goes behind ${behind}`, deferIn(units, prs, target, behind));
+	}
+	if (d.choice === "move") {
+		const lane = String(d.lane || "").trim() || x.lane;
+		const pr = String(d.pr || "").trim();
+		if (lane !== x.lane && !lanes.includes(lane)) return { problem: `${lane} is not a lane of the plan` };
+		if (laneState[lane] === "ended") return { problem: `the lane ${lane} has ended` };
+		if (pr && !prs.some((p) => p.id === pr)) return { problem: `${pr} is not a PR of the plan` };
+		if (lane === x.lane && (!pr || (prOf(prs, target) || {}).id === pr)) return { problem: "move names no other lane and no other PR" };
+		if (lane !== x.lane) {
+			const [u] = units.splice(units.findIndex((v) => v.id === target), 1);
+			u.lane = lane;
+			const last = units.map((v) => v.lane).lastIndexOf(lane);
+			units.splice(last + 1, 0, u);
+			notes.push(`${target} moves to the lane ${lane}`);
+		}
+		if (pr && (prOf(prs, target) || {}).id !== pr) {
+			const own = prOf(prs, target);
+			if (own) own.units = own.units.filter((v) => v !== target);
+			prs.find((p) => p.id === pr)?.units.push(target);
+			notes.push(`${target} moves to ${pr}`);
+		}
+	}
+	if (d.choice === "split") {
+		const parts = d.parts || [];
+		if (parts.length < 2 || parts.some((p) => !String(p.title || "").trim() || !(p.files || []).length)) return { problem: "split needs two parts or more, each with a title and its files" };
+		const ids = parts.map((_, i) => `${target}-${i + 1}`);
+		const taken2 = ids.filter((id) => unitById[id]);
+		if (taken2.length) return { problem: `the ids ${taken2.join(", ")} exist already` };
+		const at = units.findIndex((v) => v.id === target);
+		const made = parts.map((p, i) => ({
+			...clone(x),
+			id: ids[i],
+			title: p.title,
+			files: p.files,
+			needs: p.needs || []
+		}));
+		units.splice(at, 1, ...made);
+		for (const v of units) {
+			v.needs = v.needs.flatMap((n) => n === target ? ids : [n]);
+			if (v.after) v.after = v.after.flatMap((n) => n === target ? ids : [n]);
+		}
+		for (const p of prs) p.units = p.units.flatMap((n) => n === target ? ids : [n]);
+		notes.push(`${target} is split into ${ids.join(", ")}`);
+	}
+	return checkCandidate({
+		units,
+		prs
+	}, notes.filter(Boolean), target);
+}
+async function checkCandidate(cand, notes, why) {
+	sortPrs(cand.units, cand.prs);
+	const was = Object.fromEntries(plan.prs.map((p) => [p.id, p.units.join()]));
+	const touched = cand.prs.filter((p) => was[p.id] !== p.units.join() && prStarted.has(p.id)).map((p) => p.id);
+	if (touched.length) return { problem: `the stage of ${touched.join(", ")} has started, so its units do not change` };
+	const v = await checkPlan(cand, why);
+	if (!v.ok) return { problem: `the check of the live plan refused it: ${v.errors.join("; ")}` };
+	return {
+		cand,
+		notes,
+		warnings: v.warnings.filter((w) => !knownWarnings.has(w)),
+		allWarnings: v.warnings
+	};
+}
+async function applyPlan(p, t, d) {
+	plan.units = p.cand.units;
+	plan.prs = p.cand.prs;
+	derive();
+	knownWarnings = new Set(p.allWarnings);
+	const entry = {
+		unit: t.unit,
+		choice: d.choice,
+		change: p.notes,
+		reason: d.reason || "",
+		...p.warnings.length ? { warnings: p.warnings } : {}
+	};
+	report.planChanges.push(entry);
+	for (const w of p.warnings) planWarnings.push({
+		after: `${d.choice} at ${t.unit}`,
+		warning: w
+	});
+	const q = {
+		unit: t.unit,
+		question: `Plan change: ${d.choice}`
+	};
+	const pd = {
+		decision: `${p.notes.join("; ")}${p.warnings.length ? `; warnings of the check: ${p.warnings.join("; ")}` : ""}`,
+		basis: d.basis || "",
+		citations: d.citations || [],
+		measurements: []
+	};
+	judged("plan change", t.unit, q.question, pd.decision, pd, await appendLedger(`ledger ${q.unit}`, "Decide", q.unit, q.question, pd));
+	bump();
+}
+
+// src/implement/consult.ts
+const oneConsultation = limit(1);
+function consultPrompt(t) {
+	return `Work in ${REPO}. You are the decision agent of the implementation round of ${input.version}. A consultation.
+${readingText(readList("decider", t.fb), t.fb)}
+Where: ${t.unit} (worktree ${t.wt}). What happened: ${t.what}
+What was tried: ${t.tried || "nothing more"}
+Evidence: ${t.evidence || "none"}
+The diff: run git -C ${t.wt} status and git -C ${t.wt} diff ${t.base || "HEAD"} yourself. The design: ${t.design || DIR + "/00-PLAN.md"}${t.section ? ", section " + t.section : ""}.
+Choose one of ${JSON.stringify(t.choices)}.${t.skipMeans ? ` At this place skip means: ${t.skipMeans}.` : ""}${t.choices.some((c) => PLAN_CHOICES.includes(c)) ? ` The live plan is ${PLAN_RUN} when the plan changed in this run, otherwise ${DIR}/units.json.` : ""}
+${(t.dependents || []).length ? `The units that depend on ${t.unit} through needs ("direct": their needs name ${t.unit}): ${JSON.stringify(t.dependents)}.` : ""}
+Final reply: the schema.`;
+}
+function refusedContinue(deps, ways) {
+	return deps.filter((x) => ways.get(x.unit) === "continue" && (x.direct || unitById[x.unit].needs.some((n) => ways.get(n) === "skip")));
+}
+function cascadeProblem(d, deps) {
+	if (!d || d.choice !== "skip" || !deps.length) return "";
+	const ways = new Map((d.dependents || []).map((x) => [x.unit, x.way]));
+	const missing = deps.filter((x) => !WAYS.includes(String(ways.get(x.unit)))).map((x) => x.unit);
+	const direct = refusedContinue(deps, ways).map((x) => x.unit);
+	return [missing.length ? `no way is given for ${missing.join(", ")}` : "", direct.length ? `continue is refused for ${direct.join(", ")}, whose needs name the skipped unit or a unit skipped in this answer` : ""].filter(Boolean).join("; ");
+}
+async function reviewAnswer(d, t, deps) {
+	const cascade = cascadeProblem(d, deps);
+	if (!d) return { problem: "" };
+	if (PLAN_CHOICES.includes(d.choice)) {
+		const p = await planCandidate(d, t);
+		return {
+			...p,
+			problem: [cascade, p.problem || ""].filter(Boolean).join("; ")
+		};
+	}
+	const placed = d.choice === "skip" ? (d.dependents || []).filter((x) => x.way === "defer" && String(x.after || "").trim()) : [];
+	if (cascade || !placed.length) return { problem: cascade };
+	const bad = placed.filter((x) => !unitById[x.unit] || !unitById[x.after.trim()] || x.after.trim() === x.unit || records[x.unit] || running.has(x.unit));
+	if (bad.length) return { problem: `a dependent cannot be deferred behind the unit named: ${bad.map((x) => `${x.unit} after "${x.after}"`).join(", ")}` };
+	const cand = {
+		units: clone(plan.units),
+		prs: clone(plan.prs)
+	};
+	const notes = placed.flatMap((x) => [`${x.unit} goes behind ${x.after.trim()}`, deferIn(cand.units, cand.prs, x.unit, x.after.trim())]).filter(Boolean);
+	const p = await checkCandidate(cand, notes, `${t.unit} dependents`);
+	return {
+		...p,
+		problem: p.problem || "",
+		placed: p.problem ? [] : placed.map((x) => x.unit)
+	};
+}
+function consult(t) {
+	return oneConsultation(async () => {
+		const deps = t.dependents || [];
+		const opts = {
+			role: "decider",
+			schema: consultSchema(t.choices, deps),
+			reads: readList("decider", t.fb),
+			scope: t.fb
+		};
+		let d = await call("opus", consultPrompt(t), {
+			...opts,
+			label: `consult ${t.unit}`
+		});
+		let rv = await reviewAnswer(d, t, deps);
+		if (rv.problem) {
+			const again = await call("opus", `${consultPrompt(t)}\nYour answer was refused: ${rv.problem}. Answer again.`, {
+				...opts,
+				label: `consult ${t.unit} again`
+			});
+			if (again) {
+				d = again;
+				rv = await reviewAnswer(d, t, deps);
+			}
+		}
+		const fallback = t.choices.includes("skip") ? "skip" : t.choices[0];
+		const draft = { ...d || {
+			choice: fallback,
+			reason: "the decision agent gave no answer",
+			basis: "",
+			leaveOut: "",
+			citations: [],
+			designChange: ""
+		} };
+		if (d && PLAN_CHOICES.includes(d.choice) && rv.problem) {
+			planWarnings.push({
+				after: `consult ${t.unit}`,
+				warning: `the ${d.choice} of the decision agent was refused twice, so ${fallback} holds: ${rv.problem}`
+			});
+			Object.assign(draft, {
+				choice: fallback,
+				refused: d.choice,
+				reason: `${d.reason} (the ${d.choice} was refused: ${rv.problem})`
+			});
+		}
+		const ways = new Map((d && d.dependents || []).map((x) => [x.unit, x]));
+		const wayOf = new Map([...ways].map(([k, x]) => [k, x.way]));
+		const refused = new Set(refusedContinue(deps, wayOf).map((x) => x.unit));
+		const placed = new Set(draft.choice === "skip" && !rv.problem ? rv.placed || [] : []);
+		const dependents = draft.choice === "skip" ? deps.map((dep) => {
+			const x = ways.get(dep.unit);
+			return x && WAYS.includes(String(x.way)) && !refused.has(dep.unit) ? {
+				...x,
+				direct: dep.direct,
+				...x.way === "defer" ? { placed: placed.has(dep.unit) } : {}
+			} : {
+				unit: dep.unit,
+				direct: dep.direct,
+				way: "defer",
+				missing: "",
+				instead: "",
+				after: "",
+				placed: false,
+				by: "script"
+			};
+		}) : [];
+		const c = Object.assign(draft, { dependents });
+		const ways2 = c.dependents.map((x) => `${x.unit}: ${x.way}${x.way === "continue" ? ` (missing: ${x.missing}; instead: ${x.instead})` : ""}${x.placed ? ` behind ${x.after}` : ""}${x.by ? " (set by the script)" : ""}`);
+		const cd = {
+			decision: `${c.choice}: ${c.reason}${c.leaveOut ? " (left out: " + c.leaveOut + ")" : ""}${ways2.length ? "; the dependents: " + ways2.join(", ") : ""}`,
+			basis: c.basis,
+			citations: c.citations,
+			measurements: [],
+			provisional: !d
+		};
+		const what = `Consultation: ${t.what}`;
+		const lg = await appendLedger(`ledger ${t.unit}`, "Decide", t.unit, what, cd, c.designChange ? ["design change"] : []);
+		judged("consultation", t.unit, t.what, cd.decision, cd, lg);
+		const verified = !!(lg && lg.basisVerified);
+		const reasons = [...!d || !verified ? ["provisional"] : [], ...c.designChange ? ["design change"] : []];
+		if (reasons.length) report.reportAfterwards.push({
+			unit: t.unit,
+			kind: "consultation",
+			question: what,
+			decision: cd.decision,
+			basis: c.basis,
+			reportAfterwards: reasons,
+			...c.designChange ? { designChange: c.designChange } : {},
+			...verified ? {} : { unverified: lg ? lg.unverified : ["the decision was not appended to the record"] }
+		});
+		report.consultations.push({
+			unit: t.unit,
+			what: t.what,
+			choice: c.choice,
+			reason: c.reason,
+			basis: c.basis,
+			leaveOut: c.leaveOut,
+			...c.dependents.length ? { dependents: c.dependents } : {}
+		});
+		if (!rv.problem && rv.cand && (PLAN_CHOICES.includes(c.choice) || placed.size)) await applyPlan(rv, t, c);
+		if (c.choice === "rewind") c.rewind = rv.rewind;
+		return c;
+	});
+}
+
+// src/implement/heavy.ts
+let heavyActive = 0;
+let aloneActive = false;
+const heavyQueue = [];
+function heavyPump() {
+	while (heavyQueue.length) {
+		const q = heavyQueue[0];
+		if (q.alone ? heavyActive === 0 && !aloneActive : !aloneActive && heavyActive < MAX_HEAVY) {
+			heavyQueue.shift();
+			if (q.alone) aloneActive = true;
+			else heavyActive++;
+			q.go();
+		} else break;
+	}
+}
+async function heavyRun(alone, fn) {
+	await new Promise((go) => {
+		heavyQueue.push({
+			alone,
+			go
+		});
+		heavyPump();
+	});
+	try {
+		return await fn();
+	} finally {
+		if (alone) aloneActive = false;
+		else heavyActive--;
+		heavyPump();
+	}
+}
+function heavy(fn) {
+	return heavyRun(false, fn);
+}
+function alone(fn) {
+	return heavyRun(true, fn);
+}
+const benchSlot = limit(1);
+function benchExec(fn) {
+	return PINNED ? benchSlot(() => heavy(fn)) : alone(fn);
+}
+
+// src/implement/decide.ts
+function decidePrompt(q, results, extra, earlier) {
+	return `Work in ${REPO}. You are the decision agent of the implementation round of ${input.version}.
+${readingText(readList("decider", q.fb), q.fb)}
+Question from ${q.unit}${q.kind ? " (" + q.kind + ")" : ""}: ${q.question}
+Context: ${q.context || ""}
+The design to read: ${q.design || DIR + "/00-PLAN.md"}
+${q.options && q.options.length ? "Options: " + q.options.join(" | ") : ""}
+${earlier && earlier.length ? "Decisions already taken in this run for " + q.unit + " (when the question is the same one, give the same answer): " + JSON.stringify(earlier) : ""}
+${results ? "Measurement results and advice so far:\n" + results : ""}
+${extra || ""}
+${q.claim ? "This question is a claim of a reviewer: the change of the code goes in \"codeChange\", empty when the code already follows the behaviour." : ""}
+Name the kind of the question in "questionKind".${appendText(q.unit, q.question)}
+Final reply: the schema.`;
+}
+function measurePrompt(requests, tag, fb) {
+	return `Work in ${REPO}. You are the measurer of the implementation round of ${input.version}: the requests that a unit needs answered.
+${readingText(readList("measurer", fb), fb)}
+The requests: ${JSON.stringify(requests)}.${PINNED ? ` Run them under taskset -c ${REST_CPUS} (the cores ${BENCH_CPUS} are kept for the bench).` : ""}
+The artifact directory: ${DIR}. The results file: ${DIR}/measure-results-impl-${tag}.md.
+Final reply: the schema.`;
+}
+const decide = createDecider({
+	scope: (q) => q.unit,
+	label: (q, _n, round, suffix) => `decide ${q.unit} ${round}${suffix ? ` ${suffix}` : ""}`,
+	ask: (model, q, o) => call(model, decidePrompt(q, o.results, o.extra, o.earlier), {
+		label: o.label,
+		role: "decider",
+		schema: o.last ? DECIDE_LAST : DECIDE_SCHEMA,
+		reads: readList("decider", q.fb),
+		scope: q.fb
+	}),
+	fableWanted: (d) => !d.needsMac,
+	needsApproval: (q) => q.kind === "deviation",
+	advise: async (q, d) => {
+		const a = await advise(`decision ${q.unit}`, REPO, "design gap", d.adviceRequest || q.question, `The question: ${q.question} ${q.context || ""} The design: ${q.design || ""}`, q.fb);
+		return `\nAdvice of the adviser on "${d.adviceRequest || q.question}": ${a ? a.advice + " (basis: " + a.basis + ")" : "no answer"}`;
+	},
+	measure: async (q, d, n, round) => {
+		const tag = `${q.unit.replace(/[^A-Za-z0-9]+/g, "-")}-q${n}-${round}`;
+		const m = await heavy(() => call("measure", measurePrompt(d.measureRequests, tag, q.fb), {
+			reads: readList("measurer", q.fb),
+			scope: q.fb,
+			label: `measure ${tag}`,
+			role: "measurer",
+			schema: MEASURE_SCHEMA
+		}));
+		if (m) for (const x of m.needsMac) report.needsMac.push({
+			unit: q.unit,
+			...x
+		});
+		return m ? `\nMeasurement results: ${m.resultFile} (answered ${m.answered}, failed ${JSON.stringify(m.failed)})` : "\nThe measurement failed.";
+	},
+	fallback: {
+		...NO_ANSWER,
+		needsMac: false,
+		designChange: "",
+		units: [],
+		options: []
+	},
+	from: (q) => q.unit,
+	ledgerLabel: (q) => `ledger ${q.unit}`,
+	decisionOf: (e) => e.decision,
+	toEntry: (q, d, lg) => {
+		const verified = !!(lg && lg.basisVerified);
+		const isImpossible = d.outcome === "impossible" && verified && !d.provisional;
+		const decision = d.outcome === "impossible" && !isImpossible ? `Keep the feature as the design says (decided provisionally: a claim that it is impossible did not verify: ${d.decision})` : d.decision;
+		const kind = q.kind || (q.claim ? "claim" : "question");
+		judged(kind, q.unit, q.question, decision, d, lg);
+		const provisional = !!d.provisional || !verified;
+		const out = {
+			unit: q.unit,
+			question: q.question,
+			outcome: isImpossible ? "impossible" : "decided",
+			decision,
+			basis: d.basis,
+			codeChange: d.codeChange || "",
+			provisional,
+			confidence: verified ? "high" : "low",
+			importantKind: d.importantKind || "",
+			designChange: d.designChange || "",
+			questionKind: d.questionKind || "",
+			approval: d.approval || "",
+			options: d.options || [],
+			proposedStandard: d.proposedStandard || "",
+			reportAfterwards: reportReasons(provisional, d)
+		};
+		if (out.reportAfterwards.length) report.reportAfterwards.push({
+			unit: q.unit,
+			kind,
+			question: q.question,
+			decision,
+			basis: d.basis,
+			reportAfterwards: out.reportAfterwards,
+			...out.importantKind ? { importantKind: out.importantKind } : {},
+			...out.designChange ? { designChange: out.designChange } : {},
+			...verified ? {} : { unverified: lg ? lg.unverified : ["the decision was not appended to the record"] }
+		});
+		if (isImpossible) report.impossible.push({
+			unit: q.unit,
+			feature: q.question,
+			decision,
+			basis: d.basis,
+			citations: d.citations || [],
+			measurements: d.measurements || [],
+			units: d.units || [],
+			ledger: lg ? `${LEDGER} ${lg.entry}` : null
+		});
+		if (d.needsMac) report.needsMac.push({
+			unit: q.unit,
+			id: "decision",
+			reason: d.decision
+		});
+		if (out.proposedStandard) report.proposedStandards.push({
+			unit: q.unit,
+			standard: out.proposedStandard,
+			question: q.question,
+			decision: d.decision
+		});
+		return out;
+	}
+});
+
+// src/implement/runner.ts
+async function unitCommit(label, phase, cmd, input) {
+	return await runTool(label, `node ${FLOW}/unit-commit.mjs ${cmd}${stdin("UNIT_JSON", input)}`, UNIT_TOOL_SCHEMA, phase) ?? {
+		ok: false,
+		notRun: true,
+		errors: ["the runner of unit-commit.mjs gave no answer"]
+	};
+}
+async function cleanUnit(label, input) {
+	return await runTool(label, `node ${FLOW}/clean-unit.mjs${stdin("UNIT_JSON", input)}`, CLEAN_TOOL_SCHEMA, "Implement") ?? {
+		ok: false,
+		notRun: true,
+		errors: ["the runner of clean-unit.mjs gave no answer"]
+	};
+}
+
+// src/implement/recovery.ts
+const OWN = {
+	branches: [
+		`lane/${input.version}/`,
+		"backup-",
+		...input.prs.map((p) => p.branch)
+	],
+	worktrees: `${ROOT}/`
+};
+let saveSeq = 0;
+function rewindError(c) {
+	return Object.assign(/* @__PURE__ */ new Error(`rewind: the decision agent chose to go back to ${c.rewind?.target}: ${c.reason}`), { rewind: c });
+}
+function errText(e) {
+	return String(field(e, "message") || e);
+}
+function rewindOf(e) {
+	return e instanceof Error && "rewind" in e ? e.rewind : void 0;
+}
+function nextSaveSeq() {
+	return ++saveSeq;
+}
+function saveName(ctx) {
+	return `${ctx.label}-${ctx.tag || "x"}-${nextSaveSeq()}`.replace(/[^A-Za-z0-9]+/g, "-");
+}
+async function guardAtStart() {
+	const gs = await unitCommit("guard start", "Setup", `guard ${REPO}`, { own: OWN });
+	if (gs.ok && gs.snapshot) setGuardStart(gs.snapshot);
+	else report.unresolved.push({
+		stage: "guard",
+		id: "(guard)",
+		content: "",
+		reason: `no snapshot of the branches, worktrees and remote was taken, so no recovery or integrator call is compared: ${gs.errors.join("; ")}`
+	});
+}
+async function guard(after, lane, phase) {
+	if (!guardStart) return;
+	const v = await unitCommit(`guard ${after}`, phase, `guard ${REPO}`, {
+		own: OWN,
+		start: guardStart
+	});
+	if (v.ok) return;
+	if (v.notRun) {
+		report.unresolved.push({
+			stage: after,
+			id: "(guard)",
+			content: "",
+			reason: `the comparison after ${after} did not run: ${v.errors.join("; ")}`
+		});
+		return;
+	}
+	report.refused.push({
+		after,
+		lane,
+		errors: v.errors
+	});
+	throw new Error(`refused: after ${after}: ${v.errors.join("; ")}`);
+}
+async function logRecovery(e) {
+	report.recovery.push(e);
+	const q = {
+		unit: e.unit,
+		question: `Recovery: ${e.event}`
+	};
+	const acts = e.actions.map((a) => `${a.what} (why: ${a.why}; check: ${a.check})`).join("; ");
+	const d = {
+		decision: `${e.ok ? "" : "the work cannot go on: "}${acts || "no action"}`,
+		basis: e.what,
+		citations: [],
+		measurements: [],
+		recovery: true
+	};
+	judged("recovery", e.unit, q.question, d.decision, d, await appendLedger(`ledger ${q.unit}`, "Decide", q.unit, q.question, d));
+}
+async function recover(ev) {
+	const recs = plan.units.filter((x) => x.lane === ev.lane && records[x.id] && records[x.id].sha).map((x) => ({
+		unit: x.id,
+		sha: records[x.id].sha,
+		subject: records[x.id].subject || x.title
+	}));
+	const label = `recover ${ev.unit} ${slug(ev.event)}`;
+	const r = await call(RECOVERY_MODEL, `Work in the worktree ${ev.wt}${String(ev.wt).startsWith(`${ROOT}/wt/`) ? ` (branch lane/${input.version}/${ev.wt.split("/").pop()})` : ""}. You are the recovery agent of the implementation round of ${input.version}.
+${readingText(readList("recovery", ev.unit), ev.unit)}
+Event: ${ev.event}. Where: ${ev.unit}. What happened: ${ev.what}
+The recorded commits of the lane: ${JSON.stringify(recs)}. The run directory: ${ROOT}.
+Final reply: the schema.`, {
+		label,
+		role: "recovery",
+		schema: RECOVERY_SCHEMA,
+		reads: readList("recovery", ev.unit),
+		scope: ev.unit
+	});
+	await logRecovery({
+		event: ev.event,
+		unit: ev.unit,
+		lane: ev.lane,
+		what: ev.what,
+		ok: !!(r && r.ok),
+		actions: r ? r.actions : [],
+		note: r ? r.note : "the recovery agent gave no answer"
+	});
+	await guard(label, ev.lane, ev.phase || "Implement");
+	if (r && String(r.consult || "").trim()) {
+		const c = await consultAndCarry({
+			unit: ev.unit,
+			fb: ev.unit,
+			wt: ev.wt,
+			lane: ev.lane,
+			design: ev.design,
+			what: `the recovery agent asks for a plan change after the event "${ev.event}": ${r.consult}`,
+			choices: [
+				"continue",
+				...PLAN_CHOICES,
+				"stop"
+			]
+		});
+		if (c.choice === "stop") throw new Error(`stop: the decision agent stopped the lane at ${ev.unit}: ${c.reason}`);
+		if (c.choice === "rewind") throw rewindError(c);
+	}
+	return r;
+}
+async function twoFailures(ev) {
+	const r = await recover({
+		...ev,
+		event: "two failures of one agent"
+	});
+	if (r && !r.ok) throw new Error(`stop: after ${ev.what}, the recovery agent found that the work cannot go on: ${r.note}`);
+}
+async function rescue(ctx, resetTo) {
+	const name = saveName(ctx);
+	const at = `${DIR}/rescued/${name}`;
+	const event = ctx.event || "skip";
+	const why = ctx.why || "A unit or a fixer stopped before it finished";
+	const label = `discard ${name}`;
+	const r = await call(RECOVERY_MODEL, `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${input.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
+Event: ${event}. ${why}, so its edits are taken out of this worktree. Save them to ${at}: the patch ${at}.patch, the untracked files under ${at}/${resetTo ? `, and the commits after ${resetTo} under ${at}/commits` : ""}. Then take them out${resetTo ? ` and reset the worktree to ${resetTo}` : ""}.
+Final reply: ok true only when git status --porcelain prints nothing at the end, and the place of the saved patch as "note".`, {
+		label,
+		role: "recovery",
+		schema: GIT_SCHEMA,
+		reads: readList("recovery", ctx.fb),
+		scope: ctx.fb
+	});
+	await logRecovery({
+		event,
+		unit: ctx.fb,
+		lane: ctx.lane,
+		what: why,
+		ok: !!(r && r.ok),
+		actions: r ? [{
+			what: `saved the edits to ${at}${resetTo ? ` with the commits after ${resetTo}` : ""} and took them out${resetTo ? `, reset to ${resetTo}` : ""}`,
+			why,
+			check: r.ok ? "the worktree is clean" : r.note
+		}] : [],
+		note: r ? r.note : "the recovery agent gave no answer"
+	});
+	await guard(label, ctx.lane, ctx.phase);
+	return r;
+}
+async function leaveOutPart(ctx, part) {
+	const name = saveName(ctx);
+	const label = `leaveout ${name}`;
+	const g = await call(RECOVERY_MODEL, `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${input.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
+Event: partial. The decision agent chose to leave this part of the uncommitted edits out: ${part}. The patch: ${DIR}/left-out/${name}.patch, its untracked files under ${DIR}/left-out/${name}/.
+Final reply: ok, and the patch path as "note".`, {
+		label,
+		role: "recovery",
+		schema: GIT_SCHEMA,
+		reads: readList("recovery", ctx.fb),
+		scope: ctx.fb
+	});
+	await logRecovery({
+		event: "partial",
+		unit: ctx.fb,
+		lane: ctx.lane,
+		what: part,
+		ok: !!(g && g.ok),
+		actions: g ? [{
+			what: `left out ${part} as ${DIR}/left-out/${name}.patch`,
+			why: "the decision agent chose partial",
+			check: g.ok ? "git diff no longer shows the part" : g.note
+		}] : [],
+		note: g ? g.note : "the recovery agent gave no answer"
+	});
+	await guard(label, ctx.lane, ctx.phase);
+	report.leftOutParts.push({
+		stage: ctx.label,
+		part,
+		patch: g && g.ok ? g.note : `not saved: ${g ? g.note : "no answer"}`
+	});
+	return g;
+}
+async function consultAndCarry(t) {
+	const c = await consult(t);
+	if (String(c.designChange || "").trim() && c.choice !== "stop") await recover({
+		event: "design change",
+		unit: t.unit,
+		lane: t.lane,
+		wt: t.wt,
+		phase: "Implement",
+		design: t.design,
+		what: `the decision agent answered ${c.choice} and changed a design: ${c.designChange}. Adapt the design files that the change touches (the later designs included) and say what you changed.`
+	});
+	return c;
+}
+
+// src/implement/fix.ts
+function fixPrompt(ctx, findings, decisions, answers) {
+	return `Work in the worktree ${ctx.wt}. ${ctx.where}
+${readingText(readList("fixer", ctx.fb), ctx.fb)}
+You fix the findings of a review. ${ENV(ctx.target)}.
+${decisions ? "Decisions for the escalated findings: " + JSON.stringify(decisions) : ""}
+${answers && answers.length ? "Decisions and advice already given for your questions: " + JSON.stringify(answers) : ""}
+Findings: ${JSON.stringify(findings)}
+Final reply: the schema.`;
+}
+function foldText(ctx) {
+	return `The fold: the backup branch backup-${ctx.backupTag}, the base ${ctx.base}. ${ctx.foldNote || ""}`;
+}
+function fixupPrompt(ctx, changes) {
+	return `Work in the worktree ${ctx.wt}. You are the committer. ${readingText(readList("committer", ctx.fb), ctx.fb)}
+The job: the fixups of a fix pass in the range ${ctx.base}..HEAD, then the fold. The changes of the fixer, by the commit they belong to: ${JSON.stringify(changes)}.
+${foldText(ctx)}
+Final reply: ok, a note, and in detail the new sha of every commit that was changed.`;
+}
+function settlePrompt(site, runFormat) {
+	return `Work in the worktree ${site.wt}. You are the committer. ${readingText(readList("committer", site.fb), site.fb)}
+The job: settling the uncommitted changes in the range ${site.base}..HEAD${runFormat ? `, after the formatters ${P.formatCommands.join(" and ")}` : ""}.
+${foldText({
+		...site,
+		backupTag: `${(site.wt || "").split("/").pop()}-${site.label}-settle-${site.tag || "x"}`.replace(/[^A-Za-z0-9-]+/g, "-")
+	})}
+Final reply: ok, and the remaining paths in "detail".`;
+}
+async function settle(site, runFormat) {
+	const r = await call("sonnet", settlePrompt(site, runFormat), {
+		label: `settle ${site.label}`,
+		role: "committer",
+		schema: GIT_SCHEMA,
+		reads: readList("committer", site.fb),
+		scope: site.fb
+	});
+	if (!r) await twoFailures({
+		unit: site.fb,
+		lane: site.lane,
+		wt: site.wt,
+		phase: site.phase,
+		what: `the settling of ${site.label} gave no answer after its retry`
+	});
+	return r;
+}
+async function serveAsks(unit, wt, design, fb, r) {
+	const answers = [];
+	for (const q of r.questions) {
+		const d = await decide({
+			unit,
+			design,
+			fb,
+			...q
+		});
+		answers.push({
+			question: q.question,
+			decision: d.decision,
+			basis: d.basis,
+			provisional: d.provisional
+		});
+	}
+	for (const a of r.adviceRequests || []) {
+		const ad = await advise(unit, wt, a.kind, a.question, a.context, fb);
+		answers.push({
+			adviceFor: a.question,
+			advice: ad ? ad.advice : "the adviser gave no answer",
+			basis: ad ? ad.basis : ""
+		});
+	}
+	return answers;
+}
+async function runFixer(ctx, findings, decisions) {
+	const res = await askLoop({
+		ask: async (answers, attempt) => {
+			const fx = await heavy(() => call("sonnet", fixPrompt(ctx, findings, decisions, answers), {
+				reads: readList("fixer", ctx.fb),
+				scope: ctx.fb,
+				label: `fix ${ctx.label} ${ctx.tag || ""}${decisions ? " escalated" : ""} ${attempt}`,
+				role: "fixer",
+				schema: FIX_SCHEMA
+			}));
+			if (!fx) return null;
+			for (const o of fx.outsideFiles) report.deviations.push({
+				stage: ctx.label,
+				...o
+			});
+			for (const x of fx.suppressions || []) report.suppressions.push({
+				stage: ctx.label,
+				...x
+			});
+			return fx;
+		},
+		asks: (fx) => fx.questions.length > 0 || (fx.adviceRequests || []).length > 0,
+		serve: (fx) => serveAsks(ctx.label, ctx.wt, ctx.design, ctx.fb, fx),
+		max: MAX_RESTARTS
+	});
+	if (res.out) return res.out;
+	const { last, answers } = res;
+	const left = last ? [...last.questions.map((q) => q.question), ...(last.adviceRequests || []).map((a) => a.question)] : [];
+	const c = await consult({
+		unit: ctx.label,
+		fb: ctx.fb,
+		wt: ctx.wt,
+		base: ctx.base,
+		design: ctx.design,
+		choices: CHOICES,
+		skipMeans: "the fix is not made; the fixer's edits are saved as a patch and taken out, and the findings stay open",
+		what: last ? `the fixer reached its restart limit (${MAX_RESTARTS} restarts) with these open: ${JSON.stringify(left)}` : "the fixer gave no answer after one retry",
+		tried: `answers and advice given: ${JSON.stringify(answers)}`,
+		evidence: `the findings: ${JSON.stringify(findings.map((f) => ({
+			id: f.id,
+			content: f.content
+		})))}${last ? "; the last resolutions: " + JSON.stringify(last.resolutions) : ""}`
+	});
+	if (c.choice === "stop") throw new Error(`stop: the decision agent stopped the lane at ${ctx.label}: ${c.reason}`);
+	if (c.choice === "skip") {
+		const sv = await rescue({
+			...ctx,
+			event: last ? "restart limit" : "skip",
+			why: "A fixer stopped at its limit and the decision agent chose skip"
+		});
+		return {
+			skipped: true,
+			note: sv && sv.ok ? `its edits are saved in ${sv.note}` : `its edits could not be saved: ${sv ? sv.note : "no answer"}`
+		};
+	}
+	if (c.choice === "partial") await leaveOutPart(ctx, c.leaveOut);
+	for (const q of left) report.unresolved.push({
+		stage: ctx.label,
+		id: "(open at the limit)",
+		content: q,
+		reason: `the fixer stopped at its limit; the decision agent chose ${c.choice}`
+	});
+	if (last) return last;
+	await settle({
+		wt: ctx.wt,
+		base: ctx.base,
+		label: ctx.label,
+		phase: ctx.phase,
+		tag: "kept",
+		fb: ctx.fb,
+		lane: ctx.lane
+	}, true);
+	return {
+		resolutions: [],
+		changesByCommit: [],
+		outsideFiles: [],
+		questions: [],
+		note: `the fixer stopped; the decision agent chose ${c.choice} and its edits were folded`
+	};
+}
+async function fixPass(ctx, findings) {
+	const content = (id) => {
+		const f = findings.find((x) => x.id === id);
+		return f ? f.content : "";
+	};
+	const isSuggestion = (id) => findings.find((x) => x.id === id)?.kind === "suggestion";
+	const open = (id, reason) => {
+		const f = findings.find((x) => x.id === id) || {};
+		if (isSuggestion(id)) report.suggestions.push({
+			stage: ctx.label,
+			id,
+			content: f.content,
+			effect: f.effect || "",
+			evidence: f.evidence,
+			state: "not adopted",
+			note: reason
+		});
+		else report.unresolved.push({
+			stage: ctx.label,
+			id,
+			content: content(id),
+			reason
+		});
+	};
+	const fx = await runFixer(ctx, findings, null);
+	if (fx.skipped) {
+		for (const f of findings) open(f.id, `the fixer stopped (${fx.note})`);
+		return {
+			resolutions: [],
+			fx: null
+		};
+	}
+	let resolutions = fx.resolutions.filter((r) => r.resolution !== "escalated");
+	let all = fx.resolutions;
+	let changes = fx.changesByCommit;
+	const missing = findings.filter((f) => !all.find((r) => r.id === f.id));
+	if (missing.length) {
+		const again = await runFixer(ctx, missing, null);
+		if (!again.skipped) {
+			resolutions = resolutions.concat(again.resolutions.filter((r) => r.resolution !== "escalated"));
+			all = all.concat(again.resolutions);
+			changes = changes.concat(again.changesByCommit);
+		}
+	}
+	const escalated = all.filter((r) => r.resolution === "escalated");
+	if (escalated.length) {
+		const decisions = [];
+		for (const e of escalated) {
+			const f = findings.find((x) => x.id === e.id);
+			const d = await decide({
+				unit: ctx.label,
+				design: ctx.design,
+				fb: ctx.fb,
+				kind: "escalation",
+				question: `Finding ${e.id}: ${content(e.id)}. The fixer escalated it (${e.evidence}). Answer FIX or BACKLOG at the start of your decision.`,
+				context: f ? f.evidence : ""
+			});
+			decisions.push({
+				id: e.id,
+				decision: d.decision,
+				basis: d.basis,
+				provisional: d.provisional
+			});
+			report.decisions.push({
+				stage: ctx.label,
+				id: e.id,
+				content: content(e.id),
+				decision: d.decision,
+				basis: d.basis,
+				provisional: d.provisional
+			});
+		}
+		const f2 = await runFixer(ctx, escalated.map((e) => findings.find((x) => x.id === e.id)).filter((f) => f !== void 0), decisions);
+		if (!f2.skipped) {
+			for (const r of f2.resolutions) if (r.resolution === "escalated") open(r.id, `escalated a second time: ${r.evidence}`);
+			else resolutions.push(r);
+			changes = changes.concat(f2.changesByCommit);
+		} else for (const e of escalated) open(e.id, "the fixer failed on the escalated finding");
+	}
+	for (const f of findings) if (!resolutions.find((r) => r.id === f.id) && !report.unresolved.find((u) => u.stage === ctx.label && u.id === f.id)) open(f.id, fx.note || "no resolution returned");
+	for (const r of resolutions) {
+		const f = findings.find((x) => x.id === r.id) || {};
+		if (isSuggestion(r.id)) report.suggestions.push({
+			stage: ctx.label,
+			id: r.id,
+			content: f.content,
+			effect: f.effect || "",
+			evidence: f.evidence,
+			state: r.resolution === "fixed" ? "adopted" : "declined",
+			note: r.evidence
+		});
+		else if (r.resolution === "rejected" || r.resolution === "declined") report.rejected.push({
+			stage: ctx.label,
+			id: r.id,
+			content: content(r.id),
+			evidence: r.evidence
+		});
+	}
+	if (changes.length) {
+		const g = await call("sonnet", fixupPrompt({
+			...ctx,
+			backupTag: `${(ctx.wt || "").split("/").pop()}-${ctx.label}-${ctx.tag || "x"}`.replace(/[^A-Za-z0-9]+/g, "-")
+		}, changes), {
+			reads: readList("committer", ctx.fb),
+			scope: ctx.fb,
+			label: `fixup ${ctx.label} ${ctx.tag || ""}`,
+			role: "committer",
+			schema: GIT_SCHEMA
+		});
+		if (!g) await twoFailures({
+			unit: ctx.fb,
+			lane: ctx.lane,
+			wt: ctx.wt,
+			phase: ctx.phase,
+			what: `the fixup and fold of ${ctx.label} gave no answer after its retry`
+		});
+		if (!g || !g.ok) open("(fold)", `the fold failed: ${g ? g.note : "no answer"}`);
+		else if (ctx.afterFold) await ctx.afterFold(resolutions, ctx);
+	}
+	return {
+		resolutions,
+		fx
+	};
+}
+
+// src/implement/review.ts
+function reviewPrompt(ctx, round, model, previous) {
+	return `Work in the worktree ${ctx.wt}. You review ${ctx.diff}, round ${round}, as a ${model} reviewer. You are read-only. Run git diff and git log yourself.
+${readingText(readList(reviewRole(ctx, model), ctx.fb), ctx.fb)}
+The design: ${ctx.design || DIR + "/00-PLAN.md"}. ${ctx.known ? "Known and already diagnosed (do not look for the cause again): " + JSON.stringify(ctx.known) : ""}
+${ctx.benchState ? "Reference data: the bench table " + ctx.benchState.file + " (medians before and after, measured before this review). It is data, not a finding by itself; use it where the numbers point at a slower or a faster way." : ""}
+${ctx.kind === "commit" ? "Review only the head commit of the lane (git show HEAD); every finding names it as its commit." : ""}
+${ctx.kind === "pr" ? "Every finding names a commit of this PR branch (git log " + ctx.base + "..HEAD)." : ""}
+${accDeviations().length ? "Departures from the design that the decision agent accepted (never ask to undo them): " + JSON.stringify(accDeviations()) : ""}
+${ctx.declared && ctx.declared.length ? "The implementer declared these paths outside the unit's files, with the reason: " + JSON.stringify(ctx.declared) : ""}
+${previous ? "Findings of the round before with the resolution of the fixer and its evidence (resolutionEvidence): " + JSON.stringify(previous) + "\nFor every one of them return its state in \"previous\": fixed, not-fixed, rejection-ok (the evidence of the rejection convinces you) or rejection-disputed. A finding that is not fixed and a rejection that does not convince also go into the lists below as new findings." : ""}
+Final reply: the schema.`;
+}
+function reviewRole(ctx, model) {
+	return ctx.kind === "whole" && model === "fable" ? "wholeReviewer" : "reviewer";
+}
+function accDeviations() {
+	return report.designDeviations.filter((d) => d.accepted).map((d) => ({
+		unit: d.unit,
+		what: d.what,
+		section: d.section
+	})).sort(byKeys("unit", "what"));
+}
+function accepted(res, id) {
+	return res.find((r) => r.id === id && r.resolution === "fixed" && r.productionChanged);
+}
+async function askClaim(ctx, claim, id) {
+	const d = await decide({
+		unit: ctx.label,
+		design: ctx.design,
+		fb: ctx.fb,
+		claim: true,
+		question: `A reviewer claims something about REFERENCE BEHAVIOUR (your rules name it) that no measurement answers: ${claim}. Decide what the code has to do.`,
+		context: ""
+	});
+	report.decisions.push({
+		stage: ctx.label,
+		id: "(claim)",
+		content: claim,
+		decision: d.decision,
+		basis: d.basis,
+		provisional: d.provisional
+	});
+	if (!d.codeChange || !d.codeChange.trim()) return null;
+	return {
+		id,
+		content: `The decision agent decided that the code has to change to follow the behaviour of the claim "${claim}": ${d.codeChange}`,
+		evidence: d.basis,
+		commit: "(none named: take the commit of this change that touches the code, or the head commit)",
+		score: 6,
+		scoreReason: "the decision agent decided that the code has to follow the behaviour"
+	};
+}
+async function reviewStage(ctx) {
+	let passes = 0;
+	const open = (f, reason) => report.unresolved.push({
+		stage: ctx.label,
+		id: f.id,
+		content: f.content,
+		reason
+	});
+	const round = async (model, n, previous, extra = []) => {
+		const rev = await call(model, reviewPrompt(ctx, n, model, previous), {
+			reads: readList(reviewRole(ctx, model), ctx.fb),
+			scope: ctx.fb,
+			label: `review ${ctx.label} ${model} ${n}`,
+			role: reviewRole(ctx, model) === "wholeReviewer" ? "whole-reviewer" : "reviewer",
+			schema: REVIEW_SCHEMA,
+			agentType: "Explore"
+		});
+		if (!rev) {
+			report.unresolved.push({
+				stage: ctx.label,
+				id: "(review)",
+				content: "",
+				reason: `the ${model} reviewer of round ${n} gave no answer`
+			});
+			await twoFailures({
+				unit: ctx.fb,
+				lane: ctx.lane,
+				wt: ctx.wt,
+				phase: ctx.phase,
+				design: ctx.design,
+				what: `the ${model} reviewer of round ${n} of ${ctx.label} gave no answer after its retry`
+			});
+			return {
+				empty: true,
+				trigger: false,
+				heavy: [],
+				found: 0,
+				extra
+			};
+		}
+		const claimFindings = [];
+		for (const [i, claim] of rev.unmeasured.entries()) {
+			const f = await askClaim(ctx, claim, `${ctx.label}/${model}${n}/claim${i + 1}`);
+			if (f) claimFindings.push(f);
+		}
+		const pre = (f) => ({
+			...f,
+			id: `${ctx.label}/${model}${n}/${f.id}`
+		});
+		const production = [
+			...rev.production.map(pre),
+			...claimFindings,
+			...extra
+		];
+		const findings = [...production, ...rev.other.map(pre)];
+		const heavyF = production.filter(isHeavy);
+		if (!findings.length) return {
+			empty: true,
+			trigger: false,
+			heavy: [],
+			found: 0
+		};
+		passes++;
+		const { resolutions } = await fixPass({
+			...ctx,
+			tag: `${model}${n}`
+		}, findings);
+		const trigger = heavyF.some((f) => accepted(resolutions, f.id));
+		return {
+			extra: ctx.checkAfter ? await ctx.checkAfter() : [],
+			empty: false,
+			trigger,
+			heavy: heavyF,
+			found: findings.length,
+			previous: findings.map((f) => {
+				const r = resolutions.find((x) => x.id === f.id) || {};
+				return {
+					...f,
+					resolution: r.resolution,
+					resolutionEvidence: r.evidence
+				};
+			})
+		};
+	};
+	let r;
+	let heavyFirst = 0;
+	if (ctx.first === "sonnet") {
+		let previous = null;
+		for (let n = 1; n <= 3; n++) {
+			r = await round("sonnet", n, previous);
+			if (n === 1) heavyFirst = r.heavy.length;
+			if (!r.trigger) return {
+				heavyFirst,
+				passes
+			};
+			previous = r.previous;
+		}
+		for (const f of r?.heavy ?? []) open(f, `after ${3} rounds the fixes of the last round were not reviewed`);
+		return {
+			heavyFirst,
+			passes
+		};
+	}
+	r = await round(ctx.first, 1, null);
+	heavyFirst = r.heavy.length;
+	const done = async () => {
+		if (r && r.extra && r.extra.length) await fixPass({
+			...ctx,
+			tag: "checkend"
+		}, r.extra);
+		return {
+			heavyFirst,
+			passes
+		};
+	};
+	if (r.empty) return done();
+	let previous = r.previous;
+	let extra = r.extra || [];
+	if (ctx.first === "opus" && r.heavy.length >= 3) {
+		r = await round("opus", 2, previous, extra);
+		if (!r.empty) {
+			previous = r.previous;
+			extra = r.extra || [];
+		}
+	}
+	for (let n = 1; n <= 3; n++) {
+		r = await round("sonnet", n, previous, extra);
+		if (!r.trigger) return done();
+		previous = r.previous;
+		extra = r.extra || [];
+	}
+	for (const f of r.heavy) open(f, `after ${3} confirm rounds the fixes of the last round were not reviewed`);
+	return done();
+}
+
+// src/implement/checks.ts
+let checkSeq = 0;
+function nextCheckSeq() {
+	return ++checkSeq;
+}
+async function checkSteps(label, only, site) {
+	const env = `BASE_REF=${site.base} ` + (only ? `ONLY="${only.join(" ")}" ` : "");
+	const prompt = `Work in ${REPO}. First delete ${OUT}/${label}.out (rm -f), so that no old DONE line is left. Run the whole-repo checks of the worktree ${site.wt}${only ? " (only the steps " + only.join(", ") + ", a rerun; first wait 60 seconds with sleep 60, a failure may come from the machine)" : ""}: start \`${env}${PINNED ? `taskset -c ${REST_CPUS} ` : ""}bash ${TOOL.checks} ${site.wt} ${site.target} ${OUT} ${label}\` as a detached process that survives the end of your own turn (\`setsid nohup <the command> >/dev/null 2>&1 &\`). Then wait with \`for i in $(seq 1 27); do grep -q '^DONE' ${OUT}/${label}.out && break; sleep 20; done\`. When the line DONE has not come after the wait, return what the file holds. Return the whole text of ${OUT}/${label}.out, unchanged, as "summary". You judge nothing and edit nothing.`;
+	const r = await heavy(() => run("haiku", prompt, {
+		label: `checks ${label}`,
+		role: "runner",
+		phase: "Check",
+		schema: STEPS_SCHEMA
+	}));
+	if (!r) return null;
+	let text = String(r.summary || "");
+	for (let i = 0; i < 6 && !/^DONE\s*$/m.test(text); i++) {
+		const w = await run("haiku", `Work in ${REPO}. A check run writes ${OUT}/${label}.out and ends it with the line DONE. Wait for that line with \`for i in $(seq 1 27); do grep -q '^DONE' ${OUT}/${label}.out && break; sleep 20; done\` and return the whole text of the file, unchanged, as "summary". Edit nothing.`, {
+			label: `wait ${label} ${i + 1}`,
+			role: "runner",
+			phase: "Check",
+			schema: STEPS_SCHEMA
+		});
+		if (w && w.summary) text = String(w.summary);
+	}
+	const parsed = [];
+	for (const line of text.split("\n")) {
+		const m = line.match(/^step\s+(\S+)\s+exit=(\d+)\s+warnings=(\d+)\s*:\s*(.*)$/);
+		if (m) parsed.push({
+			step: m[1],
+			exit: Number(m[2]),
+			warnings: Number(m[3]),
+			command: m[4]
+		});
+	}
+	for (const x of parsed) if (x.exit === 0 && x.warnings > 0) report.stepWarnings.push({
+		pr: site.id,
+		step: x.step,
+		lines: x.warnings
+	});
+	const want = only || EXPECTED_STEPS;
+	const have = new Set(parsed.map((x) => x.step));
+	const missing = want.filter((x) => !have.has(x)).map((x) => ({
+		step: x,
+		exit: 1,
+		warnings: 0,
+		command: "(missing from the summary)"
+	}));
+	return { steps: parsed.concat(missing) };
+}
+async function checkLoop(site, inherited, mode = "fix") {
+	const rounds = site.rounds || 3;
+	let red = [];
+	let diagnosed = [];
+	for (let round = 1; round <= rounds; round++) {
+		const label = `${site.id}-c${round}`;
+		if (mode !== "none") {
+			const st = await settle({
+				wt: site.wt,
+				base: site.base,
+				label: site.id,
+				phase: site.phase,
+				tag: `r${round}`,
+				foldNote: site.foldNote,
+				fb: site.fb,
+				lane: site.lane
+			}, true);
+			if (!st || !st.ok) report.unresolved.push({
+				stage: `${site.id} checks`,
+				id: "(settle)",
+				content: "",
+				reason: `the settling of the formatting left paths: ${st ? (st.detail || []).join(", ") : "no answer"}`
+			});
+		}
+		const first = await checkSteps(label, null, site);
+		if (!first) return {
+			red: [{
+				step: "checks",
+				exit: 1,
+				command: "the checker gave no answer"
+			}],
+			diagnosed
+		};
+		let failed = first.steps.filter((x) => x.exit !== 0);
+		if (!failed.length) return {
+			red: [],
+			diagnosed
+		};
+		const again = await checkSteps(`${label}-rerun`, failed.map((x) => x.step), site);
+		const stillFailing = again ? again.steps.filter((x) => x.exit !== 0) : failed;
+		for (const x of failed) if (!stillFailing.find((y) => y.step === x.step)) report.unstable.push({
+			pr: site.id,
+			step: x.step,
+			command: x.command
+		});
+		failed = stillFailing;
+		if (!failed.length) return {
+			red: [],
+			diagnosed
+		};
+		red = failed;
+		if (mode === "none") return {
+			red,
+			diagnosed
+		};
+		const diag = await call("sonnet", `Work in the worktree ${site.wt}. You diagnose a failed check of the branch ${site.branch}. Failed steps (they failed twice): ${JSON.stringify(failed)}. The logs are ${OUT}/${label}-<step>.log (a step that is missing from the summary has no log: its summary file is ${OUT}/${label}.out). ${inherited && inherited.length ? "These steps already failed in the PR below, for their own reason: " + JSON.stringify(inherited) + "." : ""}
+${readingText(readList("diagnoser", site.fb), site.fb)}
+The commits of this branch: git log ${site.base}..HEAD.
+Final reply: the schema.`, {
+			label: `diagnose ${label}`,
+			role: "diagnoser",
+			schema: REVIEW_SCHEMA,
+			agentType: "Explore",
+			reads: readList("diagnoser", site.fb),
+			scope: site.fb
+		});
+		if (!diag) {
+			await twoFailures({
+				unit: site.fb,
+				lane: site.lane,
+				wt: site.wt,
+				phase: site.phase,
+				design: site.design,
+				what: `the diagnoser of ${label} gave no answer after its retry`
+			});
+			return {
+				red,
+				diagnosed
+			};
+		}
+		const claimFindings = [];
+		for (const [i, claim] of diag.unmeasured.entries()) {
+			const f = await askClaim({
+				label: `${site.id} checks`,
+				design: site.design,
+				fb: site.fb
+			}, claim, `${site.id}/check${round}/claim${i + 1}`);
+			if (f) claimFindings.push(f);
+		}
+		const findings = [...[...diag.production, ...diag.other].map((f) => ({
+			...f,
+			id: `${site.id}/check${round}/${f.id}`
+		})), ...claimFindings];
+		if (!findings.length) {
+			const a = await advise(`${site.id} checks`, site.wt, "diagnosis", `The steps ${failed.map((x) => x.step).join(", ")} of the branch ${site.branch} fail twice and the diagnoser found no cause. What is the cause and how is it fixed?`, `The logs: ${OUT}/${label}-<step>.log and ${OUT}/${label}.out. The steps: ${JSON.stringify(failed)}.`, site.fb);
+			if (!a) return {
+				red,
+				diagnosed
+			};
+			findings.push({
+				id: `${site.id}/check${round}/advice`,
+				kind: "finding",
+				content: `The steps ${failed.map((x) => x.step).join(", ")} fail and the diagnoser found no cause. The adviser advises: ${a.advice}`,
+				evidence: a.basis,
+				commit: "HEAD",
+				score: 7,
+				scoreReason: "a check that fails (anchor 7-8)"
+			});
+		}
+		diagnosed = diagnosed.concat(findings);
+		if (mode === "diagnose") return {
+			red,
+			diagnosed
+		};
+		await fixPass({
+			kind: site.kind || "pr",
+			fb: site.fb,
+			lane: site.lane,
+			label: `${site.id} checks`,
+			tag: `check${round}`,
+			phase: site.phase || "Integrate",
+			wt: site.wt,
+			target: site.target,
+			base: site.base,
+			design: site.design,
+			where: `You fix failures of the whole-repo checks on branch ${site.branch}.`
+		}, findings);
+	}
+	if (mode === "fix" && diagnosed.length) {
+		const label = `${site.id}-cend`;
+		const last = await checkSteps(label, null, site);
+		if (last) {
+			let failed = last.steps.filter((x) => x.exit !== 0);
+			if (failed.length) {
+				const again = await checkSteps(`${label}-rerun`, failed.map((x) => x.step), site);
+				failed = again ? again.steps.filter((x) => x.exit !== 0) : failed;
+			}
+			red = failed;
+		}
+	}
+	return {
+		red,
+		diagnosed
+	};
+}
+
+// src/implement/cleanup.ts
+function gatherPrompt(names, into) {
+	return `Work in ${REPO}. Read only, change nothing. For each lane in ${JSON.stringify(names)} (worktree ${ROOT}/wt/<lane>, branch lane/${input.version}/<lane>) return the output of \`git -C <worktree> status --porcelain\` as "status" (empty text when it prints nothing) and the output of \`git cherry ${into} lane/${input.version}/<lane>\` as "cherry". Never touch ${REPO} itself or any remote.
+Final reply: the schema.`;
+}
+function removePrompt(names, final) {
+	const cmds = [];
+	for (const l of names) cmds.push(`git worktree remove --force ${wtOf(l)}`, `git branch -D lane/${input.version}/${l}`, `rm -rf ${targetOf(l)}`);
+	if (final) {
+		for (const a of [...audits].sort()) cmds.push(`git worktree remove --force ${wtOf(a)}`, `git branch -D lane/${input.version}/${a}`, `rm -rf ${targetOf(a)}`);
+		for (const l of [...lanes, ...madeLines]) if (!names.includes(l)) cmds.push(`rm -rf ${targetOf(l)}`);
+	}
+	return `Work in ${REPO}. You remove what the implementation round made. The state of each worktree was checked already. Run these commands one by one, exactly as written, and go on after a command that fails: ${JSON.stringify(cmds)}. Run no other rm and no other git worktree command.
+
+${final ? `Delete no backup branch: put each existing branch whose name starts with backup in "kept" with the reason "backup of a fold". Keep the logs in ${ROOT} and ${OUT}.` : ""}
+Put in "kept" each command that failed, with the place and the reason; list nothing else. Never touch ${REPO} itself or any remote. Run no push.
+Final reply: the schema.`;
+}
+async function cleanupLanes(names, into, final) {
+	const removable = [];
+	if (names.length) {
+		const g = await run("haiku", gatherPrompt(names, into), {
+			label: "cleanup evidence",
+			role: "runner",
+			phase: "Cleanup",
+			schema: GATHER_SCHEMA
+		});
+		for (const l of names) {
+			const e = g && g.lanes.find((x) => x.name === l);
+			if (!e) {
+				report.kept.push({
+					name: l,
+					place: wtOf(l),
+					reason: "no evidence returned"
+				});
+				continue;
+			}
+			const dirty = e.status.trim() !== "";
+			const plus = e.cherry.split("\n").some((x) => /^\+\s+\w+/.test(x.trim()));
+			if (dirty || plus) report.kept.push({
+				name: l,
+				place: wtOf(l),
+				reason: dirty ? "the worktree has uncommitted changes" : "git cherry shows commits of the lane that the PR branches lack (a commit for a standard submodule or the commit of a failed unit)"
+			});
+			else removable.push(l);
+		}
+	}
+	if (!removable.length && !final) return;
+	const c = await run("haiku", removePrompt(removable, final), {
+		label: "cleanup remove",
+		role: "runner",
+		phase: "Cleanup",
+		schema: CLEAN_SCHEMA
+	});
+	if (c) for (const k of c.kept) report.kept.push(k);
+}
+async function cleanStep(tag, unitId, lane, mode) {
+	const own = [...audits].filter((n) => unitId && n.startsWith(`audit-${unitId}-`));
+	const input$1 = {
+		root: ROOT,
+		runPrefix: P.runDirPrefix,
+		regenerable: TOOL.regenerable,
+		repo: REPO,
+		mode: mode || input.cleanTarget || "regenerable",
+		minFreeGB: typeof input.minFreeGB === "number" ? input.minFreeGB : null,
+		laneTarget: targetOf(lane),
+		laneBranch: `lane/${input.version}/${lane}`,
+		audits: own.map((n) => ({
+			wt: wtOf(n),
+			target: targetOf(n),
+			branch: `lane/${input.version}/${n}`
+		}))
+	};
+	const log = (v, at) => {
+		for (const n of own) if ((v.removed || []).some((x) => x.startsWith(`${wtOf(n)} and `))) audits.delete(n);
+		const entry = {
+			at,
+			freeBefore: v.freeBefore,
+			freeAfter: v.freeAfter,
+			removedBytes: v.removedBytes || 0,
+			removed: v.removed || [],
+			kept: v.kept || [],
+			errors: v.errors
+		};
+		report.disk.push(entry);
+		if (unitId && records[unitId]) records[unitId].disk = entry;
+	};
+	let v = await cleanUnit(`clean ${tag}`, input$1);
+	log(v, tag);
+	if (v.stop) {
+		let r = null;
+		try {
+			r = await recover({
+				event: "low disk",
+				unit: unitId || tag,
+				lane,
+				wt: wtOf(lane),
+				phase: "Implement",
+				what: v.message
+			});
+		} catch (e) {
+			if (rewindOf(e)) throw e;
+			v = {
+				...v,
+				message: `${v.message}; ${errText(e)}`
+			};
+		}
+		if (r) {
+			v = await cleanUnit(`clean ${tag} again`, input$1);
+			log(v, `${tag} again`);
+		}
+	}
+	if (v.stop) report.stoppedLanes.push({
+		lane,
+		unit: tag,
+		reason: v.message
+	});
+	return v;
+}
+
+// src/implement/integrate.ts
+const covered = {};
+const snaps = {};
+let snapSeq = 0;
+const prOutcome = {};
+let prevBranch = BASE;
+let prevRed = [];
+const cleaned = /* @__PURE__ */ new Set();
+const held = /* @__PURE__ */ new Set();
+let stageLane = ONE_LANE ? lanes[0] : null;
+let STAGE_WT = ONE_LANE ? wtOf(lanes[0]) : null;
+let STAGE_TARGET = ONE_LANE ? targetOf(lanes[0]) : null;
+function integratePrompt(job, wt, data, fb) {
+	return `Work in the worktree ${wt}. You are the integrator of the implementation round of ${input.version}. The job: ${job}.
+${readingText(readList("integrator", fb), fb)}
+${data}
+Final reply: the schema.`;
+}
+function coveredOf(line) {
+	return covered[line] = covered[line] || /* @__PURE__ */ new Set();
+}
+function snapshot(id, lane) {
+	if (snaps[id]) return;
+	const mine = (k) => k === lane || k.startsWith(`${lane}+`);
+	snaps[id] = {
+		seq: ++snapSeq,
+		shas: Object.fromEntries(unitsOf(lane).filter((v) => records[v.id] && records[v.id].sha).map((v) => [v.id, records[v.id].sha])),
+		covered: Object.fromEntries(Object.entries(covered).filter(([k]) => mine(k)).map(([k, s]) => [k, [...s]])),
+		baseOf: Object.fromEntries(Object.entries(baseOf).filter(([k]) => mine(k)))
+	};
+}
+async function integrator(label, job, wt, data, fb, lane) {
+	const opts = {
+		label,
+		role: "integrator",
+		schema: INTEGRATE_SCHEMA,
+		reads: readList("integrator", fb),
+		scope: fb
+	};
+	let g = await call("sonnet", integratePrompt(job, wt, data, fb), opts);
+	await guard(label, lane, "Integrate");
+	if (g && !g.ok && String(g.unsolved || "").trim()) {
+		g = await call("opus", `${integratePrompt(job, wt, data, fb)}\nA Sonnet integrator could not keep both behaviours of a conflict: ${g.unsolved}`, {
+			...opts,
+			label: `${label} opus`
+		});
+		await guard(`${label} opus`, lane, "Integrate");
+	}
+	if (g && g.ok) for (const c of g.conflicts || []) {
+		const q = {
+			unit: fb,
+			question: `Integration (${job}): a conflict in ${c.file}`
+		};
+		const d = {
+			decision: `${c.resolution}${c.beyondMarkers ? ` (beyond the conflict markers: ${(c.paths || []).join(", ") || c.file})` : ""}`,
+			basis: "the resolution of the integrator",
+			citations: [],
+			measurements: []
+		};
+		judged("integration", fb, q.question, d.decision, d, await appendLedger(`ledger ${q.unit}`, "Decide", q.unit, q.question, d));
+	}
+	return g;
+}
+function newOf(g, unit) {
+	return g.commits.find((c) => c.unit === unit)?.new || "";
+}
+async function remap(label, u, wt, input) {
+	let v = await unitCommit(label, "Integrate", `remap ${wt}`, input);
+	if (!v.ok) {
+		await recover({
+			event: "failed unit record check",
+			unit: u.id,
+			lane: u.lane,
+			wt,
+			phase: "Integrate",
+			design: u.design,
+			what: `the record of the new commits (${label}) failed: ${v.errors.join("; ")}`
+		});
+		v = await unitCommit(`${label} again`, "Integrate", `remap ${wt}`, input);
+	}
+	if (!v.ok) return { error: `the new commits (${label}) could not be recorded, so the lane stops: ${v.errors.join("; ")}` };
+	for (const x of v.units || []) if (records[x.unit]) records[x.unit].sha = x.new;
+	return {
+		error: "",
+		below: v.below
+	};
+}
+async function afterIntegration(u, tag, line, below, picked, g) {
+	const beyond = (g.conflicts || []).filter((c) => c.beyondMarkers);
+	const design = [...new Set([u, ...picked.map((p) => unitById[p.unit])].map((v) => v.design))].join(", ");
+	const site = {
+		id: `${u.id}-${tag}`,
+		fb: u.id,
+		lane: u.lane,
+		wt: wtOf(line),
+		target: targetOf(line),
+		base: below,
+		design,
+		phase: "Integrate"
+	};
+	if (beyond.length) await reviewStage({
+		...site,
+		kind: tag,
+		first: "sonnet",
+		label: site.id,
+		diff: `the commits ${below}..HEAD of this worktree after the ${tag}, above all the conflict resolutions beyond the markers: ${JSON.stringify(beyond)}`,
+		where: `The commits under review are ${below}..HEAD after the ${tag}.`
+	});
+	const uc = await checkLoop({
+		...site,
+		branch: `lane/${input.version}/${line}`,
+		kind: "commit",
+		rounds: 2
+	}, [], "fix");
+	for (const x of uc.red) report.failures.push({
+		stage: `${site.id} checks`,
+		step: x.step,
+		what: x.command,
+		note: `the checks of the new commits after the ${tag} stay red`
+	});
+	return (await remap(`remap ${site.id} read`, u, wtOf(line), {
+		below,
+		units: picked.map((p) => ({
+			unit: p.unit,
+			old: records[p.unit].sha
+		}))
+	})).error;
+}
+async function joinBranches(u) {
+	const keys = [...new Set(u.needs.map((n) => unitById[n]).filter((v) => v && v.lane === u.lane && v.branch !== void 0).map(lineOf))].filter((k) => !joined.has(k));
+	if (!keys.length) return null;
+	const below = recordedHead(u.lane, u.id);
+	const picked = plan.units.filter((v) => keys.includes(lineOf(v)) && records[v.id] && records[v.id].sha).map((v) => ({
+		unit: v.id,
+		sha: records[v.id].sha
+	}));
+	snapshot(u.id, u.lane);
+	if (picked.length) {
+		const wt = wtOf(u.lane);
+		const g = await integrator(`integrate ${u.id} join`, "the join of a fork", wt, `The lane: ${wt} (branch lane/${input.version}/${u.lane}), at ${below}. The fork branches: ${keys.join(", ")}. Their commits, in the order of the units table: ${JSON.stringify(picked)}.`, u.id, u.lane);
+		if (!g || !g.ok) return {
+			what: `the join of ${keys.join(", ")} into the lane before ${u.id} failed: ${g ? g.unsolved || g.note : "no answer"}`,
+			at: below
+		};
+		const r = await remap(`remap ${u.id} join`, u, wt, {
+			below,
+			units: picked.map((p) => ({
+				unit: p.unit,
+				old: p.sha,
+				new: newOf(g, p.unit)
+			}))
+		});
+		if (r.error) return { stop: r.error };
+		for (const k of keys) joined.add(k);
+		const e = await afterIntegration(u, "join", u.lane, below, picked, g);
+		if (e) return { stop: e };
+	} else for (const k of keys) joined.add(k);
+	for (const k of keys) if (madeLines.has(k)) await cleanStep(`${k} join`, null, k, "all");
+	return null;
+}
+function prIndexOf(id) {
+	return plan.prs.findIndex((p) => p.units.includes(id));
+}
+function inStartedPr(id) {
+	return prStarted.has(String(plan.prs[prIndexOf(id)]?.id));
+}
+function keptOf(u) {
+	return histOf[u.lane].filter((id) => unitById[id].lane === u.lane && inLane(unitById[id]) && records[id] && records[id].sha && inStartedPr(id));
+}
+function missingOf(u, line) {
+	return [...needClosure(u)].filter((id) => unitById[id].lane !== u.lane && unitById[id].kind === "commit" && records[id] && records[id].sha && !coveredOf(line).has(id));
+}
+function fetchPlan(u, line) {
+	const miss = missingOf(u, line);
+	if (!miss.length) return null;
+	const all = [
+		...miss,
+		...coveredOf(line),
+		...keptOf(u)
+	];
+	const y = miss.find((id) => all.every((x) => x === id || needClosure(unitById[id]).has(x)));
+	if (y) return {
+		onto: String(records[y].sha),
+		holds: [y, ...needClosure(unitById[y])],
+		what: `the commit of ${y}`
+	};
+	const p = Math.max(...all.map(prIndexOf));
+	const own = prIndexOf(u.id) < 0 ? 1e400 : prIndexOf(u.id);
+	if (p >= 0 && p < own) return {
+		pr: p,
+		onto: plan.prs[p].branch,
+		holds: plan.prs.slice(0, p + 1).flatMap((x) => x.units),
+		what: `the PR branch ${plan.prs[p].branch}`
+	};
+	return { none: miss };
+}
+function waitsForPr(u) {
+	const f = fetchPlan(u, lineOf(u));
+	return !!f && f.pr !== void 0 && !prOutcome[f.pr];
+}
+async function fetchLine(u, line) {
+	const f = fetchPlan(u, line);
+	if (!f) return null;
+	const head = recordedHead(u.lane, u.id);
+	if (f.none || f.pr !== void 0 && prOutcome[f.pr] === "failed") return {
+		what: `${u.id} needs ${missingOf(u, line).join(", ")} of other lanes, and ${f.none ? "no commit of them holds all of them on one line" : `the PR ${plan.prs[Number(f.pr)].id} that would hold them was not built`}`,
+		at: head
+	};
+	const own = (u.branch === void 0 ? histOf[u.lane].filter((id) => inLane(unitById[id])) : plan.units.filter((v) => lineOf(v) === line).map((v) => v.id)).filter((id) => records[id] && records[id].sha && unitById[id].lane === u.lane && !inStartedPr(id)).map((id) => ({
+		unit: id,
+		sha: records[id].sha
+	}));
+	snapshot(u.id, u.lane);
+	const wt = wtOf(line);
+	const from = own.length ? `${own[0].sha}^` : head;
+	const g = await integrator(`integrate ${u.id} rebase`, "a dependency on another lane", wt, `The line: ${wt} (branch lane/${input.version}/${line}). The new base: ${f.what}, ${f.onto}. The old base: ${from}. The commits of the line that are already there, in their order: ${JSON.stringify(own)}.`, u.id, u.lane);
+	if (!g || !g.ok) return {
+		what: `the rebase of ${line} onto ${f.what} before ${u.id} failed: ${g ? g.unsolved || g.note : "no answer"}`,
+		at: head
+	};
+	const r = await remap(`remap ${u.id} rebase`, u, wt, {
+		below: f.onto,
+		units: own.map((p) => ({
+			unit: p.unit,
+			old: p.sha,
+			new: newOf(g, p.unit)
+		}))
+	});
+	if (r.error) return { stop: r.error };
+	baseOf[line] = r.below || f.onto;
+	for (const id of f.holds) coveredOf(line).add(id);
+	if (own.length) {
+		const e = await afterIntegration(u, "rebase", line, baseOf[line], own, g);
+		if (e) return { stop: e };
+	}
+	return null;
+}
+function stageOf() {
+	if (STAGE_WT === null || STAGE_TARGET === null || stageLane === null) throw new Error("stop: no stage worktree");
+	return {
+		wt: STAGE_WT,
+		target: STAGE_TARGET,
+		lane: stageLane
+	};
+}
+async function chainPr(pr, segs) {
+	const ls = segs.map((s) => s.lane);
+	for (const l of ls) held.add(l);
+	bump();
+	await until(() => !plan.units.some((v) => ls.includes(v.lane) && running.has(v.id)));
+	const last = ls[ls.length - 1];
+	const moved = segs.map((s) => {
+		const h = histOf[s.lane].filter((id) => inLane(unitById[id]) && records[id] && records[id].sha);
+		return {
+			lane: s.lane,
+			worktree: wtOf(s.lane),
+			branch: `lane/${input.version}/${s.lane}`,
+			commits: h.slice(h.indexOf(s.ids[0])).map((id) => ({
+				unit: id,
+				sha: records[id].sha
+			})),
+			last: s.ids[s.ids.length - 1]
+		};
+	});
+	const g = await integrator(`integrate ${pr.id}`, "the PR chain", wtOf(last), `The PR ${pr.id}, onto the final tip of the PR below, ${prevBranch}. Its lane segments in order (each with the lane, its worktree, its branch, the commits from the segment on, and the last unit of the segment): ${JSON.stringify(moved)}. Leave the worktree ${wtOf(last)} detached at the new commit of ${moved[moved.length - 1].last}.`, pr.id, last);
+	if (!g || !g.ok) return { error: `the PR chain of ${pr.id} onto ${prevBranch} failed: ${g ? g.unsolved || g.note : "no answer"}` };
+	let below = prevBranch;
+	for (const [i, m] of moved.entries()) {
+		const r = await remap(`remap ${pr.id} ${m.lane}`, unitById[m.last], m.worktree, {
+			below,
+			head: m.branch,
+			units: m.commits.map((c) => ({
+				unit: c.unit,
+				old: c.sha,
+				new: newOf(g, c.unit)
+			}))
+		});
+		if (r.error) return { error: r.error };
+		below = String(records[m.last].sha);
+		covered[m.lane] = /* @__PURE__ */ new Set([...plan.prs.slice(0, plan.prs.indexOf(pr)).flatMap((p) => p.units), ...segs.slice(0, i).flatMap((s) => s.ids)]);
+	}
+	for (const l of ls) if (l !== last) held.delete(l);
+	bump();
+	stageLane = last;
+	STAGE_WT = wtOf(last);
+	STAGE_TARGET = targetOf(last);
+	return {
+		error: "",
+		conflicts: g.conflicts || []
+	};
+}
+async function integrate(pr, index) {
+	prStarted.add(pr.id);
+	const segs = lanes.map((l) => ({
+		lane: l,
+		ids: histOf[l].filter((id) => pr.units.includes(id) && records[id] && records[id].sha)
+	})).filter((s) => s.ids.length);
+	const units = segs.flatMap((s) => s.ids.map((id) => records[id]));
+	const missing = pr.units.filter((id) => unitById[id].kind === "commit" && !(records[id] && (records[id].sha || records[id].skipped)));
+	if (missing.length) report.failedUnits.push({
+		unit: `${pr.id}`,
+		reason: `units without a commit: ${missing.join(", ")}`
+	});
+	if (!units.length) {
+		report.prs.push({
+			pr: pr.id,
+			branch: pr.branch,
+			integrated: false,
+			note: "no unit of the PR has a commit"
+		});
+		return "empty";
+	}
+	await copyFor(pr.id, "Integrate");
+	const design = [...new Set(pr.units.map((id) => unitById[id].design))].join(", ");
+	let conflicts = [];
+	if (!ONE_LANE) {
+		const r = await chainPr(pr, segs);
+		if (r.error) {
+			const c = await consult({
+				unit: pr.id,
+				fb: pr.id,
+				wt: wtOf(segs[segs.length - 1].lane),
+				base: prevBranch,
+				design,
+				what: r.error,
+				evidence: "",
+				choices: ["skip", "stop"],
+				skipMeans: "this PR is not built, and the next PR is built on the PR below"
+			});
+			report.prs.push({
+				pr: pr.id,
+				branch: pr.branch,
+				integrated: false,
+				note: `${r.error}; ${c.choice === "skip" ? "skipped" : "stopped"} by the decision agent: ${c.reason}`
+			});
+			return c.choice === "skip" ? "skipped" : false;
+		}
+		conflicts = r.conflicts || [];
+	}
+	const lastRec = units[units.length - 1];
+	const point = (when) => unitCommit(`point ${pr.id} ${when}`, "Integrate", `point ${STAGE_WT} ${pr.branch}`, {
+		sha: when === "before" ? lastRec.sha : "HEAD",
+		below: prevBranch,
+		atHead: true,
+		units: units.map((r) => ({
+			unit: r.unit,
+			subject: r.subject || unitById[r.unit].title
+		})),
+		standardsPaths: P.standardsCommitPaths
+	});
+	const p0 = await point("before");
+	if (!p0.ok) {
+		report.prs.push({
+			pr: pr.id,
+			branch: pr.branch,
+			integrated: false,
+			note: `the branch ${pr.branch} was not made: ${p0.errors.join("; ")}`
+		});
+		return false;
+	}
+	const g = {
+		ok: true,
+		conflicts,
+		commits: units.map((r) => ({
+			unit: r.unit,
+			sha: r.sha,
+			message: r.subject || unitById[r.unit].title
+		}))
+	};
+	const idx = index;
+	const doneLanes = lanes.filter((l) => !ONE_LANE && l !== stageLane && !cleaned.has(l) && laneState[l] === "ended" && unitsOf(l).every((u) => records[u.id]) && !plan.units.some((v) => !records[v.id] && [...needClosure(v)].some((id) => unitById[id].lane === l)) && unitsOf(l).filter((u) => u.kind === "commit").every((u) => plan.prs.findIndex((p) => p.units.includes(u.id)) <= idx));
+	if (doneLanes.length) {
+		for (const l of doneLanes) cleaned.add(l);
+		await cleanupLanes(doneLanes, pr.branch, false);
+	}
+	const below = prevRed;
+	const stage = stageOf();
+	const site = {
+		id: pr.id,
+		branch: pr.branch,
+		wt: stage.wt,
+		target: stage.target,
+		base: prevBranch,
+		kind: "pr",
+		phase: "Integrate",
+		fb: pr.id,
+		lane: stage.lane
+	};
+	const first = await checkLoop(site, below, "fix");
+	prevRed = first.red;
+	const opus = await reviewStage({
+		kind: "pr",
+		fb: pr.id,
+		lane: site.lane,
+		first: "opus",
+		label: `${pr.id}`,
+		phase: "Integrate",
+		wt: stage.wt,
+		target: stage.target,
+		base: prevBranch,
+		diff: `the PR ${pr.id}: the commits ${prevBranch}..HEAD of this worktree (git diff ${prevBranch}..HEAD; ${pr.branch} points at its head)`,
+		where: `The PR under review is ${pr.id}: the commits ${prevBranch}..HEAD, checked out in this worktree. Its head is the last commit of the PR; the branch ${pr.branch} is moved to it after the review.`,
+		design,
+		known: first.diagnosed.length ? first.diagnosed : first.red.length ? first.red : null,
+		checkAfter: async () => (await checkLoop({
+			...site,
+			id: `${pr.id}-o${nextCheckSeq()}`
+		}, below, "diagnose")).diagnosed
+	});
+	let after = first;
+	if (first.red.length || opus.passes > 0) after = await checkLoop({
+		...site,
+		id: `${pr.id}-after-opus`
+	}, below, "fix");
+	prevRed = after.red;
+	const p = await point("after");
+	if (!p.ok) {
+		report.prs.push({
+			pr: pr.id,
+			branch: pr.branch,
+			integrated: false,
+			note: `${pr.branch} could not be moved to the head after the PR stage: ${p.errors.join("; ")}`
+		});
+		return false;
+	}
+	if (ONE_LANE) records[lastRec.unit].sha = p.sha;
+	g.commits[g.commits.length - 1].sha = p.sha;
+	if (!ONE_LANE) {
+		const b = await run("haiku", `Work in the worktree ${stage.wt}. Run git switch lane/${input.version}/${stageLane} and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
+			label: `head ${pr.id} back`,
+			role: "runner",
+			phase: "Integrate",
+			schema: GIT_SCHEMA
+		});
+		if (!b || !b.ok) report.unresolved.push({
+			stage: pr.id,
+			id: "(stage worktree)",
+			content: "",
+			reason: `${stage.wt} did not go back to its lane branch: ${b ? b.note : "no answer"}`
+		});
+	}
+	prevBranch = pr.branch;
+	report.prs.push({
+		pr: pr.id,
+		branch: pr.branch,
+		integrated: true,
+		conflicts: g.conflicts,
+		commits: g.commits,
+		redSteps: after.red,
+		opusHeavyFindings: opus.heavyFirst
+	});
+	return true;
+}
+
+// src/implement/bench.ts
+function outs(dir, sep = ",") {
+	return P.benchOutputs.map((f) => `${dir}/${f}`).join(sep);
+}
+function benchCmd(dir, before) {
+	return `bash ${TOOL.benchRun} ${PINNED ? BENCH_CPUS : "-"} 3 ${dir}/runs before=${outs(before)} after=${outs(dir)}`;
+}
+function baselineText(u, lane) {
+	return ` This unit records the baseline of the bench. Follow the design ${u.design} section ${u.section} and the bench method it names: the bench app is ${DIR}/bench${input.benchFrom ? `; when it does not exist yet, copy it from ${input.benchFrom}` : "; when it does not exist yet, make it as the design says"}, and it holds the scenarios that the design and ${DIR}/01-UNITS.md name. Run ${PINNED ? `BUILD_CPUS=${REST_CPUS} ` : ""}bash ${TOOL.benchBuild} ${wtOf(lane)} ${targetOf(lane)} ${ROOT}/bench/baseline ${DIR}/bench, then bash ${TOOL.benchRun} ${PINNED ? BENCH_CPUS : "-"} 3 ${ROOT}/bench/baseline/runs base=${outs(`${ROOT}/bench/baseline`)}. Write its "base" entry to ${ROOT}/bench/baseline/medians.json as {"<scenario>": {"median": n, "spread": n}} and the table to ${DIR}/measure-results-host.md. Keep ${outs(`${ROOT}/bench/baseline`, " and ")}: the later units are measured against them.`;
+}
+function benchPrompt(u, lane, dir, tag, prev) {
+	return `Work in the worktree ${wtOf(lane)}. You measure the bench of unit ${u.id} (${tag}) of ${input.version}.
+${readingText(readList("measurer", u.id), u.id)}
+The bench app: ${DIR}/bench.
+1. Build: ${PINNED ? `BUILD_CPUS=${REST_CPUS} ` : ""}bash ${TOOL.benchBuild} ${wtOf(lane)} ${targetOf(lane)} ${dir} ${DIR}/bench.
+2. Measure against ${prev ? `the build before the change, ${prev} (its sha is in ${prev}/sha); this bench follows a fix pass` : `the baseline ${ROOT}/bench/baseline (${[...P.benchOutputs, "medians.json"].join(", ")})`}: ${benchCmd(dir, prev || `${ROOT}/bench/baseline`)}.
+3. The results file: ${DIR}/measure-results-bench-${u.id}-${tag}.md.
+Final reply: the schema (every scenario you kept with before, after, beforeSpread and afterSpread).`;
+}
+async function benchMeasure(u, lane, tag, prev) {
+	const dir = `${ROOT}/bench/${u.id}-${tag}`;
+	const b = await benchExec(() => call("sonnet", benchPrompt(u, lane, dir, tag, prev), {
+		label: `bench ${u.id} ${tag}`,
+		role: "measurer",
+		schema: BENCH_SCHEMA,
+		reads: readList("measurer", u.id),
+		scope: u.id
+	}));
+	if (!b) await twoFailures({
+		unit: u.id,
+		lane,
+		wt: wtOf(lane),
+		phase: "Implement",
+		design: u.design,
+		what: `the bench ${tag} of ${u.id} gave no answer after its retry`
+	});
+	if (!b || !b.ok) {
+		report.bench.push({
+			unit: u.id,
+			tag,
+			note: b ? b.note : "the bench agent gave no answer"
+		});
+		return null;
+	}
+	const entry = {
+		unit: u.id,
+		tag,
+		resultFile: b.resultFile,
+		scenarios: b.scenarios.map((x) => `${x.name}: ${x.before} -> ${x.after} (spread ${x.beforeSpread} / ${x.afterSpread})`)
+	};
+	report.bench.push(entry);
+	return {
+		...b,
+		dir,
+		entry
+	};
+}
+function benchAfterFold(u, lane, state, adopt) {
+	return async (resolutions, ctx) => {
+		const changed = resolutions.filter((r) => r.resolution === "fixed" && r.productionChanged);
+		if (!changed.length) return;
+		const b = await benchMeasure(u, lane, `again${++state.n}`, state.dir);
+		if (!b) return;
+		state.dir = b.dir;
+		state.file = b.resultFile;
+		const speed = changed.filter((r) => r.speed);
+		if (!adopt || !speed.length) return;
+		const faster = b.scenarios.length > 0 && b.scenarios.every((x) => x.after < x.before - x.beforeSpread);
+		b.entry.adopted = faster;
+		if (faster) return;
+		await fixPass({
+			...ctx,
+			tag: `${ctx.tag}-undo`,
+			afterFold: benchAfterFold(u, lane, state, false)
+		}, speed.map((r) => ({
+			id: `${r.id}/undo`,
+			content: `Restore the code before the change you made for ${r.id}. It aimed at speed, and the scenarios it affects are not faster than the code before the change by more than the spread (${b.resultFile}). Keep the other fixes.`,
+			evidence: b.resultFile,
+			commit: "HEAD",
+			score: 1,
+			scoreReason: "the adoption rule of the bench"
+		})));
+	};
+}
+
+// src/implement/unit.ts
+const measured = {};
+const cascade = {};
+function commitPrompt(u, lane, headBefore, impl) {
+	return `Work in the worktree ${wtOf(lane)} (branch lane/${input.version}/${lane}). You are the committer of unit ${u.id}. The implementer of the unit has finished and ran no git command.
+${readingText(readList("committer", u.id), u.id)} The model that wrote the content is ${TRAILER[u.model] || TRAILER.sonnet}.
+The head before the unit: ${headBefore}. The planned title: "${u.title}". The files that the unit expects: ${JSON.stringify(u.files)}. The paths that the implementer reports as changed: ${JSON.stringify(impl.changedPaths)}. The outside paths that it declared, with their reasons: ${JSON.stringify(impl.outsideFiles)}.
+Final reply: ok, the sha, the full message, headMoved, deviations (the declared outside paths with their reasons), undeclared, a note.`;
+}
+function auditPrompt(u, lane, impl, n) {
+	return `Work in ${REPO}. You audit the claim of an implementer that unit ${u.id} of ${input.version} needs no change.
+${readingText(readList("reviewer", u.id), u.id)}
+Your throwaway worktree: make it with \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${input.version} audit-${u.id}-${n} lane/${input.version}/${lane}\` (a copy of the lane at its head; it is ${ROOT}/wt/audit-${u.id}-${n}). The lane worktree is ${wtOf(lane)}. ${ENV(`${ROOT}/target-audit-${u.id}-${n}`)}.
+Read the design ${u.design} section ${u.section} and the unit ${JSON.stringify(u)}. The claim of the implementer: ${JSON.stringify({
+		reason: impl.noChangeReason || "",
+		report: impl.report
+	})}.
+The results file: ${DIR}/measure-results-audit-${u.id}-${n}.md.
+Final reply: the schema.`;
+}
+function leaveOutTestsPrompt(u, lane, parent, red) {
+	return `Work in the worktree ${wtOf(lane)}. You are the recovery agent of unit ${u.id} of ${input.version}. ${readingText(readList("recovery", u.id), u.id)}
+Event: a new test that stays red. The whole-repo checks of the unit stay red after the fix rounds: ${JSON.stringify(red)}. The logs are ${OUT}/${u.id}-c*.log. The commit of the unit: git diff ${parent}..HEAD. The patch of a test left out: ${DIR}/failing-tests/${u.id}.patch, the note of its cause: ${DIR}/failing-tests/${u.id}.md.
+${foldText({
+		base: parent,
+		backupTag: `${lane}-${u.id}-tests`.replace(/[^A-Za-z0-9-]+/g, "-")
+	})}
+Final reply: ok, a note, the patch path ("" when nothing was left out), leftOut (test, cause) and existing (test, step).`;
+}
+async function applyCascade(u, c, saved) {
+	const ds = c.dependents || [];
+	const group = new Set(ds.filter((x) => x.way !== "continue").map((x) => x.unit));
+	for (const x of ds) {
+		let notice = "";
+		if (x.way !== "skip") {
+			const file = `${DIR}/rescued/${x.unit}-notice.md`;
+			const cites = (c.citations || []).map((q) => `${q.file}${q.line ? ":" + q.line : ""} "${q.quote}"`).join("; ");
+			const text = [
+				`## ${u.id} (${u.title}) was skipped`,
+				"",
+				`- Reason: ${c.reason}`,
+				`- Basis: ${c.basis}${cites ? " (" + cites + ")" : ""}`,
+				`- Missing edits: ${x.missing}`,
+				`- Where they are saved: ${saved}`,
+				`- How to go on: ${x.instead}`,
+				""
+			].join("\n");
+			const w = await oneFile(() => run("haiku", `Work in ${REPO}. Run this command exactly as written, run no other command, and return ok true when it exits 0, otherwise ok false with its output as "note":
+mkdir -p ${DIR}/rescued && cat >> ${file} <<'NOTICE_MD'
+${text}
+NOTICE_MD`, {
+				label: `notice ${x.unit}`,
+				role: "runner",
+				phase: "Implement",
+				schema: GIT_SCHEMA
+			}));
+			if (w && w.ok) notice = notices[x.unit] = file;
+			else report.unresolved.push({
+				stage: x.unit,
+				id: "(skip notice)",
+				content: "",
+				reason: `the skip notice ${file} was not written: ${w ? w.note : "no answer"}`
+			});
+		}
+		(cascade[x.unit] = cascade[x.unit] || []).push({
+			from: u.id,
+			way: x.way,
+			group,
+			placed: !!x.placed
+		});
+		report.cascade.push({
+			skipped: u.id,
+			unit: x.unit,
+			direct: x.direct,
+			way: x.way,
+			missing: x.missing || "",
+			instead: x.instead || "",
+			notice,
+			...x.placed ? { after: x.after } : {},
+			...x.by ? { by: x.by } : {}
+		});
+	}
+}
+function auditNoChange(u, lane, impl, n) {
+	audits.add(`audit-${u.id}-${n}`);
+	return heavy(() => call("opus", auditPrompt(u, lane, impl, n), {
+		label: `audit ${u.id} ${n}`,
+		role: "reviewer",
+		schema: AUDIT_SCHEMA,
+		reads: readList("reviewer", u.id),
+		scope: u.id
+	}));
+}
+async function runUnit(u) {
+	const lane = u.lane;
+	const line = lineOf(u);
+	const finish = (rec) => setDone(u.id, rec);
+	const needs = u.needs.map((n) => records[n]);
+	const cs = cascade[u.id] || [];
+	const skippedWith = cs.find((x) => x.way === "skip");
+	if (skippedWith) return finish({
+		unit: u.id,
+		failed: true,
+		skippedWith: skippedWith.from
+	});
+	const unplaced = cs.filter((x) => x.way === "defer" && !x.placed);
+	const excused = (r) => cs.some((x) => r.unit === x.from || x.group.has(r.unit));
+	const bad = needs.find((r) => r && r.failed && !excused(r));
+	if (bad) {
+		report.blocked.push({
+			unit: u.id,
+			because: bad.unit
+		});
+		return finish({
+			unit: u.id,
+			failed: true,
+			blockedBy: bad.unit
+		});
+	}
+	await copyFor(u.id, "Implement");
+	const deps = dependentsOf(u.id).filter((d) => !(input.done && input.done[d.unit]));
+	if (unplaced.length) {
+		const what = `${u.id} was deferred after the skip of ${[...new Set(unplaced.map((x) => x.from))].join(", ")} with no unit to go behind, and its lane has reached it`;
+		const c = await consultAndCarry({
+			unit: u.id,
+			own: u.id,
+			lane,
+			fb: u.id,
+			wt: wtOf(line),
+			base: "HEAD",
+			design: u.design,
+			section: u.section,
+			what,
+			choices: ["continue", ...UNIT_CHOICES],
+			dependents: deps
+		});
+		for (const x of unplaced) x.placed = true;
+		if (c.choice === "stop") throw new Error(`stop: the decision agent stopped the lane at ${u.id}: ${c.reason}`);
+		if (c.choice === "rewind") return {
+			unit: u.id,
+			rewind: c
+		};
+		if ([
+			"defer",
+			"move",
+			"split"
+		].includes(c.choice)) return {
+			unit: u.id,
+			replanned: c.choice,
+			saved: "nothing, the unit had not started"
+		};
+		if (c.choice === "skip") {
+			report.failedUnits.push({
+				unit: u.id,
+				reason: `${what}; the decision agent chose skip: ${c.reason}`
+			});
+			await applyCascade(u, c, "nothing, the unit had not started");
+			return finish({
+				unit: u.id,
+				failed: true,
+				deferred: unplaced[0].from
+			});
+		}
+	}
+	const recHead = () => recordedHead(lane, u.id);
+	const history = (label) => unitCommit(label, "Implement", `history ${wtOf(line)}`, {
+		base: guardStart && guardStart.branches[BASE] || BASE,
+		head: recHead(),
+		subjects: [...new Set(Object.values(records).filter((r) => r.sha).map((r) => r.subject || unitById[r.unit]?.title))].sort(),
+		standardsPaths: P.standardsCommitPaths
+	});
+	const h = await history(`history ${u.id}`);
+	if (!h.ok) {
+		await recover({
+			event: "unexpected git history",
+			unit: u.id,
+			lane,
+			wt: wtOf(line),
+			phase: "Implement",
+			design: u.design,
+			what: `before ${u.id} started: ${h.errors.join("; ")}`
+		});
+		const h2 = await history(`history ${u.id} again`);
+		if (!h2.ok) {
+			report.failedUnits.push({
+				unit: u.id,
+				reason: `the git history of the lane is not the recorded one after the recovery, so the lane stops: ${h2.errors.join("; ")}`
+			});
+			return finish({
+				unit: u.id,
+				failed: true,
+				stopped: true
+			});
+		}
+	}
+	const ask = (what, base, choices = UNIT_CHOICES, tried = "", evidence = "") => consultAndCarry({
+		unit: u.id,
+		own: u.id,
+		lane,
+		fb: u.id,
+		wt: wtOf(line),
+		base,
+		design: u.design,
+		section: u.section,
+		what,
+		tried,
+		evidence,
+		choices,
+		dependents: choices.includes("skip") ? deps : []
+	});
+	const endUnit = async (c, what, resetTo) => {
+		if (c.choice === "rewind") return {
+			unit: u.id,
+			rewind: c
+		};
+		if ([
+			"defer",
+			"move",
+			"split"
+		].includes(c.choice)) {
+			const sv = await rescue({
+				wt: wtOf(line),
+				label: u.id,
+				tag: c.choice,
+				phase: "Implement",
+				why: what,
+				fb: u.id,
+				lane,
+				event: `plan change: ${c.choice}`
+			}, resetTo);
+			if (sv && sv.ok) return {
+				unit: u.id,
+				replanned: c.choice,
+				saved: sv.note
+			};
+			report.failedUnits.push({
+				unit: u.id,
+				reason: `${what}; the decision agent chose ${c.choice}, and the edits could not be saved and taken out (${sv ? sv.note : "no answer"}), so the lane stops`
+			});
+			return finish({
+				unit: u.id,
+				failed: true,
+				stopped: true
+			});
+		}
+		report.failedUnits.push({
+			unit: u.id,
+			reason: `${what}; the decision agent chose ${c.choice}: ${c.reason}`
+		});
+		if (c.choice !== "stop") {
+			const event = (c.dependents || []).length ? "a skip whose edits another unit needs" : /restart limit/.test(what) ? "restart limit" : "skip";
+			const sv = await rescue({
+				wt: wtOf(line),
+				label: u.id,
+				tag: "skip",
+				phase: "Implement",
+				why: what,
+				fb: u.id,
+				lane,
+				event
+			}, resetTo);
+			if (sv && sv.ok) {
+				await applyCascade(u, c, sv.note);
+				return finish({
+					unit: u.id,
+					failed: true,
+					saved: sv.note
+				});
+			}
+			report.failedUnits.push({
+				unit: u.id,
+				reason: `the edits could not be saved and taken out (${sv ? sv.note : "no answer"}), so the lane stops`
+			});
+		}
+		return finish({
+			unit: u.id,
+			failed: true,
+			stopped: true
+		});
+	};
+	for (const step of [() => fetchLine(u, line), () => u.branch === void 0 ? joinBranches(u) : null]) {
+		const f = await step();
+		if (f && f.stop) {
+			report.failedUnits.push({
+				unit: u.id,
+				reason: f.stop
+			});
+			return finish({
+				unit: u.id,
+				failed: true,
+				stopped: true
+			});
+		}
+		if (f && f.what !== void 0) return endUnit(await ask(f.what, f.at), f.what, f.at);
+	}
+	let measureNote = "";
+	if (u.measureRequests.length) {
+		const key = u.measureRequests.join(",");
+		if (!measured[key]) measured[key] = heavy(() => call("measure", measurePrompt(u.measureRequests.map((id) => ({
+			id,
+			what: `request ${id}: read it in ${DIR}/measure-requests-*.md`,
+			decides: `unit ${u.id}`
+		})), `unit-${u.id}`, u.id), {
+			label: `measure for ${u.id}`,
+			role: "measurer",
+			schema: MEASURE_SCHEMA,
+			reads: readList("measurer", u.id),
+			scope: u.id
+		}));
+		const m = await measured[key];
+		if (m) for (const n of m.needsMac) report.needsMac.push({
+			unit: u.id,
+			...n
+		});
+		measureNote = m ? `Measurement requests ${u.measureRequests.join(", ")} are answered in ${m.resultFile}${m.failed.length ? " (failed: " + JSON.stringify(m.failed) + ")" : ""}. Where a result contradicts the design, the result wins: say so in your report.` : `The measurement of the requests ${u.measureRequests.join(", ")} failed: decide by the design.`;
+	}
+	if (u.bench === "baseline") measureNote += baselineText(u, line);
+	const headBefore = await run("haiku", `Work in the worktree ${wtOf(line)}. Run git rev-parse HEAD and return the sha as "note" with ok true.`, {
+		label: `head ${u.id}`,
+		role: "runner",
+		phase: "Implement",
+		schema: GIT_SCHEMA
+	});
+	if (!headBefore || !headBefore.ok || !headBefore.note) {
+		const what = "the head of the lane could not be read before the implementer started";
+		return endUnit(await ask(what, "HEAD"), what, "");
+	}
+	const head0 = headBefore.note.trim();
+	let finished = null;
+	let attempt = 0;
+	const exec = u.bench === "baseline" ? benchExec : heavy;
+	const res = await askLoop({
+		ask: async (answers, round) => {
+			attempt = round;
+			const r = await exec(() => call(u.model, `Work in the worktree ${wtOf(line)} (branch lane/${input.version}/${line}). Implement unit ${u.id} of ${input.version}.
+${readingText(readList("implementer", u.id), u.id)}
+Read the design ${u.design}, section ${u.section}, whole, and the entry of the unit in ${DIR}/01-UNITS.md. The unit: ${JSON.stringify(u)}.
+${measureNote}
+${rewound[u.id] ? `This unit is done again after a rewind: ${rewound[u.id]}. Its earlier work is saved in ${DIR}/rescued/ (rewind-${slug(u.id)}-*).\n` : ""}${answers.length ? "Decisions and advice already given to you (follow them and do not ask a question that they answer again; continue the work from the files as you left them): " + JSON.stringify(answers) : ""}
+Build the unit as the design says. ${P.standards.what} are in the submodules of ${REPO}/${P.standards.dir}; when one that you need is missing, list it in neededSpecs (path under ${P.standards.dir}/, url, reason) and go on. ${ENV(targetOf(line))}. Run ${P.formatCommands.join(" and ")} before you finish (a file of an earlier commit that a formatter changes is yours to leave: say so in outsideFiles), keep zero warnings, run the tests and checks of the files you touched and these commands: ${JSON.stringify(u.checks)}. Run no git command and start no agent. Return noChange true, with the reason in noChangeReason, only when the unit needs no change at all, and only after you tried to make the problem happen in more than one way (an Opus agent audits that claim). Follow the design. When you build something in another way than the design says, declare it in designDeviations (what, the section, the reason, the evidence: a test that shows the same behaviour, a measurement of memory or speed, or why it is simpler); the decision agent accepts it or not. Declare every path outside ${JSON.stringify(u.files)} in outsideFiles with a one-line reason (a section of a design or a line of code). When the design leaves something open and you cannot decide it by the design, the standards or the decision record, do not guess: put it in questions (the question, the context, the options) and stop; you are started again with the answer.
+${u.kind === "commit" ? "" : "This unit commits nothing: " + (u.kind === "measure" ? "run its measurement and write the results where the design says." : "do the task of the unit.")}
+Final reply: the schema (the commands you ran with their exit codes).`, {
+				label: `impl ${u.id}`,
+				role: "implementer",
+				schema: IMPL_SCHEMA,
+				reads: readList("implementer", u.id),
+				scope: u.id
+			}));
+			if (r) for (const x of r.suppressions || []) report.suppressions.push({
+				stage: u.id,
+				...x
+			});
+			return r;
+		},
+		asks: (r) => r.questions.length > 0 || (r.adviceRequests || []).length > 0 || !!r.noChange || (r.designDeviations || []).length > 0,
+		serve: async (r) => {
+			if (r.questions.length || (r.adviceRequests || []).length) return serveAsks(u.id, wtOf(line), u.design, u.id, r);
+			if (r.noChange) {
+				const au = await auditNoChange(u, line, r, attempt);
+				if (!au) await twoFailures({
+					unit: u.id,
+					lane,
+					wt: wtOf(line),
+					phase: "Implement",
+					design: u.design,
+					what: `the no-change audit ${attempt} of ${u.id} gave no answer after its retry`
+				});
+				const aq = {
+					unit: u.id,
+					question: `Does unit ${u.id} need a change? The implementer said no; an Opus audit followed (${au ? au.resultFile : "no answer"}).`
+				};
+				const ad = {
+					decision: au && au.confirmed ? `No change: ${au.summary}` : `A change is needed: ${au ? au.change : "the audit gave no answer, build the unit as the design says"}`,
+					basis: au ? au.evidence : "",
+					provisional: !au,
+					measurements: au && au.resultFile ? [{
+						id: `audit-${u.id}`,
+						file: au.resultFile
+					}] : []
+				};
+				judged("no-change audit", u.id, aq.question, ad.decision, ad, await appendLedger(`ledger ${aq.unit}`, "Decide", aq.unit, aq.question, ad));
+				if (au && au.confirmed) {
+					await rescue({
+						wt: wtOf(line),
+						label: u.id,
+						tag: "skip",
+						phase: "Implement",
+						why: "An audit confirmed that the unit needs no change",
+						fb: u.id,
+						lane,
+						event: "a unit that needs no change"
+					});
+					report.skipped.push({
+						unit: u.id,
+						reason: r.noChangeReason || r.report,
+						audit: au.summary,
+						evidence: au.evidence,
+						resultFile: au.resultFile
+					});
+					finished = finish({
+						unit: u.id,
+						lane,
+						skipped: true
+					});
+					return [];
+				}
+				return [{
+					question: "You judged that the unit needs no change.",
+					decision: au ? `An audit shows that a change is needed: ${au.change}` : "The audit gave no answer: build the unit as the design says.",
+					basis: au ? au.evidence : "",
+					provisional: !au
+				}];
+			}
+			const devs = r.designDeviations || [];
+			const rejected = [];
+			for (const dv of devs) {
+				const d = await decide({
+					unit: u.id,
+					design: u.design,
+					fb: u.id,
+					kind: "deviation",
+					question: `The implementer of ${u.id} departs from the design ${u.design} section ${dv.section}: ${dv.what}. Its reason: ${dv.reason}. Its evidence: ${dv.evidence}. Is the departure accepted?`,
+					context: dv.evidence
+				});
+				const ok = d.approval === "yes";
+				if (!report.designDeviations.some((x) => x.unit === u.id && x.what === dv.what)) report.designDeviations.push({
+					unit: u.id,
+					what: dv.what,
+					section: dv.section,
+					reason: dv.reason,
+					evidence: dv.evidence,
+					accepted: ok,
+					decision: d.decision,
+					basis: d.basis,
+					provisional: d.provisional
+				});
+				if (!ok) rejected.push({
+					question: `Your departure from the design: ${dv.what}`,
+					decision: d.decision,
+					basis: d.basis,
+					provisional: d.provisional
+				});
+			}
+			return rejected;
+		},
+		max: MAX_RESTARTS
+	});
+	if (finished) return finished;
+	const { answers, last: lastImpl } = res;
+	let impl = res.out;
+	if (!impl) {
+		const open = lastImpl ? [...lastImpl.questions.map((q) => q.question), ...(lastImpl.adviceRequests || []).map((a) => a.question)] : [];
+		const what = lastImpl ? `the implementer reached its restart limit (${MAX_RESTARTS} restarts) with these open: ${JSON.stringify(open)}` : "the implementer gave no answer after one retry";
+		const c = await ask(what, head0, [
+			"continue",
+			"partial",
+			...UNIT_CHOICES
+		], `answers and advice given: ${JSON.stringify(answers)}`, lastImpl ? `its last report: ${lastImpl.report}` : "");
+		if (c.choice !== "continue" && c.choice !== "partial") return endUnit(c, what, head0);
+		if (c.choice === "partial") await leaveOutPart({
+			wt: wtOf(line),
+			label: u.id,
+			tag: "impl",
+			phase: "Implement",
+			fb: u.id,
+			lane
+		}, c.leaveOut);
+		report.failures.push({
+			stage: u.id,
+			what,
+			choice: c.choice,
+			reason: c.reason
+		});
+		impl = lastImpl ? {
+			...lastImpl,
+			questions: []
+		} : {
+			report: "",
+			changedPaths: [],
+			outsideFiles: [],
+			questions: [],
+			commands: []
+		};
+	}
+	if (u.bench === "baseline") {
+		const bl = await run("haiku", `Work in ${REPO}. Read only. Return ok true only when these files exist and are not empty: ${[...P.benchOutputs, "medians.json"].map((f) => `${ROOT}/bench/baseline/${f}`).join(", ")}. Otherwise return ok false and name the missing ones as "note".`, {
+			label: `baseline check ${u.id}`,
+			role: "runner",
+			phase: "Implement",
+			schema: GIT_SCHEMA
+		});
+		if (!bl || !bl.ok) report.unresolved.push({
+			stage: `${u.id} baseline`,
+			id: "(baseline)",
+			content: "",
+			reason: `the baseline of the performance gate is missing, so the gates of the later units cannot run: ${bl ? bl.note : "no answer"}`
+		});
+	}
+	if (u.kind !== "commit") return finish({
+		unit: u.id,
+		lane,
+		kind: u.kind
+	});
+	let parent = headBefore && headBefore.note ? headBefore.note.trim() : "(unknown)";
+	let extra = "";
+	if (impl.neededSpecs && impl.neededSpecs.length) {
+		const sp = await call("sonnet", `Work in the worktree ${wtOf(line)} (branch lane/${input.version}/${line}). You are the committer. The implementer of unit ${u.id} needs these standard repositories as submodules: ${JSON.stringify(impl.neededSpecs)}. The model that wrote the content is ${TRAILER.sonnet}. ${readingText(readList("committer", u.id), u.id)}
+Final reply: ok, and the sha of HEAD after your commits as "note".`, {
+			label: `specs ${u.id}`,
+			role: "committer",
+			schema: GIT_SCHEMA,
+			reads: readList("committer", u.id),
+			scope: u.id
+		});
+		if (!sp) await twoFailures({
+			unit: u.id,
+			lane,
+			wt: wtOf(line),
+			phase: "Implement",
+			design: u.design,
+			what: `the specs commit of ${u.id} gave no answer after its retry`
+		});
+		if (!sp || !sp.ok) report.needsSpecs.push({
+			unit: u.id,
+			specs: impl.neededSpecs,
+			note: sp ? sp.note : "no answer"
+		});
+		else if (sp.note && sp.note.trim() !== parent) {
+			extra = `${parent}..${sp.note.trim()}`;
+			parent = sp.note.trim();
+		}
+	}
+	const c = await call("sonnet", commitPrompt(u, line, parent, impl), {
+		label: `commit ${u.id}`,
+		role: "committer",
+		schema: COMMIT_SCHEMA,
+		reads: readList("committer", u.id),
+		scope: u.id
+	});
+	if (!c || !c.ok) {
+		const what = `the commit failed: ${c ? c.note : "no answer"}`;
+		return endUnit(await ask(what, head0), what, head0);
+	}
+	for (const d of c.deviations) report.deviations.push({
+		unit: u.id,
+		...d
+	});
+	for (const p of c.undeclared) report.undeclared.push({
+		unit: u.id,
+		path: p
+	});
+	if (c.headMoved) report.undeclared.push({
+		unit: u.id,
+		path: "(the implementer made a commit of its own)"
+	});
+	const pre = u.bench === "gate" ? await benchMeasure(u, line, "pre", null) : null;
+	const benchState = pre ? {
+		dir: pre.dir,
+		file: pre.resultFile,
+		n: 0
+	} : null;
+	await reviewStage({
+		benchState,
+		afterFold: benchState ? benchAfterFold(u, line, benchState, true) : null,
+		kind: "commit",
+		fb: u.id,
+		lane,
+		first: "sonnet",
+		label: `${u.id}`,
+		phase: "Implement",
+		wt: wtOf(line),
+		target: targetOf(line),
+		base: parent,
+		design: u.design,
+		declared: c.deviations,
+		diff: `the head commit of the lane, the commit of unit ${u.id} (git show HEAD; it was ${c.sha} before any fold)`,
+		where: `The commit under review is the head commit of the lane (unit ${u.id}). Fixups made for it are folded into it, so it stays the head.`
+	});
+	const uc = await checkLoop({
+		id: u.id,
+		branch: `lane/${input.version}/${line}`,
+		wt: wtOf(line),
+		target: targetOf(line),
+		base: parent,
+		kind: "commit",
+		phase: "Implement",
+		design: u.design,
+		rounds: 2,
+		fb: u.id,
+		lane
+	}, [], "fix");
+	if (uc.red.length) {
+		const lo = await call(RECOVERY_MODEL, leaveOutTestsPrompt(u, line, parent, uc.red), {
+			label: `leaveout ${u.id} tests`,
+			role: "recovery",
+			schema: LEAVEOUT_SCHEMA,
+			reads: readList("recovery", u.id),
+			scope: u.id
+		});
+		await logRecovery({
+			event: "a new test that stays red",
+			unit: u.id,
+			lane,
+			what: JSON.stringify(uc.red),
+			ok: !!(lo && lo.ok),
+			actions: lo ? lo.leftOut.map((t) => ({
+				what: `left out the new test ${t.test} (${lo.patch})`,
+				why: t.cause,
+				check: lo.note
+			})) : [],
+			note: lo ? lo.note : "the recovery agent gave no answer"
+		});
+		await guard(`leaveout ${u.id} tests`, lane, "Implement");
+		if (!lo) await twoFailures({
+			unit: u.id,
+			lane,
+			wt: wtOf(line),
+			phase: "Implement",
+			design: u.design,
+			what: `the leave-out of the red tests of ${u.id} gave no answer after its retry`
+		});
+		if (lo) {
+			for (const t of lo.leftOut) report.leftOutTests.push({
+				unit: u.id,
+				...t,
+				patch: lo.patch
+			});
+			for (const t of lo.existing) report.failures.push({
+				stage: `${u.id} checks`,
+				test: t.test,
+				step: t.step,
+				what: "an existing test fails"
+			});
+		}
+		for (const x of uc.red) report.failures.push({
+			stage: `${u.id} checks`,
+			step: x.step,
+			what: x.command,
+			note: lo ? lo.note : "the leave-out agent gave no answer"
+		});
+	}
+	const tipPrompt = `Work in the worktree ${wtOf(line)}. Run git log -1 --format=%H%n%s and return the sha as "note". Put one entry in "detail" for every path that git status --porcelain prints (no entry when it prints nothing). Return ok false when the subject starts with "fixup!" or "squash!", otherwise ok true.`;
+	let tip = await run("haiku", tipPrompt, {
+		label: `tip ${u.id}`,
+		role: "runner",
+		phase: "Implement",
+		schema: GIT_SCHEMA
+	});
+	if (tip && (!tip.ok || (tip.detail || []).length > 0)) {
+		await settle({
+			wt: wtOf(line),
+			base: parent,
+			label: u.id,
+			phase: "Implement",
+			tag: "tip",
+			fb: u.id,
+			lane
+		}, false);
+		tip = await run("haiku", tipPrompt, {
+			label: `tip ${u.id} again`,
+			role: "runner",
+			phase: "Implement",
+			schema: GIT_SCHEMA
+		});
+	}
+	if (!tip || !tip.ok || (tip.detail || []).length > 0) {
+		const what = `the fold of the fixes failed: ${!tip ? "the head of the lane could not be read" : !tip.ok ? "a fixup commit is at the head of the lane" : `the worktree is not clean: ${(tip.detail || []).join(", ")}`}`;
+		return endUnit(await ask(what, head0), what, head0);
+	}
+	const recordInput = {
+		parent,
+		files: u.files,
+		changed: [...impl.changedPaths || [], ...(impl.outsideFiles || []).map((o) => o.path)]
+	};
+	let k = await unitCommit(`record ${u.id}`, "Implement", `record ${wtOf(line)}`, recordInput);
+	if (!k.ok) {
+		await recover({
+			event: k.truncated ? "truncated tree" : "failed unit record check",
+			unit: u.id,
+			lane,
+			wt: wtOf(line),
+			phase: "Implement",
+			design: u.design,
+			what: `the record of the commit of ${u.id} on ${parent} failed: ${k.errors.join("; ")}`
+		});
+		k = await unitCommit(`record ${u.id} again`, "Implement", `record ${wtOf(line)}`, recordInput);
+		if (!k.ok) {
+			report.failedUnits.push({
+				unit: u.id,
+				reason: `the commit of ${u.id} could not be recorded, so the lane stops before a PR branch is built on a wrong record: ${k.errors.join("; ")}`
+			});
+			return finish({
+				unit: u.id,
+				failed: true,
+				stopped: true
+			});
+		}
+	}
+	const rec = {
+		unit: u.id,
+		lane,
+		sha: k.sha,
+		subject: k.subject,
+		extra
+	};
+	report.commits.push({
+		unit: u.id,
+		sha: rec.sha,
+		message: c.message
+	});
+	return finish(rec);
+}
+
+// src/implement/lanes.ts
+const rewinds = {};
+const refusedRewinds = [];
+const unitSlot = limit(MAX_UNITS);
+const laneRuns = [];
+function makeWorktree(lane, base = BASE) {
+	return run("haiku", `Work in ${REPO}. When the directory ${wtOf(lane)} exists already as a worktree of the branch lane/${input.version}/${lane}, return ok true at once and run nothing. Otherwise run \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${input.version} ${lane} ${base}\` and return ok true when the last line it prints is "worktree ${wtOf(lane)}". It makes a worktree outside the project and runs the worktree setup of the project. Run no other command that changes the repository.`, {
+		label: `worktree ${lane}`,
+		role: "runner",
+		phase: "Setup",
+		schema: GIT_SCHEMA
+	});
+}
+function nextUnit(lane) {
+	return unitsOf(lane).find((x) => !taken.has(x.id));
+}
+function depsMet(u) {
+	return [...u.needs, ...u.after || []].every((n) => records[n]);
+}
+function startOrder() {
+	const first = {};
+	plan.units.forEach((u, i) => {
+		if (!(u.lane in first)) first[u.lane] = i;
+	});
+	const waited = new Set(plan.units.flatMap((u) => [...u.needs, ...u.after || []].filter((n) => unitById[n] && unitById[n].lane !== u.lane).map((n) => unitById[n].lane)));
+	return [...lanes].sort((a, b) => Number(waited.has(b)) - Number(waited.has(a)) || unitsOf(b).length - unitsOf(a).length || first[a] - first[b]);
+}
+function startLane(lane) {
+	laneState[lane] = "started";
+	laneRuns.push(runLane(lane));
+}
+function waitsOn(lane) {
+	const v = laneIdle[lane] && nextUnit(lane);
+	return new Set(v ? [...v.needs, ...v.after || []].filter((n) => !records[n] && unitById[n]).map((n) => unitById[n].lane) : []);
+}
+async function prStage(u, lane) {
+	const pr = prAt[u.id];
+	prStarted.add(pr.id);
+	let ok = false;
+	try {
+		ok = await integrate(pr, plan.prs.indexOf(pr));
+	} catch (e) {
+		report.prs.push({
+			pr: pr.id,
+			branch: pr.branch,
+			integrated: false,
+			note: errText(e)
+		});
+	}
+	if (ok) return (await cleanStep(pr.id, null, lane)).stop ? u.id : null;
+	report.stoppedLanes.push({
+		lane,
+		unit: u.id,
+		reason: `the PR stage of ${pr.id} failed, so the units after it do not start`
+	});
+	return u.id;
+}
+async function doRewind(lane, u, c) {
+	if (!c?.rewind) throw new Error(`rewind: no range is named for ${u.id}`);
+	const { target, range } = c.rewind;
+	const key = `${target}: ${range.join(", ")}`;
+	if ((rewinds[key] || 0) >= 2) {
+		refusedRewinds.push({
+			lane,
+			unit: u.id,
+			target,
+			range,
+			reason: `the range ${range.join(", ")} was rewound twice already`,
+			decision: c.reason
+		});
+		return false;
+	}
+	await until(() => range.every((id) => !running.has(id)));
+	const snap = range.map((id) => snaps[id]).filter((x) => x !== void 0).sort((a, b) => a.seq - b.seq)[0];
+	const started = (id) => prStarted.has(String(plan.prs[prIndexOf(id)]?.id));
+	const shas = Object.fromEntries(unitsOf(lane).filter((v) => !range.includes(v.id) && records[v.id] && records[v.id].sha).map((v) => [v.id, snap && snap.shas[v.id] && !started(v.id) ? snap.shas[v.id] : records[v.id].sha]));
+	const ids = histOf[lane];
+	let resetTo = null;
+	for (let i = ids.findIndex((id) => range.includes(id)) - 1; i >= 0 && !resetTo; i--) if (shas[ids[i]] && inLane(unitById[ids[i]])) resetTo = shas[ids[i]];
+	resetTo = resetTo || (snap ? snap.baseOf[lane] : baseOf[lane]) || runBase();
+	const kids = [...new Set(range.map((id) => unitById[id]).filter((v) => v.branch !== void 0).map(lineOf))].filter((k) => madeLines.has(k));
+	const at = `${DIR}/rescued/rewind-${slug(target)}-${nextSaveSeq()}`;
+	const r = await recover({
+		event: "rewind",
+		unit: u.id,
+		lane,
+		wt: wtOf(lane),
+		phase: "Implement",
+		design: (unitById[target] || u).design,
+		what: `the decision agent chose to go back to ${target}: ${c.reason}. The range: ${range.join(", ")}. Save the uncommitted edits (the patch ${at}.patch, the untracked files under ${at}/) and the commits after ${resetTo} (under ${at}/commits), make the branch backup-rewind-${slug(target)} at the head of lane/${input.version}/${lane}${kids.length ? `, save the commits of the child worktrees ${kids.map(wtOf).join(", ")} under ${at}/commits as well and remove those worktrees and their branches` : ""}, and reset the worktree to ${resetTo}. ok is true only when the head is ${resetTo} and git status --porcelain prints nothing.`
+	});
+	if (!r || !r.ok) return false;
+	rewinds[key] = (rewinds[key] || 0) + 1;
+	for (const id of range) {
+		delete records[id];
+		delete snaps[id];
+		taken.delete(id);
+	}
+	for (const [id, sha] of Object.entries(shas)) records[id].sha = sha;
+	for (const k of kids) {
+		joined.delete(k);
+		madeLines.delete(k);
+		delete baseOf[k];
+		delete covered[k];
+	}
+	if (snap) {
+		covered[lane] = new Set(snap.covered[lane] || []);
+		if (snap.baseOf[lane]) baseOf[lane] = snap.baseOf[lane];
+		else delete baseOf[lane];
+	}
+	report.commits = report.commits.filter((x) => !range.includes(x.unit));
+	rewound[target] = c.reason;
+	report.planChanges.push({
+		unit: u.id,
+		choice: "rewind",
+		change: [`back to ${target}: ${range.join(", ")} are done again from ${resetTo}`],
+		reason: c.reason,
+		saved: at
+	});
+	bump();
+	return true;
+}
+async function runLane(lane) {
+	const st = {
+		broken: null,
+		idle: /* @__PURE__ */ new Set(),
+		lines: [...new Set(unitsOf(lane).map(lineOf))]
+	};
+	try {
+		const ws = await makeWorktree(lane);
+		st.broken = ws && ws.ok ? null : "(setup)";
+		if (st.broken) report.stoppedLanes.push({
+			lane,
+			unit: st.broken,
+			reason: "the worktree of the lane could not be made"
+		});
+		await Promise.all(st.lines.map((line) => runLine(lane, line, st)));
+		laneState[lane] = "ended";
+		if (!ONE_LANE) await cleanStep(`${lane} end`, null, lane, "all");
+	} finally {
+		const left = unitsOf(lane).filter((x) => !records[x.id] && !running.has(x.id));
+		for (const x of left) setDone(x.id, {
+			unit: x.id,
+			failed: true,
+			blockedBy: `${lane}: the lane ended`
+		});
+		if (left.length) report.stoppedLanes.push({
+			lane,
+			unit: left[0].id,
+			reason: `the lane ended before ${left.map((x) => x.id).join(", ")}`
+		});
+		laneState[lane] = "ended";
+		laneIdle[lane] = false;
+		bump();
+	}
+}
+async function runLine(lane, line, st) {
+	const next = () => unitsOf(lane).find((x) => lineOf(x) === line && !taken.has(x.id));
+	const idle = (b) => {
+		if (b) st.idle.add(line);
+		else st.idle.delete(line);
+		laneIdle[lane] = st.idle.size === st.lines.length;
+		bump();
+	};
+	const stopAt = (u, reason) => {
+		report.failedUnits.push({
+			unit: u.id,
+			reason
+		});
+		if (!records[u.id]) setDone(u.id, {
+			unit: u.id,
+			failed: true,
+			stopped: true
+		});
+		report.stoppedLanes.push({
+			lane,
+			unit: u.id,
+			reason
+		});
+		st.broken = u.id;
+	};
+	const rewindOrStop = async (u, rw) => {
+		if (await doRewind(lane, u, rw)) return true;
+		stopAt(u, refusedRewinds.some((x) => x.unit === u.id && x.target === rw?.rewind?.target) ? `the rewind to ${rw?.rewind?.target} was refused: ${rw?.rewind?.range.join(", ")} was rewound twice already, so the lane stops` : `the rewind to ${rw?.rewind?.target} could not be carried out, so the lane stops`);
+		return false;
+	};
+	for (;;) {
+		idle(true);
+		await until(() => {
+			const v = next();
+			return v ? st.broken || records[v.id] || depsMet(v) && prevInLane[v.id].every((n) => records[n]) && !held.has(lane) && !waitsForPr(v) : unitsOf(lane).every((x) => records[x.id]);
+		});
+		idle(false);
+		const u = next();
+		if (!u) break;
+		taken.add(u.id);
+		if (input.done && input.done[u.id] && records[u.id]) {
+			if (ONE_LANE && !st.broken && prAt[u.id]) st.broken = await prStage(u, lane);
+			continue;
+		}
+		if (!st.broken && line !== lane && !madeLines.has(line)) {
+			const p = prevInLane[u.id][0];
+			const base = p && records[p] && records[p].sha || baseOf[lane] || runBase();
+			const w = await makeWorktree(line, base);
+			if (w && w.ok) {
+				madeLines.add(line);
+				baseOf[line] = base;
+			} else {
+				report.stoppedLanes.push({
+					lane,
+					unit: u.id,
+					reason: `the child worktree ${wtOf(line)} could not be made`
+				});
+				st.broken = u.id;
+			}
+		}
+		if (st.broken) {
+			report.blocked.push({
+				unit: u.id,
+				because: `${st.broken}: the lane was stopped`
+			});
+			setDone(u.id, {
+				unit: u.id,
+				failed: true,
+				blockedBy: st.broken
+			});
+			continue;
+		}
+		let rewind = null;
+		running.add(u.id);
+		try {
+			const rec = await unitSlot(() => runUnit(unitById[u.id] || u));
+			running.delete(u.id);
+			if (rec && rec.rewind) rewind = rec.rewind;
+			else if (rec && rec.replanned) {
+				report.failures.push({
+					stage: u.id,
+					what: `the unit stopped before its commit, and the decision agent chose ${rec.replanned}`,
+					choice: rec.replanned,
+					reason: `its edits are saved in ${rec.saved}`
+				});
+				taken.delete(u.id);
+				bump();
+			} else if (rec && rec.stopped) {
+				st.broken = u.id;
+				report.stoppedLanes.push({
+					lane,
+					unit: u.id,
+					reason: "the decision agent chose stop, or the edits could not be saved"
+				});
+			}
+		} catch (e) {
+			running.delete(u.id);
+			if (rewindOf(e)) rewind = rewindOf(e);
+			else {
+				const msg = errText(e);
+				report.failedUnits.push({
+					unit: u.id,
+					reason: msg
+				});
+				setDone(u.id, {
+					unit: u.id,
+					failed: true,
+					stopped: true
+				});
+				let r = null;
+				if (!/^(stop|refused):/.test(msg)) try {
+					r = await recover({
+						event: "stopped lane",
+						unit: u.id,
+						lane,
+						wt: wtOf(line),
+						phase: "Implement",
+						design: u.design,
+						what: msg
+					});
+				} catch (e2) {
+					report.failedUnits.push({
+						unit: u.id,
+						reason: errText(e2)
+					});
+				}
+				if (!r || !r.ok) {
+					report.stoppedLanes.push({
+						lane,
+						unit: u.id,
+						reason: msg
+					});
+					st.broken = u.id;
+				} else report.failures.push({
+					stage: u.id,
+					what: `the lane stopped (${msg}); the recovery agent repaired it`,
+					choice: "recovery",
+					reason: r.note
+				});
+			}
+		}
+		if (rewind) await rewindOrStop(u, rewind);
+		let low = false;
+		try {
+			low = (await cleanStep(u.id, u.id, line)).stop;
+		} catch (e) {
+			if (!rewindOf(e)) throw e;
+			low = !await rewindOrStop(u, rewindOf(e));
+		}
+		if (low && !st.broken) st.broken = u.id;
+		if (ONE_LANE && !st.broken && records[u.id] && prAt[u.id]) st.broken = await prStage(u, lane);
+	}
+}
+async function schedule() {
+	for (;;) {
+		const order = startOrder();
+		for (const l of order) if (!laneState[l] && lanes.filter((x) => laneState[x] === "started").length < MAX_LANES) startLane(l);
+		const started = lanes.filter((l) => laneState[l] === "started");
+		const need = started.length > 0 && started.every((l) => waitsOn(l).size > 0 && [...waitsOn(l)].every((m) => !laneState[m])) && order.find((l) => !laneState[l] && started.some((s) => waitsOn(s).has(l)));
+		if (need) {
+			planWarnings.push({
+				after: "the lane queue",
+				warning: `every started lane (${started.join(", ")}) waited for the lane ${need}, which had not started, so it started over the limit of ${MAX_LANES} lanes`
+			});
+			startLane(need);
+			continue;
+		}
+		if (lanes.every((l) => laneState[l] === "ended")) return;
+		await changed;
+	}
+}
+
+// src/implement/main.ts
+async function main() {
+	phase("Setup");
+	const tableCheck = await runTool("check units.json", `node ${TOOLS}/check-units.mjs ${DIR}/units.json ${REPO}`, UNITS_TOOL_SCHEMA, "Setup");
+	if (!tableCheck || !tableCheck.ok) return {
+		started: false,
+		reason: "units.json does not pass its check",
+		errors: tableCheck ? tableCheck.errors : ["the check did not run"]
+	};
+	phase("Setup");
+	await guardAtStart();
+	for (const [id, rec] of Object.entries(input.done || {})) records[id] = {
+		unit: id,
+		lane: rec.lane,
+		sha: rec.sha,
+		extra: rec.extra || "",
+		...rec.subject ? { subject: rec.subject } : {}
+	};
+	phase("Implement");
+	const chain = ONE_LANE ? null : (async () => {
+		for (let i = 0; i < plan.prs.length; i++) {
+			await until(() => plan.prs[i].units.every((id) => records[id]));
+			const pr = plan.prs[i];
+			prStarted.add(pr.id);
+			let ok = false;
+			try {
+				ok = await integrate(pr, i);
+			} catch (e) {
+				report.prs.push({
+					pr: pr.id,
+					branch: pr.branch,
+					integrated: false,
+					note: errText(e)
+				});
+			} finally {
+				held.clear();
+			}
+			prOutcome[i] = ok === true ? "built" : "failed";
+			bump();
+			if (!ok) {
+				for (const [k, later] of plan.prs.slice(i + 1).entries()) {
+					prOutcome[i + 1 + k] = "failed";
+					report.prs.push({
+						pr: later.id,
+						branch: later.branch,
+						integrated: false,
+						note: `not built: ${pr.id} below it failed to integrate`
+					});
+				}
+				bump();
+				break;
+			}
+		}
+	})();
+	await schedule();
+	await Promise.all([...laneRuns, chain]);
+	if (ONE_LANE) {
+		for (const pr of plan.prs) if (!report.prs.some((p) => p.pr === pr.id)) report.prs.push({
+			pr: pr.id,
+			branch: pr.branch,
+			integrated: false,
+			note: "not built: the lane stopped before the last unit of this PR"
+		});
+	}
+	phase("Whole review");
+	const integrated = report.prs.filter((p) => p.integrated === true);
+	const chainNote = () => `The PR branches form a chain: ${integrated.map((p) => `${p.branch} (${p.commits.map((c) => c.unit).join(", ")})`).join(" > ")}. After the fold put every PR branch back on the last commit of its own units.`;
+	const lastPr = integrated.slice(-1)[0];
+	let headCheck = {
+		ok: true,
+		errors: []
+	};
+	if (lastPr && !ONE_LANE) {
+		const d = await run("haiku", `Work in the worktree ${STAGE_WT}. Run git switch --detach ${lastPr.branch} and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
+			label: "head whole",
+			role: "runner",
+			phase: "Whole review",
+			schema: GIT_SCHEMA
+		});
+		if (!d || !d.ok) {
+			headCheck = {
+				ok: false,
+				errors: [`${STAGE_WT} could not be detached at ${lastPr.branch}: ${d ? d.note : "no answer"}`]
+			};
+			report.unresolved.push({
+				stage: "whole",
+				id: "(whole review)",
+				content: "",
+				reason: `the whole review and the final checks did not run: ${headCheck.errors.join("; ")}`
+			});
+		}
+	}
+	if (lastPr && headCheck.ok) {
+		headCheck = await unitCommit(`point ${lastPr.pr} head`, "Whole review", `point ${STAGE_WT} ${lastPr.branch}`, {
+			sha: lastPr.branch,
+			below: integrated.length > 1 ? integrated[integrated.length - 2].branch : BASE,
+			atHead: true,
+			units: lastPr.commits.map((c) => ({
+				unit: c.unit,
+				subject: c.message
+			})),
+			standardsPaths: P.standardsCommitPaths
+		});
+		if (!headCheck.ok) report.unresolved.push({
+			stage: "whole",
+			id: "(whole review)",
+			content: "",
+			reason: `the whole review and the final checks did not run: ${headCheck.errors.join("; ")}`
+		});
+	}
+	if (lastPr && headCheck.ok) {
+		const stage = stageOf();
+		await copyFor("whole", "Whole review");
+		try {
+			await reviewStage({
+				checkAfter: async () => (await checkLoop({
+					foldNote: chainNote(),
+					fb: "whole",
+					id: `whole-o${nextCheckSeq()}`,
+					branch: lastPr.branch,
+					wt: stage.wt,
+					target: stage.target,
+					base: BASE,
+					kind: "pr",
+					phase: "Whole review"
+				}, [], "diagnose")).diagnosed,
+				kind: "whole",
+				fb: "whole",
+				first: "fable",
+				label: "whole",
+				phase: "Whole review",
+				design: [...new Set(plan.units.map((u) => u.design))].join(", "),
+				wt: stage.wt,
+				target: stage.target,
+				base: BASE,
+				diff: `the whole version: git diff ${BASE}..HEAD of this worktree, the PR branches ${integrated.map((p) => p.branch).join(" > ")}`,
+				where: `The head is ${lastPr.branch}. A fixup may belong to a commit of an earlier PR.`,
+				foldNote: `The PR branches form a chain: ${integrated.map((p) => `${p.branch} (${p.commits.map((c) => c.unit).join(", ")})`).join(" > ")}. After the fold put every PR branch back on the last commit of its own units.`
+			});
+		} catch (e) {
+			report.unresolved.push({
+				stage: "whole",
+				id: "(whole review)",
+				content: "",
+				reason: errText(e)
+			});
+		}
+		{
+			let below = BASE;
+			for (const [i, p] of integrated.entries()) {
+				const k = await unitCommit(`point ${p.pr} whole`, "Whole review", `point ${STAGE_WT} ${p.branch}`, {
+					sha: p.branch,
+					below,
+					atHead: i === integrated.length - 1,
+					units: p.commits.map((c) => ({
+						unit: c.unit,
+						subject: c.message
+					})),
+					standardsPaths: P.standardsCommitPaths
+				});
+				if (!k.ok) report.unresolved.push({
+					stage: "chain",
+					id: p.branch,
+					content: "",
+					reason: `after the whole review ${p.branch} does not hold exactly the commits of ${p.pr} on ${below}: ${k.errors.join("; ")}`
+				});
+				below = p.branch;
+			}
+		}
+		try {
+			const fin = await checkLoop({
+				id: "final",
+				fb: "whole",
+				branch: lastPr.branch,
+				wt: stage.wt,
+				target: stage.target,
+				base: BASE,
+				kind: "pr",
+				phase: "Whole review"
+			}, [], "none");
+			report.final = {
+				branch: lastPr.branch,
+				red: fin.red,
+				green: fin.red.length === 0
+			};
+		} catch (e) {
+			report.final = {
+				branch: lastPr.branch,
+				red: [{
+					step: "final",
+					exit: 1,
+					command: errText(e)
+				}],
+				green: false
+			};
+		}
+		try {
+			const log = await run("haiku", `Work in ${REPO}. Read only. For each branch of this chain, in order, run git log --reverse --format=%H%x09%B%x1e <below>..<branch> (<below> is main for the first branch, then the branch before it) and return the commits of every branch (sha, full message): ${JSON.stringify(integrated.map((p) => p.branch))}.`, {
+				label: "commit list",
+				role: "runner",
+				phase: "Whole review",
+				schema: LOG_SCHEMA
+			});
+			if (log) report.finalCommits = log.prs;
+		} catch (e) {
+			report.unresolved.push({
+				stage: "commit list",
+				id: "(list)",
+				content: "",
+				reason: errText(e)
+			});
+		}
+	}
+	phase("Cleanup");
+	try {
+		await cleanupLanes([...lanes, ...madeLines].filter((l) => !cleaned.has(l)), lastPr ? lastPr.branch : "main", true);
+	} catch (e) {
+		report.kept.push({
+			name: "cleanup",
+			place: ROOT,
+			reason: errText(e)
+		});
+	}
+	return {
+		version: input.version,
+		refusedOperations: report.refused,
+		recovery: report.recovery,
+		impossible: report.impossible,
+		planChanges: report.planChanges,
+		planWarnings,
+		refusedRewinds,
+		final: report.final,
+		prs: report.prs,
+		commits: report.finalCommits.length ? report.finalCommits : report.commits,
+		judgments: report.judgments,
+		reportAfterwards: report.reportAfterwards,
+		proposedStandards: report.proposedStandards,
+		escalatedDecisions: report.decisions.filter((d) => d.id !== "(claim)"),
+		claimDecisions: report.decisions.filter((d) => d.id === "(claim)"),
+		consultations: report.consultations,
+		needsMac: report.needsMac,
+		needsSpecs: report.needsSpecs,
+		designDeviations: report.designDeviations,
+		suggestions: report.suggestions,
+		failures: report.failures,
+		leftOutTests: report.leftOutTests,
+		leftOutParts: report.leftOutParts,
+		suppressions: report.suppressions,
+		advice: {
+			count: report.advice.length,
+			records: report.advice
+		},
+		stoppedLanes: report.stoppedLanes,
+		disk: report.disk,
+		bench: report.bench,
+		skippedUnits: report.skipped,
+		skippedByDecision: report.consultations.filter((c) => c.choice === "skip"),
+		cascade: report.cascade,
+		unresolved: report.unresolved,
+		rejectedWithEvidence: report.rejected,
+		failedUnits: report.failedUnits,
+		blockedUnits: report.blocked,
+		deviations: report.deviations,
+		undeclaredDeviations: report.undeclared,
+		unstableSteps: report.unstable,
+		stepWarnings: report.stepWarnings,
+		kept: report.kept,
+		feedbackFailures,
+		readFailures: readFailures.map((x) => ({
+			label: x.label,
+			reasons: x.reasons
+		})),
+		readUnchecked: readUnchecked.map((x) => x.label)
+	};
+}
+return await main();
