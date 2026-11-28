@@ -1,0 +1,69 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import type { Model } from "./limit.ts";
+import type { ReadEntry, ReadResult } from "./reads.ts";
+import { readsText } from "./reads.ts";
+import type { RunOptions } from "./run.ts";
+
+/** The options of a call whose reading is checked. */
+export interface CallOptions extends RunOptions {
+  /** The reading list of the prompt; without it the reply is not checked. */
+  reads?: ReadEntry[];
+}
+
+/** Calls one agent. */
+export type AgentCall<O> = (model: Model, prompt: string, opts: O) => Promise<any>;
+
+/** How a round runs, checks and records a call whose reading is checked. */
+export interface CallForm<O extends CallOptions> {
+  /** Makes the first call, with the round's retry. */
+  run: AgentCall<O>;
+  /** Makes the call again after a failed reading check. */
+  reread: AgentCall<O>;
+  /** Checks the `reads` of a reply; `again` marks the reply of the reread. */
+  check: (opts: O, reads: unknown[] | undefined, again: boolean) => Promise<ReadResult>;
+  /** Records a call whose reply failed the check twice. */
+  failed: (opts: O, reasons: string[]) => void;
+  /** Whether the first reply stopped early to ask, so it is returned unchecked. */
+  asking: (out: any, opts: O) => boolean;
+  /** Whether the reply of the reread stopped early to ask, so it is returned unchecked. */
+  rereadAsking: (out: any) => boolean;
+  /** The words after "Read those files whole now" in the reread request. */
+  rereadHint: string;
+}
+
+/**
+ * Calls one agent and checks the files its reply says it read. A failed check gets one
+ * "<label> reread" call; a second failure is recorded and the reply is used as it is.
+ *
+ * @param form - how the round runs, checks and records the call
+ * @param model - the model of the call
+ * @param prompt - the prompt of the agent
+ * @param opts - the options of the call
+ * @param tail - the text after the reading request at the end of the prompt
+ * @returns the reply that is used, or null when the agent gave none
+ */
+export async function call<O extends CallOptions>(
+  form: CallForm<O>,
+  model: Model,
+  prompt: string,
+  opts: O,
+  tail = "",
+) {
+  const full = prompt + (opts.reads ? readsText(opts.reads) : "") + tail;
+  const out = await form.run(model, full, opts);
+  if (!out) return null;
+  if (!opts.reads || form.asking(out, opts)) return out;
+  const first = await form.check(opts, out.reads, false);
+  if (first.ok) return out;
+  const again = await form.reread(
+    model,
+    `${full}\nYour last reply failed the reading check: ${first.reasons.join("; ")}. Read those files whole now${form.rereadHint}, then do the task again and reply with the full schema.`,
+    { ...opts, label: `${opts.label} reread` },
+  );
+  if (again && form.rereadAsking(again)) return again;
+  const second = again ? await form.check(opts, again.reads, true) : first;
+  if (!second.ok) form.failed(opts, second.reasons);
+  return again || out;
+}

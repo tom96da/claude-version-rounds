@@ -3,8 +3,9 @@
 
 import { limit } from "../../core/limit.ts";
 import { once } from "../../core/run.ts";
+import { checkedCall } from "../call.ts";
 import { ADVISER_RULES, DIR, FLOW, GOAL, REPO, chapterText } from "../config.ts";
-import { READS, checkedCall } from "../reading.ts";
+import { READS } from "../reading.ts";
 
 export const ASK_KINDS = args.askKinds;
 export const ASKS = {

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { once } from "../core/run.ts";
+import { call } from "./asks.ts";
 import { DIR, GOAL, REPO, U, chapterText } from "./config.ts";
-import { call } from "./core/call.ts";
 import { unrouted } from "./fix.ts";
 import {
   UNITS_HEAD,

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { call } from "./call.ts";
 import { CONFIRM_ROUNDS, DIR, SCORE_MIN, SECOND_OPUS_AT, UNIT_ROUNDS } from "./config.ts";
-import { call } from "./core/call.ts";
 import { decide } from "./decide.ts";
 import { fixPass } from "./fix.ts";
 import { readList, readingText } from "./reading.ts";

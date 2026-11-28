@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { call } from "./call.ts";
 import { BENCH_CPUS, DIR, P, PINNED, REST_CPUS, ROOT, TOOL } from "./config.ts";
-import { call } from "./core/call.ts";
 import { fixPass } from "./fix.ts";
 import { benchExec } from "./heavy.ts";
 import { targetOf, wtOf } from "./plan.ts";

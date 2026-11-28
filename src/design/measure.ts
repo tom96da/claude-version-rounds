@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { call } from "./asks.ts";
 import { DIR, FIXER_RULES, FLOW, GOAL, MEASURE_LOOP_MAX, SKIP_MEASURE, U } from "./config.ts";
-import { call } from "./core/call.ts";
 import { decideAll } from "./decide.ts";
 import { applyMeasurePrompt, measurePrompt, measurerHead, measurerReads } from "./prompts.ts";
 import { READS } from "./reading.ts";

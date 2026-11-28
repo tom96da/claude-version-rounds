@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { call } from "./asks.ts";
 import { DIR, FIXER_RULES, FLOW, GOAL } from "./config.ts";
-import { call } from "./core/call.ts";
 import { classifyPrompt, fixPrompt } from "./prompts.ts";
 import { FIX_SCHEMA } from "./schemas.ts";
 import { absorb, fail, live, roundOf } from "./state.ts";

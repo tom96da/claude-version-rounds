@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { call } from "./asks.ts";
 import { DIR, FLOW, GOAL, RECONCILER_MODEL, RECONCILER_RULES, REPO, U } from "./config.ts";
-import { call } from "./core/call.ts";
 import { RECONCILE_SCHEMA } from "./schemas.ts";
 import { live } from "./state.ts";
 

@@ -1,9 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { call } from "./call.ts";
 import { CHECK_ROUNDS, EXPECTED_STEPS, OUT, PINNED, REPO, REST_CPUS, TOOL } from "./config.ts";
 import { advise } from "./core/advice.ts";
-import { call } from "./core/call.ts";
 import { fixPass, settle } from "./fix.ts";
 import { heavy } from "./heavy.ts";
 import { readList, readingText } from "./reading.ts";

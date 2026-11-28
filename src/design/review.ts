@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { call } from "./asks.ts";
 import {
   DIR,
   FLOW,
@@ -11,7 +12,6 @@ import {
   WHOLE_ROUND,
   WHOLE_RULES,
 } from "./config.ts";
-import { call } from "./core/call.ts";
 import { heavy } from "./core/findings.ts";
 import { wholeUnmeasured } from "./measure.ts";
 import { reviewPrompt, wholePrompt } from "./prompts.ts";

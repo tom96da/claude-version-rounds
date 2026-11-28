@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { call } from "./asks.ts";
 import {
   FLOW,
   GOAL,
@@ -11,7 +12,6 @@ import {
   WRITER_RULES,
 } from "./config.ts";
 import { adviceLog } from "./core/advice.ts";
-import { call } from "./core/call.ts";
 import { decideAll, decisions, impossible, reportAfterwards } from "./decide.ts";
 import { fixAll, unrouted } from "./fix.ts";
 import { handoutPass, settle, wholeUnmeasured } from "./measure.ts";

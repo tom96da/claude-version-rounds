@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { oneDecision } from "../core/limit.ts";
+import { call } from "./call.ts";
 import { DIR, RECOVERY_MODEL, REPO, ROOT } from "./config.ts";
 import { consult } from "./consult.ts";
-import { call } from "./core/call.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
 import { unitCommit } from "./core/runner.ts";
 import { plan } from "./plan.ts";
