@@ -1,19 +1,19 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { ended, formProblem, hasBasis, qKey, reportReasons } from "../core/decision.ts";
-import { oneDecision } from "../core/limit.ts";
-import type { Model } from "../core/limit.ts";
+import { NO_ANSWER, createDecider } from "../core/decide.ts";
+import { reportReasons } from "../core/decision.ts";
+import { appendText } from "../core/ledger.ts";
 import type { FromSchema } from "../core/schema.ts";
 import { advise } from "./advice.ts";
 import { call } from "./call.ts";
 import { BENCH_CPUS, DIR, LEDGER, PINNED, REPO, REST_CPUS } from "./config.ts";
 import { heavy } from "./heavy.ts";
 import { args } from "./input.ts";
-import { appendLedger, qSeq } from "./ledger.ts";
+import { LEDGER_PLACE } from "./ledger.ts";
 import { readList, readingText } from "./reading.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
-import { byKeys, report, judged } from "./state.ts";
+import { report, judged } from "./state.ts";
 
 /** A question for the decision agent. */
 export interface ImplementQuestion {
@@ -93,7 +93,7 @@ ${earlier && earlier.length ? "Decisions already taken in this run for " + q.uni
 ${results ? "Measurement results and advice so far:\n" + results : ""}
 ${extra || ""}
 ${q.claim ? 'This question is a claim of a reviewer: the change of the code goes in "codeChange", empty when the code already follows the behaviour.' : ""}
-Name the kind of the question in "questionKind".
+Name the kind of the question in "questionKind".${appendText(LEDGER_PLACE, q.unit, q.question)}
 Final reply: the schema.`;
 
 export const measurePrompt = (
@@ -106,97 +106,52 @@ The requests: ${JSON.stringify(requests)}.${PINNED ? ` Run them under taskset -c
 The artifact directory: ${DIR}. The results file: ${DIR}/measure-results-impl-${tag}.md.
 Final reply: the schema.`;
 
-/** A question that was decided in this run gets the same answer again, without a new agent. */
-export const decidedQ = new Map<string, ImplementDecision>();
-
-export const decide = (q: ImplementQuestion) =>
-  oneDecision(async () => {
-    const seen = decidedQ.get(qKey(q.question));
-    if (seen) return seen;
-    const earlier = [...decidedQ.values()]
-      .filter((x) => x.unit === q.unit)
-      .map((x) => ({ question: x.question, decision: x.decision }))
-      .sort(byKeys("question"));
-    const qn = (qSeq[q.unit] = (qSeq[q.unit] || 0) + 1);
-    let results = "";
-    let d: DecideAnswer | null = null;
-    for (let round = 0; round <= 2; round++) {
-      const last = round === 2;
-      const end = last
-        ? 'No more measurement or advice: answer outcome "decided" or "impossible".'
-        : "";
-      const ask = (model: Model, extra: string, label: string) =>
-        call(model, decidePrompt(q, results, extra, earlier), {
-          label,
-          role: "decider",
-          schema: last ? DECIDE_LAST : DECIDE_SCHEMA,
-          reads: readList("decider", q.fb),
-        });
-      d = await ask("opus", end, `decide ${q.unit} ${round}`);
-      // an answer that cites nothing and measured nothing, or a provisional one on what can be read or measured here,
-      // is decided again by Fable
-      if (d && ended(d.outcome) && (!hasBasis(d) || d.provisional) && !d.needsMac) {
-        const f = await ask(
-          "fable",
-          `${end}\nAn Opus agent answered "${d.decision}" ${d.provisional ? "provisionally" : "without a quoted passage or a measurement"} (${d.basis}). Find the basis (read the standard or the source, or measure) and decide again.`,
-          `decide ${q.unit} ${round} fable`,
-        );
-        if (f) d = f;
-      }
-      const problem = formProblem(d, q.kind === "deviation");
-      if (problem) {
-        const again = await ask(
-          "opus",
-          `${end}\nYour answer did not take the required form: ${problem}. Answer again in that form.`,
-          `decide ${q.unit} ${round} form`,
-        );
-        if (again) d = again;
-      }
-      if (!d || ended(d.outcome)) break;
-      if (d.outcome === "advice") {
-        const a = await advise(
-          `decision ${q.unit}`,
-          REPO,
-          "design gap",
-          d.adviceRequest || q.question,
-          `The question: ${q.question} ${q.context || ""} The design: ${q.design || ""}`,
-          q.fb,
-        );
-        results += `\nAdvice of the adviser on "${d.adviceRequest || q.question}": ${a ? a.advice + " (basis: " + a.basis + ")" : "no answer"}`;
-        continue;
-      }
-      const tag = `${q.unit.replace(/[^A-Za-z0-9]+/g, "-")}-q${qn}-${round}`;
-      const m = await heavy(() =>
-        call("measure", measurePrompt(d?.measureRequests, tag, q.fb), {
-          reads: readList("measurer", q.fb),
-          label: `measure ${tag}`,
-          role: "measurer",
-          schema: MEASURE_SCHEMA,
-        }),
-      );
-      results += m
-        ? `\nMeasurement results: ${m.resultFile} (answered ${m.answered}, failed ${JSON.stringify(m.failed)})`
-        : "\nThe measurement failed.";
-      if (m) for (const n of m.needsMac) report.needsMac.push({ unit: q.unit, ...n });
-    }
-    if (!d)
-      d = {
-        outcome: "decided",
-        decision: "no answer: decide by DEFAULT of the rules of the decision agent",
-        basis: "the decision agent failed",
-        citations: [],
-        measurements: [],
-        provisional: true,
-        needsMac: false,
-        importantKind: "",
-        designChange: "",
-        questionKind: "",
-        approval: "",
-        options: [],
-        units: [],
-        proposedStandard: "",
-      };
-    const lg = await appendLedger(q, d, reportReasons(false, d));
+/** Decides a question of a unit or a stage; the same question gets the same decision again. */
+export const decide = createDecider<ImplementQuestion, DecideAnswer, ImplementDecision>({
+  scope: (q) => q.unit,
+  label: (q, _n, round, suffix) => `decide ${q.unit} ${round}${suffix ? ` ${suffix}` : ""}`,
+  ask: (model, q, o) =>
+    call(model, decidePrompt(q, o.results, o.extra, o.earlier), {
+      label: o.label,
+      role: "decider",
+      schema: o.last ? DECIDE_LAST : DECIDE_SCHEMA,
+      reads: readList("decider", q.fb),
+    }),
+  // an answer that needs a Mac cannot find its basis here, so Fable is not asked
+  fableWanted: (d) => !d.needsMac,
+  needsApproval: (q) => q.kind === "deviation",
+  advise: async (q, d) => {
+    const a = await advise(
+      `decision ${q.unit}`,
+      REPO,
+      "design gap",
+      d.adviceRequest || q.question,
+      `The question: ${q.question} ${q.context || ""} The design: ${q.design || ""}`,
+      q.fb,
+    );
+    return `\nAdvice of the adviser on "${d.adviceRequest || q.question}": ${a ? a.advice + " (basis: " + a.basis + ")" : "no answer"}`;
+  },
+  measure: async (q, d, n, round) => {
+    const tag = `${q.unit.replace(/[^A-Za-z0-9]+/g, "-")}-q${n}-${round}`;
+    const m = await heavy(() =>
+      call("measure", measurePrompt(d.measureRequests, tag, q.fb), {
+        reads: readList("measurer", q.fb),
+        label: `measure ${tag}`,
+        role: "measurer",
+        schema: MEASURE_SCHEMA,
+      }),
+    );
+    if (m) for (const x of m.needsMac) report.needsMac.push({ unit: q.unit, ...x });
+    return m
+      ? `\nMeasurement results: ${m.resultFile} (answered ${m.answered}, failed ${JSON.stringify(m.failed)})`
+      : "\nThe measurement failed.";
+  },
+  fallback: { ...NO_ANSWER, needsMac: false, designChange: "", units: [], options: [] },
+  ledger: LEDGER_PLACE,
+  from: (q) => q.unit,
+  ledgerLabel: (q) => `ledger ${q.unit}`,
+  decisionOf: (e) => e.decision,
+  toEntry: (q, d, lg) => {
     const verified = !!(lg && lg.basisVerified);
     // "impossible" holds only on a verified basis; otherwise it is an ordinary provisional decision that keeps the feature
     const isImpossible = d.outcome === "impossible" && verified && !d.provisional;
@@ -236,7 +191,7 @@ export const decide = (q: ImplementQuestion) =>
         ...(out.designChange ? { designChange: out.designChange } : {}),
         ...(verified
           ? {}
-          : { unverified: lg ? lg.unverified : ["the ledger call gave no answer"] }),
+          : { unverified: lg ? lg.unverified : ["the decision was not appended to the record"] }),
       });
     if (isImpossible)
       report.impossible.push({
@@ -257,6 +212,6 @@ export const decide = (q: ImplementQuestion) =>
         question: q.question,
         decision: d.decision,
       });
-    decidedQ.set(qKey(q.question), out);
     return out;
-  });
+  },
+});

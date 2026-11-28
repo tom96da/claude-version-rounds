@@ -266,7 +266,7 @@ export const checkCandidate = async (
 };
 /**
  * A checked change becomes the plan: the derived values are computed again, and the change goes to
- * the decision record (the caller holds oneDecision) and to the end report
+ * the decision record and to the end report; the caller is a consultation, which runs alone
  */
 export const applyPlan = async (p: Checked, t: Ticket, d: PlanAnswer) => {
   plan.units = p.cand.units;

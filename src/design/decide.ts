@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { formProblem, hasBasis, qKey, reportReasons } from "../core/decision.ts";
-import { oneDecision } from "../core/limit.ts";
+import { NO_ANSWER, createDecider } from "../core/decide.ts";
+import { qKey, reportReasons } from "../core/decision.ts";
 import type { Model } from "../core/limit.ts";
 import type { WithSchema } from "../core/run.ts";
 import { advise } from "./advice.ts";
@@ -20,8 +20,8 @@ import {
   environmentsText,
 } from "./config.ts";
 import { fixCall, unrouted } from "./fix.ts";
-import type { DecideReply, LedgerAnswer } from "./ledger.ts";
-import { appendLedger, qSeq } from "./ledger.ts";
+import type { DecideReply } from "./ledger.ts";
+import { LEDGER_PLACE } from "./ledger.ts";
 import { applyPrompt, decidePrompt, measurerHead, measurerReads } from "./prompts.ts";
 import { sharedQ } from "./reconcile.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
@@ -76,16 +76,18 @@ export interface DesignDecision {
 }
 
 /** An answer of the decision agent, or the default when it gave none. */
-type DecideAnswer = LedgerAnswer & Partial<DecideReply>;
+type DecideAnswer = Omit<Partial<DecideReply>, "questionKind"> & {
+  questionKind?: DecideReply["questionKind"] | "";
+  outcome: DecideReply["outcome"];
+  decision: string;
+  basis: string;
+};
 
 export const decisions: DesignDecision[] = [];
 export const impossible: DesignDecision[] = [];
 export const reportAfterwards: DesignDecision[] = [];
-export const decidedQ = new Map<string, DesignDecision>();
 /**
- * Opus decides; an answer with no citation and no measurement, or a provisional one, is decided
- * again by Fable. A question asked before gets the earlier decision without a new agent. The
- * decision agent reads the rules of its role and its project rules; the reading is checked like
+ * The decision agent reads the rules of its role and its project rules; the reading is checked like
  * that of a designer.
  */
 export const DECIDER_READS = [
@@ -104,115 +106,70 @@ export const askDecider = <const S extends object>(
     role: "decider",
     reads: [...DECIDER_READS, GOAL].map((file) => ({ file })),
   });
-export const decide = (q: DesignQuestion) =>
-  oneDecision(async () => {
-    const seen = decidedQ.get(qKey(q.question));
-    if (seen) return seen;
-    const n = (qSeq[q.letter] = (qSeq[q.letter] || 0) + 1);
-    const earlier = decisions
-      .filter((x) => x.design === q.letter)
-      .map((x) => ({ question: x.question, decision: x.decision }));
-    // "advice" asks the adviser and "measure" measures for the design now (or, with
-    // skipMeasure, decides provisionally without it); then the question is asked again, at most 3 rounds, the last one
-    // can only decide.
-    let d: DecideAnswer | null = null;
-    let results = "";
-    const measureRequests: DecideReply["measureRequests"] = [];
-    let noMeasure = false;
-    for (let round = 1; round <= 3; round++) {
-      const last = round === 3;
-      const tag = `decide ${q.letter} ${n}${round > 1 ? ` round${round}` : ""}`;
-      const extra =
-        results +
-        (last ? '\nNo more measurement or advice: answer outcome "decided" or "impossible".' : "");
-      d = await askDecider("opus", decidePrompt(q, extra, earlier), {
-        label: tag,
-        letter: q.letter,
-        schema: last ? DECIDE_LAST : DECIDE_SCHEMA,
-      });
-      if (d && ["decided", "impossible"].includes(d.outcome) && (!hasBasis(d) || d.provisional)) {
-        const f = await askDecider(
-          "fable",
-          decidePrompt(
-            q,
-            `${extra}\nAn Opus agent answered "${d.decision}" ${d.provisional ? "provisionally" : "without a quoted passage or a measurement"} (${d.basis}). Find the basis (read the standard or the source, or a measure-results file) and decide again.`,
-            earlier,
-          ),
-          { label: `${tag} fable`, letter: q.letter, schema: last ? DECIDE_LAST : DECIDE_SCHEMA },
-        );
-        if (f) d = f;
-      }
-      const problem = formProblem(d, false);
-      if (problem) {
-        const again = await askDecider(
-          "opus",
-          decidePrompt(
-            q,
-            `${extra}\nYour answer did not take the required form: ${problem}. Answer again in that form.`,
-            earlier,
-          ),
-          { label: `${tag} form`, letter: q.letter, schema: last ? DECIDE_LAST : DECIDE_SCHEMA },
-        );
-        if (again) d = again;
-      }
-      if (!d || ["decided", "impossible"].includes(d.outcome)) break;
-      if (last) {
-        d = { ...d, outcome: "decided", provisional: true };
-        break;
-      }
-      if (d.outcome === "advice") {
-        const a = await advise(
-          q.letter,
-          `decision ${q.letter}`,
-          "code reading",
-          d.adviceRequest || q.question,
-          `The question: ${q.question} ${q.context || ""}`,
-        );
-        results += `\nAdvice of the adviser on "${d.adviceRequest || q.question}": ${a ? a.advice + " (basis: " + a.basis + ")" : "no answer"}`;
-        continue;
-      }
-      measureRequests.push(...(d.measureRequests || []));
-      if (SKIP_MEASURE) {
-        noMeasure = true;
-        results += `\nMeasuring is off in this run: the requests ${JSON.stringify(d.measureRequests || [])} are not measured; decide provisionally without them.`;
-        continue;
-      }
-      const m = await call(
-        "measure",
-        `${measurerHead}
+/** The requests of each question that were not measured, with measuring off. */
+const unmeasured = new Map<string, NonNullable<DecideReply["measureRequests"]>>();
+/**
+ * Decides a question of a design. "advice" asks the adviser and "measure" measures for the design
+ * now, or, with skipMeasure, decides provisionally without it.
+ */
+export const decide = createDecider<DesignQuestion, DecideAnswer, DesignDecision>({
+  scope: (q) => q.letter,
+  label: (q, n, round, suffix) =>
+    `decide ${q.letter} ${n}${round > 0 ? ` round${round + 1}` : ""}${suffix ? ` ${suffix}` : ""}`,
+  ask: (model, q, o) =>
+    askDecider(model, decidePrompt(q, o.results + o.extra, o.earlier), {
+      label: o.label,
+      letter: q.letter,
+      schema: o.last ? DECIDE_LAST : DECIDE_SCHEMA,
+    }),
+  fableWanted: () => true,
+  needsApproval: () => false,
+  advise: async (q, d) => {
+    const a = await advise(
+      q.letter,
+      `decision ${q.letter}`,
+      "code reading",
+      d.adviceRequest || q.question,
+      `The question: ${q.question} ${q.context || ""}`,
+    );
+    return `\nAdvice of the adviser on "${d.adviceRequest || q.question}": ${a ? a.advice + " (basis: " + a.basis + ")" : "no answer"}`;
+  },
+  measure: async (q, d, n) => {
+    if (SKIP_MEASURE) {
+      const k = qKey(q.question);
+      unmeasured.set(k, [...(unmeasured.get(k) || []), ...(d.measureRequests || [])]);
+      return `\nMeasuring is off in this run: the requests ${JSON.stringify(d.measureRequests || [])} are not measured; decide provisionally without them.`;
+    }
+    const m = await call(
+      "measure",
+      `${measurerHead}
 Case: requests of the decision agent for design ${q.letter}. The requests: ${JSON.stringify(d.measureRequests || [])}. The measure-requests file is ${DIR}/measure-requests-${q.letter}.md. Write the answers to ${DIR}/measure-results-decide${n}-${q.letter}.md.${environmentsText}
 Final reply: the schema.`,
-        {
-          label: `measure ${q.letter} decide${n}`,
-          role: "measurer",
-          schema: MEASURE_SCHEMA,
-          letter: q.letter,
-          reads: measurerReads,
-        },
-      );
-      if (m)
-        for (const x of m.notMeasured)
-          if (x.handout && !handout.some((y) => y.design === q.letter && y.id === x.id))
-            handout.push({ design: q.letter, id: x.id, why: x.why });
-      results += m
-        ? `\nMeasurement results: ${m.resultFile} (answered ${m.answered}, not measured ${JSON.stringify(m.notMeasured)})`
-        : "\nThe measurement failed.";
-    }
-    // When the decision agent fails, the default is DEFAULT of its rules (provisional).
-    if (!d)
-      d = {
-        outcome: "decided",
-        decision: "no answer: follow DEFAULT of the rules of the decision agent",
-        basis: "the decision agent failed",
-        citations: [],
-        measurements: [],
-        provisional: true,
-        importantKind: "",
-        proposedStandard: "",
-        designs: [],
-      };
-    const lg = await appendLedger(q, d, `ledger ${q.letter} ${n}`);
+      {
+        label: `measure ${q.letter} decide${n}`,
+        role: "measurer",
+        schema: MEASURE_SCHEMA,
+        letter: q.letter,
+        reads: measurerReads,
+      },
+    );
+    if (m)
+      for (const x of m.notMeasured)
+        if (x.handout && !handout.some((y) => y.design === q.letter && y.id === x.id))
+          handout.push({ design: q.letter, id: x.id, why: x.why });
+    return m
+      ? `\nMeasurement results: ${m.resultFile} (answered ${m.answered}, not measured ${JSON.stringify(m.notMeasured)})`
+      : "\nThe measurement failed.";
+  },
+  fallback: { ...NO_ANSWER, designs: [] },
+  ledger: LEDGER_PLACE,
+  from: (q) => `design ${q.letter} (${q.kind})`,
+  ledgerLabel: (q, n) => `ledger ${q.letter} ${n}`,
+  decisionOf: (e) => e.decision,
+  toEntry: (q, d, lg) => {
     const verified = !!(lg && lg.basisVerified);
+    const notMeasured = unmeasured.get(qKey(q.question)) || [];
+    const noMeasure = SKIP_MEASURE && notMeasured.length > 0;
     // "impossible" holds only on a verified basis; otherwise it is an ordinary provisional decision
     // that keeps the feature (conservative).
     const isImpossible = d.outcome === "impossible" && verified && !d.provisional;
@@ -236,14 +193,18 @@ Final reply: the schema.`,
           : [q.letter],
       provisional: !!d.provisional || !verified || noMeasure || q.kind === "unmeasurable",
       // requests the decision asked for and that were not measured here (the fixer appends them to the design's requests)
-      measureRequests: noMeasure ? measureRequests : [],
-      unverified: verified ? [] : lg ? lg.unverified : ["the ledger agent gave no answer"],
+      measureRequests: noMeasure ? notMeasured : [],
+      unverified: verified
+        ? []
+        : lg
+          ? lg.unverified
+          : ["the decision was not appended to the record"],
       importantKind: d.importantKind || "",
       questionKind: d.questionKind || "",
       approval: d.approval || "",
       options: d.options || [],
       proposedStandard: d.proposedStandard || "",
-      ledger: lg && lg.entry ? `${LEDGER} ${lg.entry}` : null,
+      ledger: lg ? `${LEDGER} ${lg.entry}` : null,
       reportAfterwards: [],
     };
     // "report afterwards" (roles/decider.md): the decision is applied; the owner reads it at the end, with the reasons
@@ -251,9 +212,9 @@ Final reply: the schema.`,
     decisions.push(entry);
     if (isImpossible) impossible.push(entry);
     if (entry.reportAfterwards.length) reportAfterwards.push(entry);
-    decidedQ.set(qKey(q.question), entry);
     return entry;
-  });
+  },
+});
 
 /**
  * The questions of a moment: open questions of writers and fixers, agents that failed twice,
@@ -329,8 +290,10 @@ export async function decideAll(tick: number, final: boolean) {
     if (!qs.length) return any;
     any = true;
     const toApply = new Map<DesignState, DesignDecision[]>();
-    for (const q of qs) {
-      const d = await decide(q);
+    // the questions are decided at once; the same question asked twice gets one decision
+    const ds = await Promise.all(qs.map((q) => decide(q)));
+    for (const [i, q] of qs.entries()) {
+      const d = ds[i];
       if (!q.apply) continue;
       const targets = d.design === q.letter ? d.designs : [q.letter];
       for (const x of targets) {

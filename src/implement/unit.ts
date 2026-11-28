@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { oneDecision, oneFile } from "../core/limit.ts";
+import { oneFile } from "../core/limit.ts";
 import { run } from "../core/run.ts";
 import type { FromSchema } from "../core/schema.ts";
 import { advise } from "./advice.ts";
@@ -495,9 +495,7 @@ Final reply: the schema (the commands you ran with their exit codes).`,
         provisional: !au,
         measurements: au && au.resultFile ? [{ id: `audit-${u.id}`, file: au.resultFile }] : [],
       };
-      await oneDecision(async () =>
-        judged("no-change audit", u.id, aq.question, ad.decision, ad, await appendLedger(aq, ad)),
-      );
+      judged("no-change audit", u.id, aq.question, ad.decision, ad, await appendLedger(aq, ad));
       if (au && au.confirmed) {
         await rescue({
           wt: wtOf(line),

@@ -1,6 +1,8 @@
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+
+import { deciderAppends, verifyOutput } from "../ledger-mock.mjs";
 // every scenario; run-all.sh runs them all (the oneLane ones on the one-lane table below)
 const SCENARIOS = [
   "clean",
@@ -366,8 +368,8 @@ const CHOICE = {
   fixLimitContinue: "continue",
 };
 const removes = [];
-let ledgerActive = 0,
-  ledgerOverlap = 0;
+// the entries appended to the decision record, by a decision agent or by a runner
+let appends = 0;
 const prompts = [];
 // the reply of every call, in the order of the replies
 const replies = [];
@@ -611,9 +613,23 @@ const readsOf = (prompt) =>
   JSON.parse(/<<'READS_JSON'\n(.*)\nREADS_JSON/s.exec(prompt)?.[1] || "{}");
 const SHORT = [{ file: args.rules.common[0], linesRead: 3, totalLines: 58, quote: "a line" }];
 const WHOLE = [{ file: args.rules.common[0], linesRead: 58, totalLines: 58, quote: "a line" }];
+// the output of verify-basis.mjs on an input; every basis of the scenario unverified fails
+const verifyOf = (inp, entry) => {
+  const v = verifyOutput(inp, entry);
+  return scenario === "unverified" ? { ...v, ok: false } : v;
+};
 const agent = async (prompt, opts) => {
   events.push({ start: opts.label });
-  const r = await agent0(prompt, opts);
+  let r = await agent0(prompt, opts);
+  // the decision agent appends its own decision when its prompt tells it to
+  if (opts.label.startsWith("decide ")) {
+    const a = deciderAppends(prompt, r, () => `D${++appends}`);
+    r = a.reply;
+    if (a.input) {
+      ledgerInputs.push({ l: opts.label, inp: a.input });
+      r = { ...r, ledger: verifyOf(a.input, r.ledger.entry) };
+    }
+  }
   replies.push({ l: opts.label, r });
   events.push({
     reply: opts.label,
@@ -713,11 +729,6 @@ const agent0 = async (prompt, opts) => {
   }
   calls[l.split(" ")[0]] = (calls[l.split(" ")[0]] || 0) + 1;
   prompts.push({ l, prompt, opts });
-  // two ledger appends at once could pick the same entry id
-  if (l.startsWith("ledger")) {
-    if (ledgerActive) ledgerOverlap++;
-    ledgerActive++;
-  }
   const isBench = l.startsWith("bench ");
   const hv = isHeavy(l);
   if (isBench) {
@@ -1554,36 +1565,23 @@ const agent0 = async (prompt, opts) => {
         proposedStandard: scenario === "important" ? "a 1 ms floor" : "",
         codeChange: scenario === "claim" ? "change the code" : "",
       };
-    // the ledger agent returns the output of verify-basis.mjs, run on the basis in its prompt
+    // the runner returns the output of verify-basis.mjs, run on the basis in its prompt
     if (l.startsWith("ledger")) {
       const m =
-        /\nnode \S+\/verify-basis\.mjs \S+ --append \S+ <<'UNIT_JSON'\n(.*)\nUNIT_JSON/s.exec(
+        /\nnode \S+\/verify-basis\.mjs \S+ --append \S+ <<'BASIS_JSON'\n(.*)\nBASIS_JSON/s.exec(
           prompt,
         );
       if (!m) globalThis.__noCheck = 1;
       const inp = m ? JSON.parse(m[1]) : {};
       ledgerInputs.push({ l, inp });
-      const weak =
-        scenario === "unverified" || (inp.citations || []).some((c) => c.quote === "WEAK quote");
-      return weak
-        ? {
-            ok: false,
-            errors: [],
-            items: [{ item: "dom.bs:1", ok: false, reason: "the quote is not on that line" }],
-            entry: "D" + calls.ledger,
-          }
-        : {
-            ok: true,
-            errors: [],
-            items: [{ item: "x", ok: true, reason: "" }],
-            entry: "D" + calls.ledger,
-          };
+      // a basis without items holds here, so the scenarios of the runner need no citation
+      const v = verifyOf(inp, `D${++appends}`);
+      return v.items.length ? v : { ...v, ok: scenario !== "unverified" };
     }
     if (l.startsWith("advicelog ")) return { ok: true, note: "" };
     throw new Error("unmocked label " + l);
   } finally {
     if (writes) fileActive--;
-    if (l.startsWith("ledger")) ledgerActive--;
     active--;
     if (hv) heavyRunning--;
     if (isBench) benchRunning--;
@@ -1735,11 +1733,7 @@ if (
   scenario === "important" &&
   (asked("question") !== "important kind" ||
     out.proposedStandards.length !== 1 ||
-    !ledgerInputs.some(
-      (x) =>
-        x.inp.entry.reportAfterwards.join() === "important kind" &&
-        x.inp.entry.importantKind === "public API",
-    ))
+    !ledgerInputs.some((x) => x.inp.entry.importantKind === "public API"))
 ) {
   console.log("NOT LISTED", out.reportAfterwards);
   process.exit(1);
@@ -1884,7 +1878,6 @@ if (
 )
   bad("DEVIATION REJECT");
 // review fixes
-if (ledgerOverlap) bad("LEDGER OVERLAP");
 if (globalThis.__noCheck) bad("NO MECHANICAL CHECK");
 if (scenario === "nochangeLoop" && (calls.audit > 5 || !calls.consult))
   bad("AUDIT LOOP " + calls.audit);
@@ -2172,7 +2165,7 @@ if (
 if (Object.keys(out).slice(1, 4).join() !== "refusedOperations,recovery,impossible")
   bad("RECOVERY NOT FIRST " + Object.keys(out).slice(0, 4));
 if (
-  out.judgments.length !== (calls.ledger || 0) ||
+  out.judgments.length !== appends ||
   out.judgments.some((j) => !/DECISIONS|none\.md D\d+$/.test(j.recorded))
 )
   bad("JUDGMENTS " + JSON.stringify(out.judgments.slice(0, 2)));
@@ -2236,6 +2229,17 @@ if (
   bad("UNCHECKED READ NOT REPORTED " + JSON.stringify(out.readUnchecked));
 if (scenario !== "readcheckNoAnswer" && out.readUnchecked?.length)
   bad("READ UNCHECKED " + JSON.stringify(out.readUnchecked));
+// the decision agent appends its own decision; a runner appends only the default of a decision agent without an answer
+if (
+  scenario === "important" &&
+  (labels.includes("ledger A-1") || !ledgerInputs.some((x) => x.l.startsWith("decide A-1 ")))
+)
+  bad("DECISION NOT APPENDED BY ITS AGENT " + labels.filter((x) => x.includes("A-1")));
+if (
+  scenario === "noAnswerRunner" &&
+  !ledgerInputs.some((x) => x.l === "ledger A-1" && x.inp.entry.provisional)
+)
+  bad("DEFAULT NOT APPENDED BY THE RUNNER " + labels.filter((x) => x.includes("A-1")));
 // a runner and the decision agent that give no answer are run once more; the answer of the retry is used
 if (
   scenario === "retryRunner" &&
@@ -2707,8 +2711,7 @@ if (out.cascade.some((c) => !out.skippedByDecision.some((x) => x.unit === c.skip
 // the fourth reason of "report afterwards": a decision that changes the purpose or the specification of a design
 if (
   scenario === "designChange" &&
-  (asked("question") !== "design change" ||
-    !ledgerInputs.some((x) => x.inp.entry.reportAfterwards.join() === "design change"))
+  (asked("question") !== "design change" || !ledgerInputs.some((x) => x.inp.entry.designChange))
 )
   bad("DESIGN CHANGE NOT REPORTED " + JSON.stringify(out.reportAfterwards));
 // two failures of one agent: after the retry the recovery role is called; when it finds the work cannot go on, the lane stops

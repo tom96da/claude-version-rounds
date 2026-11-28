@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { appendedText } from "./ledger.ts";
 import type { Model } from "./limit.ts";
 import type { ReadEntry, ReadResult } from "./reads.ts";
 import { readsText } from "./reads.ts";
@@ -67,7 +68,7 @@ export async function call<O extends CallOptions, const S extends object>(
   if (first.ok || !first.ran) return out;
   const again = await form.run(
     model,
-    `${full}\nYour last reply failed the reading check: ${first.reasons.join("; ")}. Read those files whole now${form.rereadHint}, then do the task again and reply with the full schema.`,
+    `${full}\nYour last reply failed the reading check: ${first.reasons.join("; ")}. Read those files whole now${form.rereadHint}, then do the task again and reply with the full schema.${appendedText(out)}`,
     { ...opts, label: `${opts.label} reread` },
   );
   if (again === null) {

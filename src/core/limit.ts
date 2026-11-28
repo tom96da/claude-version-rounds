@@ -38,8 +38,5 @@ export const slots: Record<Model, Gate> = {
   measure: limit(2),
 };
 
-/** Every decision and its ledger append run one at a time, so two appends never pick one id. */
-export const oneDecision = limit(1);
-
 /** Every file a runner writes for the script is written under this one lock. */
 export const oneFile = limit(1);

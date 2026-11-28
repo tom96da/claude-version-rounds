@@ -237,7 +237,7 @@ export const judged = (
     citations?: { file: string; line?: number; quote: string }[];
     measurements?: { id: string; file: string }[];
   },
-  lg: { ok?: boolean; entry?: string } | null,
+  lg: { entry: string } | null,
 ) =>
   report.judgments.push({
     kind,
@@ -247,8 +247,7 @@ export const judged = (
     basis: d.basis || "",
     quotes: (d.citations || []).map((c) => `${c.file}${c.line ? ":" + c.line : ""} "${c.quote}"`),
     measurements: (d.measurements || []).map((m) => `${m.id} (${m.file})`),
-    recorded:
-      lg && lg.ok ? `${LEDGER} ${lg.entry || ""}`.trim() : "not recorded: the ledger call failed",
+    recorded: lg ? `${LEDGER} ${lg.entry}` : "not recorded: the ledger call failed",
   });
 /** The branches, worktrees and remote at the start of the run. */
 export interface Snapshot {

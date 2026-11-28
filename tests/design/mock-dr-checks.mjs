@@ -7,7 +7,15 @@ const SCHEDULE = ["sonnet", "sonnet", "opus", "sonnet", "fable", "sonnet", "sonn
 const readsExpected = (prompt) =>
   JSON.parse(/<<'READS_JSON'\n(.*)\nREADS_JSON/s.exec(prompt || "")?.[1] || "{}").expected || [];
 
-export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases = [] }) {
+export function extraChecks({
+  calls,
+  out,
+  U,
+  letterOf,
+  args = {},
+  declaredPhases = [],
+  superseded = new Set(),
+}) {
   const results = [];
   const check = (name, bad) => results.push([name, !bad.length, bad.join(", ")]);
   const pre = args.skipWrite ? (args.designs || []).map((d) => d.letter) : [];
@@ -242,7 +250,17 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   check("disputedRecorded", dBad);
   // ---------- the decision agent (owner, 2026-11-19) ----------
   const decideCalls = calls.filter((c) => /^decide \S+ \d+$/.test(c.label));
-  const ledgers = calls.filter((c) => c.label.startsWith("ledger "));
+  // the appends to the decision record: a decision agent whose reply carries "ledger", or the runner after it
+  const keyOf = (label) => (/^(?:decide|ledger) (\S+ \d+)/.exec(label) || [])[1];
+  const ledgers = calls.filter((c) =>
+    c.label.startsWith("ledger ")
+      ? c.reply
+      : c.label.startsWith("decide ") && c.reply?.ledger?.entry,
+  );
+  const ledgerOf = (label) => ledgers.filter((l) => keyOf(l.label) === keyOf(label)).at(-1);
+  const entryOf = (l) => (l.label.startsWith("ledger ") ? l.reply : l.reply.ledger).entry;
+  const verifiedBy = (l) =>
+    (l?.label.startsWith("ledger ") ? l.reply : l?.reply.ledger)?.ok === true;
   const qOf = (c) => /Question from design (\S+) \((\w+)\): (.*)/.exec(c.prompt) || [];
   const norm = (t) => String(t).trim().replace(/\s+/g, " ").toLowerCase();
 
@@ -269,29 +287,27 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
     ...((out?.unrouted || []).length ? ["unrouted findings left undecided"] : []),
   ]);
 
-  // oneDecisionPerQuestion: a question text is decided by one Opus call, followed by exactly one ledger append
+  // oneDecisionPerQuestion: a question text is decided by one Opus call, and appended once, by the decision agent or
+  // by the runner when the agent did not
   const qBad = [];
   const seenQ = new Map();
   for (const c of decideCalls) {
     const k = norm(qOf(c)[3]);
     if (seenQ.has(k)) qBad.push(`"${qOf(c)[3]}" decided by ${seenQ.get(k)} and ${c.label}`);
     seenQ.set(k, c.label);
-    const tail = c.label.slice("decide ".length);
-    const lg = ledgers.filter((l) => l.label === `ledger ${tail}`);
-    if (lg.length !== 1) qBad.push(`${c.label}: ${lg.length} ledger appends`);
+    // an entry that a later one superseded does not count
+    const lg = new Set(
+      ledgers
+        .filter((l) => keyOf(l.label) === keyOf(c.label))
+        .map(entryOf)
+        .filter((e) => !superseded.has(e)),
+    );
+    if (lg.size !== 1) qBad.push(`${c.label}: ${lg.size} appends`);
   }
-  if (ledgers.length !== decideCalls.length)
-    qBad.push(`${ledgers.length} ledger appends for ${decideCalls.length} decisions`);
+  const appended = new Set(ledgers.map(entryOf).filter((e) => !superseded.has(e))).size;
+  if (appended !== decideCalls.length)
+    qBad.push(`${appended} appends for ${decideCalls.length} decisions`);
   check("oneDecisionPerQuestion", qBad);
-
-  // decisionsSerial: no decide or ledger call starts while another decision's call is running
-  const dc = calls.filter((c) => /^(decide|ledger) /.test(c.label));
-  const sBad2 = [];
-  for (const a of ledgers)
-    for (const b of dc)
-      if (b !== a && b.start > a.start && b.start < a.end)
-        sBad2.push(`${b.label} starts during ${a.label}`);
-  check("decisionsSerial", sBad2);
 
   // everyQuestionDecidedAndApplied: each open question of a reply is decided (or gets an earlier decision), and every
   // decision that is not a failure is applied by a "fix X r<N> decisions" call of each live target after its ledger
@@ -309,8 +325,7 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
     for (const x of new Set(targets)) {
       if (!allWritten.includes(x)) continue;
       const dcall = decideCalls.find((c) => norm(qOf(c)[3]) === norm(d.question));
-      const lg =
-        dcall && ledgers.find((l) => l.label === `ledger ${dcall.label.slice("decide ".length)}`);
+      const lg = dcall && ledgerOf(dcall.label);
       const apply = calls.find(
         (c) =>
           new RegExp(`^fix ${x} r\\d+ decisions$`).test(c.label) &&
@@ -329,9 +344,7 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   for (const c of calls.filter(
     (c) => c.label.startsWith("decide ") && c.reply?.outcome === "impossible",
   )) {
-    const tail = c.label.slice("decide ".length).replace(/ fable$/, "");
-    const lg = ledgers.find((l) => l.label === `ledger ${tail}`);
-    const ok = lg && JSON.parse(lg.reply?.verify || "{}").ok === true;
+    const ok = verifiedBy(ledgerOf(c.label));
     const d = (out?.decisions || []).find((x) => norm(x.question) === norm(qOf(c)[3]));
     if (!d) {
       iBad.push(`${c.label}: no decision`);
@@ -357,8 +370,7 @@ export function extraChecks({ calls, out, U, letterOf, args = {}, declaredPhases
   const pBad = [];
   for (const e of out?.impossible || []) {
     const dcall = decideCalls.find((c) => norm(qOf(c)[3]) === norm(e.feature));
-    const lg =
-      dcall && ledgers.find((l) => l.label === `ledger ${dcall.label.slice("decide ".length)}`);
+    const lg = dcall && ledgerOf(dcall.label);
     for (const x of allWritten) {
       if (e.removedFrom.includes(x)) {
         if (

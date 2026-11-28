@@ -1,7 +1,6 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { oneDecision } from "../core/limit.ts";
 import { run } from "../core/run.ts";
 import type { FromSchema } from "../core/schema.ts";
 import { call } from "./call.ts";
@@ -151,9 +150,7 @@ export const integrator = async (
         citations: [],
         measurements: [],
       };
-      await oneDecision(async () =>
-        judged("integration", fb, q.question, d.decision, d, await appendLedger(q, d)),
-      );
+      judged("integration", fb, q.question, d.decision, d, await appendLedger(q, d));
     }
   return g;
 };

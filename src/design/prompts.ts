@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { appendText } from "../core/ledger.ts";
 import {
   DECIDER_RULES,
   DIR,
@@ -21,6 +22,7 @@ import {
 } from "./config.ts";
 import { args } from "./input.ts";
 import type { DesignSpec } from "./input.ts";
+import { LEDGER_PLACE } from "./ledger.ts";
 import { live } from "./state.ts";
 import type { DesignQuestion, Finding, RoutedFinding } from "./state.ts";
 
@@ -130,7 +132,7 @@ ${q.context ? "Context: " + q.context : ""}
 ${earlier.length ? "Decisions already taken for design " + q.letter + " (when the question is the same one, give the same answer): " + JSON.stringify(earlier) : ""}
 ${extra || ""}
 ${SKIP_MEASURE ? "Measuring is off in this run, so a request for a measurement is answered without the result and you decide provisionally." : "A request for a measurement is run now and you are asked again with the result."} Name the kind of the question in "questionKind".
-You write no file: the script has your decision appended to the decision record, and the cited files and lines are checked.
+${appendText(LEDGER_PLACE, `design ${q.letter} (${q.kind})`, q.question).slice(1)}
 Final reply: the schema.`;
 
 export const applyPrompt = (

@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { deciderAppends, verifyOutput } from "../ledger-mock.mjs";
 import { extraChecks } from "./mock-dr-checks.mjs";
 
 // a decision of the decision agent with one citation that verifies (the harness fills a missing boolean with true)
@@ -173,6 +174,41 @@ const SCENARIOS = {
         ],
       },
     },
+  ],
+  // the decision agent reads short; its reread changes the decision and supersedes the first entry
+  rereadChangesDecision: [
+    {
+      on: "^write B ",
+      reply: { openQuestions: [{ title: "Which module owns the reveal queue?" }] },
+    },
+    {
+      on: "^decide B 1$",
+      reply: {
+        ...DECIDED,
+        decision: "the document module",
+        reads: [{ file: "RULES.md", linesRead: 10, totalLines: 40, quote: "a line" }],
+      },
+    },
+    {
+      on: "^decide B 1 reread$",
+      reply: { ...DECIDED, decision: "the window module", changedDecision: true },
+    },
+  ],
+  // the decision agent answers provisionally, Fable too, so it does not append: the runner does
+  ledgerByRunner: [
+    {
+      on: "^write A ",
+      reply: { openQuestions: [{ title: "Does the harness wait for a frame?" }] },
+    },
+    { on: "^decide A 1( fable)?$", reply: { ...DECIDED, provisional: true } },
+  ],
+  // the decision agent gives no answer: the default is appended by the runner
+  decideNoAnswer: [
+    {
+      on: "^write A ",
+      reply: { openQuestions: [{ title: "Does the harness wait for a frame?" }] },
+    },
+    { on: "^decide A 1", reply: null },
   ],
   repeatQuestion: [
     {
@@ -583,26 +619,14 @@ const COMMON = [
       return { answered: 1, resultFile: "measure-results.md" };
     },
   },
-  // the decision agent cites one passage; the ledger agent "runs" verify-basis: a quote with WEAK does not hold
+  // the decision agent cites one passage; the runner "runs" verify-basis.mjs: a quote with WEAK does not hold
   {
     on: "^decide ",
     reply: DECIDED,
   },
   {
     on: "^ledger ",
-    reply: (prompt) => {
-      const b = basisOf(prompt);
-      const items = [...(b.citations || []), ...(b.measurements || [])].map((x) => ({
-        item: x.file,
-        ok: !JSON.stringify(x).includes("WEAK"),
-        reason: "",
-      }));
-      return {
-        ok: true,
-        entry: "D?",
-        verify: JSON.stringify({ ok: items.length > 0 && items.every((x) => x.ok), items }),
-      };
-    },
+    reply: (prompt) => verifyOutput(basisOf(prompt), `D${++entries}`),
   },
   {
     on: "^fix [A-Z]+ r\\d+( decisions)?( classify| retry| asked)?( reread)?$",
@@ -620,6 +644,10 @@ const PLAN = {
   uOpusHeavy: ["secondOpus"],
   crossWhole: ["crossRouted"],
   crossPastCap: ["crossRouted"],
+  openQuestion: ["decisionsAtOnce"],
+  ledgerByRunner: ["runnerAppends"],
+  decideNoAnswer: ["runnerAppends"],
+  rereadChangesDecision: ["supersedes"],
 };
 
 const scenario = process.argv[2] || "clean";
@@ -704,6 +732,10 @@ const calls = [],
   written = new Set(args.skipWrite ? args.designs.map((d) => d.letter) : []),
   fableEarly = [];
 let phaseNow = "";
+// the entries of the decision record
+let entries = 0;
+// the entries that a later entry replaced
+const superseded = new Set();
 let clock = 0;
 const agent = async (prompt, opts) => {
   const l = opts.label,
@@ -731,6 +763,12 @@ const agent = async (prompt, opts) => {
   calls.push(c);
   await new Promise((r) => setTimeout(r, model === "opus" || model === "fable" ? 3 : 1));
   c.reply = answer(l, prompt, opts.schema);
+  // the decision agent appends its own decision when its prompt tells it to
+  if (l.startsWith("decide ")) {
+    const a = deciderAppends(prompt, c.reply, () => `D${++entries}`);
+    c.reply = a.reply;
+    if (a.input?.entry.supersedes) superseded.add(a.input.entry.supersedes);
+  }
   c.end = ++clock;
   running[model]--;
   if (isEditor(l) && editing[letter] === l) delete editing[letter];
@@ -866,6 +904,39 @@ check(false, "no two fixers edit one design at once", !overlaps.length, overlaps
 
 const SCHEDULE = ["sonnet", "sonnet", "opus", "sonnet", "fable", "sonnet", "sonnet", "sonnet"];
 const planChecks = {
+  // a reread that changes the decision appends a new entry that supersedes the first, and the decision names it
+  supersedes: () => {
+    const [first, again] = ["decide B 1", "decide B 1 reread"].map(
+      (l) => calls.find((c) => c.label === l)?.reply?.ledger?.entry,
+    );
+    const d = out?.decisions?.find((x) => x.design === "B");
+    return [
+      !!first &&
+        !!again &&
+        first !== again &&
+        superseded.has(first) &&
+        !!d?.ledger?.endsWith(` ${again}`) &&
+        d.decision === "the window module",
+      `first ${first}, reread ${again}, superseded ${[...superseded].join()}, decision ${d?.ledger}`,
+    ];
+  },
+  // two questions of one moment are decided at once
+  decisionsAtOnce: () => {
+    const [a, b] = calls.filter((c) => /^decide A [12]$/.test(c.label));
+    return [
+      !!a && !!b && b.start < a.end,
+      `${a?.label} ${a?.start}-${a?.end}, ${b?.label} ${b?.start}`,
+    ];
+  },
+  // a decision that the agent did not append is appended by the runner, and the decision names its entry
+  runnerAppends: () => {
+    const lg = calls.filter((c) => c.label === "ledger A 1");
+    const d = out?.decisions?.find((x) => x.design === "A");
+    return [
+      lg.length === 1 && !!d?.ledger && d.provisional,
+      `${lg.length} runner appends, ledger ${d?.ledger}, provisional ${d?.provisional}`,
+    ];
+  },
   // the model of a labelled review is the schedule of its round, or Opus after an Opus review with 3 or more heavy findings
   schedule: () => {
     const bad = [];
@@ -964,7 +1035,15 @@ for (const name of [...PLAN.all, ...(PLAN[scenario] || [])])
   check(true, name, ...planChecks[name]());
 // extra checks kept in their own file (mock-dr-checks.mjs), printed as EXTRA-PASS / EXTRA-FAIL
 const declaredPhases = [...src.matchAll(/\{ title: "([^"]+)" \}/g)].map((x) => x[1]); // meta.phases of the script
-for (const [name, ok, detail] of extraChecks({ calls, out, U, letterOf, args, declaredPhases }))
+for (const [name, ok, detail] of extraChecks({
+  calls,
+  out,
+  U,
+  letterOf,
+  args,
+  declaredPhases,
+  superseded,
+}))
   results.push(`EXTRA-${ok ? "PASS" : "FAIL"} ${name}${detail ? ": " + detail : ""}`);
 
 const brief = (c) => {

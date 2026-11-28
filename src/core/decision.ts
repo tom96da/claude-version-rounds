@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { VERIFY_TOOL_SCHEMA } from "./ledger.ts";
 import type { ObjectSchema } from "./reads.ts";
 
 /** A decision answer as the rules read it. */
@@ -42,11 +43,8 @@ export function ended(outcome: unknown) {
  * @param text - the question
  * @returns the key of the question
  */
-export function qKey(text: unknown) {
-  return String(text || "")
-    .trim()
-    .replace(/\s+/g, " ")
-    .toLowerCase();
+export function qKey(text: string) {
+  return text.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 /**
@@ -151,6 +149,7 @@ export const DECIDE_FIELDS = {
       required: ["id", "what", "decides"],
     },
   },
+  ledger: { ...VERIFY_TOOL_SCHEMA, description: "the JSON verify-basis.mjs printed on the append" },
 } as const;
 
 /**

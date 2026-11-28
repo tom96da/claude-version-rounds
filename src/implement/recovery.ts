@@ -1,7 +1,6 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { oneDecision } from "../core/limit.ts";
 import { field } from "../core/schema.ts";
 import { call } from "./call.ts";
 import { DIR, RECOVERY_MODEL, REPO, ROOT } from "./config.ts";
@@ -124,9 +123,7 @@ export const logRecovery = async (e: RecoveryEntry) => {
     measurements: [],
     recovery: true,
   };
-  await oneDecision(async () =>
-    judged("recovery", e.unit, q.question, d.decision, d, await appendLedger(q, d)),
-  );
+  judged("recovery", e.unit, q.question, d.decision, d, await appendLedger(q, d));
 };
 /** Ev: {event, unit (the key of its feedback copy), lane, wt, phase, design, what} */
 export const recover = async (ev: RecoveryEvent) => {

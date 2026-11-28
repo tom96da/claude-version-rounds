@@ -204,6 +204,7 @@ export const DECIDE_SCHEMA = {
     approval: DECIDE_FIELDS.approval,
     options: DECIDE_FIELDS.options,
     proposedStandard: DECIDE_FIELDS.proposedStandard,
+    ledger: DECIDE_FIELDS.ledger,
     reads: READS,
     designs: {
       type: "array",
@@ -231,13 +232,3 @@ export const DECIDE_SCHEMA = {
 } as const;
 /** The last round of a question can only decide */
 export const DECIDE_LAST = decideLast(DECIDE_SCHEMA);
-export const LEDGER_SCHEMA = {
-  type: "object",
-  properties: {
-    ok: { type: "boolean" },
-    note: { type: "string" },
-    entry: { type: "string" },
-    verify: { type: "string" },
-  },
-  required: ["ok", "note", "verify"],
-} as const;

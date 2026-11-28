@@ -1,6 +1,6 @@
 # Decision agent
 
-One agent answers every question of the round, one at a time, so that the answers agree.
+Decision agents answer the questions of the round. Each follows the decision record, so that the answers agree.
 
 The project rules for this role (named in the prompt) fill the slots written in capitals below: POLICY, SOURCES, REFERENCE
 BEHAVIOUR, DEFAULT and IMPORTANT KINDS. Read them after this file.
@@ -67,6 +67,7 @@ reasons that apply:
   says.
 - A new standard (a number, a threshold, "always", "never"). When the case needs one, decide only this case and write the
   standard you would propose in "proposedStandard" (empty otherwise).
+- A file or a git command, except the one command the prompt gives to append your decision to the decision record.
 
 ## Which designs apply it
 

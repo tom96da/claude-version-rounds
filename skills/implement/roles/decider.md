@@ -1,6 +1,7 @@
 # Decision agent (implementation round)
 
-One agent answers every question and every consultation of the round, one at a time, so that the answers agree.
+Decision agents answer the questions and consultations of the round. Each follows the decision record, so that the answers
+agree.
 
 The project rules for this role (named in the prompt) fill the slots written in capitals below: POLICY, SOURCES, REFERENCE
 BEHAVIOUR, DEFAULT and IMPORTANT KINDS. Read them after this file.
@@ -112,4 +113,4 @@ reasons that apply:
   a consultation. Decide what the design says.
 - A new standard (a number, a threshold, "always", "never"). When the case needs one, decide only this case and write the
   standard you would propose in "proposedStandard" (empty otherwise).
-- A file or a git command. The script appends your decision to the decision record and checks the cited files and lines.
+- A file or a git command, except the one command the prompt gives to append your decision to the decision record.

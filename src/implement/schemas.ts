@@ -213,18 +213,6 @@ export const CLEAN_TOOL_SCHEMA = toolSchema({
   freeAfter: { type: "number" },
   removedBytes: { type: "number" },
 });
-/** The JSON verify-basis.mjs prints. */
-export const VERIFY_TOOL_SCHEMA = toolSchema({
-  entry: STR,
-  items: {
-    type: "array",
-    items: {
-      type: "object",
-      properties: { ok: { type: "boolean" }, item: STR, reason: STR },
-      required: ["ok", "item", "reason"],
-    },
-  },
-});
 /** The JSON check-units.mjs prints. */
 export const UNITS_TOOL_SCHEMA = toolSchema({ warnings: STRS });
 export const GIT_SCHEMA = {
@@ -535,6 +523,7 @@ export const DECIDE_SCHEMA = {
       description: "for impossible: the units that depend on the feature",
     },
     proposedStandard: DECIDE_FIELDS.proposedStandard,
+    ledger: DECIDE_FIELDS.ledger,
     codeChange: STR,
     measureRequests: DECIDE_FIELDS.measureRequests,
   },

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { oneDecision } from "../core/limit.ts";
+import { limit } from "../core/limit.ts";
 import type { FromSchema } from "../core/schema.ts";
 import { call } from "./call.ts";
 import { DIR, REPO } from "./config.ts";
@@ -161,8 +161,10 @@ export const reviewAnswer = async (
   const p = await checkCandidate(cand, notes, `${t.unit} dependents`);
   return { ...p, problem: p.problem || "", placed: p.problem ? [] : placed.map((x) => x.unit) };
 };
+/** A consultation changes the live plan, so consultations run one at a time. */
+const oneConsultation = limit(1);
 export const consult = (t: ConsultTicket) =>
-  oneDecision(async () => {
+  oneConsultation(async () => {
     const deps = t.dependents || [];
     const opts = {
       role: "decider" as const,
@@ -268,7 +270,7 @@ export const consult = (t: ConsultTicket) =>
         ...(c.designChange ? { designChange: c.designChange } : {}),
         ...(verified
           ? {}
-          : { unverified: lg ? lg.unverified : ["the ledger call gave no answer"] }),
+          : { unverified: lg ? lg.unverified : ["the decision was not appended to the record"] }),
       });
     report.consultations.push({
       unit: t.unit,
