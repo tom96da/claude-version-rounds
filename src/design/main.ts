@@ -45,7 +45,7 @@ Final reply: the schema.`;
 
 /** Runs the round and returns its report. */
 export async function main() {
-  // Write
+  // 1. write the designs
   phase("Write");
   states.push(
     ...(
@@ -82,25 +82,28 @@ export async function main() {
     ).filter((s) => s !== null),
   );
 
+  // 2. the lanes
   // The four points where the round waits for every design: the shared items before the first
   // review, the Fable whole review and the units writer (inside the lanes), and the end.
   await Promise.all(states.map((st) => settle([st], true)));
   await reconcile();
   await settle(states, false);
   await runLanes();
+  // 3. the end
   // What is left at the end (findings and decisions for a design past its cap, findings at the cap,
   // questions, failures) is fixed or decided, not handed to the owner.
   await Promise.all(live().map((st) => fixInbox(st)));
   await decideFor(states, true, false);
   await Promise.all(live().map((st) => applyDecisions(st, [])));
   await settle(states, false);
+  // 4. the handout and the check of units.json
   await handoutPass();
   const unitsCheck = await checkUnits();
 
   const settled = (s: DesignState) => !s.unsettled && !leftOf(s).length;
   return {
     version: args.version,
-    // The only list for the owner to act on: features found technically impossible, with the basis
+    // the only list for the owner to act on, features found technically impossible, with the basis
     impossible: impossible.map((d) => ({
       design: d.design,
       feature: d.question,
@@ -112,21 +115,24 @@ export async function main() {
       ledger: d.ledger,
     })),
     decisions,
-    // every decision the owner reads afterwards, with its reasons (provisional, important kind, approval no)
+    // every decision the owner reads afterwards, with its reasons (provisional, important kind,
+    // approval no)
     reportAfterwards,
-    // every call of the adviser: who asked, the kind, the model, the question, the advice and its basis
+    // every call of the adviser: who asked, the kind, the model, the question, the advice and its
+    // basis
     advice: { calls: adviceLog.length, entries: adviceLog },
     unitsJson: unitsCheck,
     // the first Fable whole review (the designs written first, at their round 5)
     wholeReview: wholeRuns[0] || null,
     // every Fable whole review, U's own round 5 included
     wholeReviews: wholeRuns,
-    // findings with no design that are still waiting (always empty at the end: they are decided)
+    // findings with no design that still wait, always empty at the end since they are decided
     unrouted,
     handout,
     // the feedback copies that were not made; their agents read an older copy or none
     feedbackFailures,
-    // the early comparison of the designs for shared items: whether it ran, whether the agent failed, what it found
+    // the early comparison of the designs for shared items: whether it ran, whether the agent
+    // failed and what it found
     reconcile: reconcileReport,
     unmeasuredClaims: [
       ...states.flatMap((s) => s.unmeasured.map((c) => ({ design: s.letter, claim: c }))),
@@ -135,7 +141,8 @@ export async function main() {
     designs: states.map((s) => ({
       letter: s.letter,
       file: s.file,
-      // the rounds counted for the design (a round with nothing to review counts), and the reviews that ran
+      // the rounds counted for the design (a round with nothing to review counts), and the reviews
+      // that ran
       rounds: s.written ? Math.min(MAX_ROUNDS, s.round) : 0,
       reviews: s.reviews,
       settled: settled(s),

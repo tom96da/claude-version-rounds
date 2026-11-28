@@ -19,7 +19,7 @@ import { bump, madeLines, prStarted, records, report, until } from "./state.ts";
 
 /** Runs the round and returns its report. */
 export async function main() {
-  // ---------- 1. check the table ----------
+  // 1. check the table
   phase("Setup");
   const tableCheck = await runTool(
     "check units.json",
@@ -35,12 +35,12 @@ export async function main() {
     };
   }
 
-  // ---------- 2. worktrees ----------
+  // 2. worktrees
   phase("Setup");
   // the state that every recovery and integrator call is compared with
   await guardAtStart();
 
-  // ---------- 3. the units, one chain per lane ----------
+  // 3. the units, one chain per lane
   for (const [id, rec] of Object.entries(args.done || {}))
     records[id] = {
       unit: id,
@@ -50,10 +50,8 @@ export async function main() {
       ...(rec.subject ? { subject: rec.subject } : {}),
     };
   phase("Implement");
-  /**
-   * Several lanes: the PRs are integrated one after another, each when all of its units (in the live
-   * plan) are done
-   */
+  // with several lanes the PRs are integrated one after another, each when all of its units (in
+  // the live plan) are done
   const chain = ONE_LANE
     ? null
     : (async () => {
@@ -74,7 +72,8 @@ export async function main() {
           } finally {
             held.clear();
           }
-          // a unit that waits for this PR branch goes on, or to the decision agent when the branch was not built
+          // a unit that waits for this PR branch goes on, or to the decision agent when the branch
+          // was not built
           prOutcome[i] = ok === true ? "built" : "failed";
           bump();
           if (!ok) {
@@ -95,7 +94,7 @@ export async function main() {
       })();
   await schedule();
   await Promise.all([...laneRuns, chain]);
-  // one lane: a PR that the lane did not reach is not built
+  // with one lane, a PR that the lane did not reach is not built
   if (ONE_LANE)
     for (const pr of plan.prs)
       if (!report.prs.some((p) => p.pr === pr.id))
@@ -106,18 +105,16 @@ export async function main() {
           note: "not built: the lane stopped before the last unit of this PR",
         });
 
-  // ---------- 5. the whole version ----------
+  // 4. the whole version
   phase("Whole review");
   const integrated = report.prs.filter((p) => p.integrated === true);
   const chainNote = () =>
     `The PR branches form a chain: ${integrated.map((p) => `${p.branch} (${p.commits.map((c) => c.unit).join(", ")})`).join(" > ")}. After the fold put every PR branch back on the last commit of its own units.`;
   const lastPr = integrated.slice(-1)[0];
-  /**
-   * The whole stage works in the stage worktree of the last PR, so it runs only when its head is the
-   * last PR branch (with one lane, a lane that stopped after it may hold commits that are in no PR
-   * branch; its worktree stays as it is). With several lanes that worktree is detached at the last PR
-   * branch first.
-   */
+  // The whole stage works in the stage worktree of the last PR, so it runs only when its head is
+  // the last PR branch (with one lane, a lane that stopped after it may hold commits that are in no
+  // PR branch; its worktree stays as it is). With several lanes that worktree is detached at the
+  // last PR branch first.
   let headCheck: UnitToolOutput = { ok: true, errors: [] };
   if (lastPr && !ONE_LANE) {
     const d = await run(
@@ -205,7 +202,7 @@ export async function main() {
         reason: errText(e),
       });
     }
-    // after the fold every PR branch still holds exactly the commits of its PR on the branch below it
+    // after the fold every PR branch still holds exactly the commits of its PR on the branch below
     {
       let below = BASE;
       for (const [i, p] of integrated.entries()) {
@@ -273,7 +270,7 @@ export async function main() {
     }
   }
 
-  // ---------- 6. cleanup ----------
+  // 5. cleanup
   phase("Cleanup");
   try {
     await cleanupLanes(
@@ -291,12 +288,13 @@ export async function main() {
 
   return {
     version: args.version,
-    // the operations of the refused list that the guard found, then every call of the recovery role with its actions
+    // the operations of the refused list that the guard found, then every call of the recovery role
+    // with its actions
     refusedOperations: report.refused,
     recovery: report.recovery,
     // the features that the decision agent found technically impossible, on a verified basis
     impossible: report.impossible,
-    // the changes of the live plan, and the warnings of their checks and of the valve of the lane queue
+    // the changes of the live plan, and the warnings of their checks and of the lane queue
     planChanges: report.planChanges,
     planWarnings,
     // the rewinds refused because their range was rewound twice already; each stopped its lane
@@ -306,7 +304,8 @@ export async function main() {
     commits: report.finalCommits.length ? report.finalCommits : report.commits,
     // decisions
     judgments: report.judgments,
-    // every decision the owner reads afterwards, with its reasons (provisional, important kind, approval no)
+    // every decision the owner reads afterwards, with its reasons (provisional, important kind,
+    // approval no)
     reportAfterwards: report.reportAfterwards,
     proposedStandards: report.proposedStandards,
     escalatedDecisions: report.decisions.filter((d) => d.id !== "(claim)"),

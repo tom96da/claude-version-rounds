@@ -14,6 +14,14 @@ import { writeUnits } from "./units.ts";
 import type { Barrier } from "./wait.ts";
 import { barrier, endLane, park, startLane } from "./wait.ts";
 
+/** The meeting points of the designs written first: their Fable whole review and the units writer. */
+interface Points {
+  /** The Fable whole review, run once every design reaches its round 5. */
+  whole: Barrier<void>;
+  /** The units writer, run once every design has had its round 5 and its fixes. */
+  units: Barrier<void>;
+}
+
 /**
  * The model of the review of a design in round r: Fable in the whole round, Opus in the Opus round
  * or after an Opus review with many heavy findings, Sonnet in round 1 or for a fix that needs one;
@@ -28,14 +36,6 @@ function modelFor(st: DesignState, r: number): Model | null {
   if (r === OPUS_ROUND || st.secondOpus) return "opus";
   if (r === 1 || pending(st) || st.reviewDue) return "sonnet";
   return null;
-}
-
-/** The meeting points of the designs written first: their Fable whole review and the units writer. */
-interface Points {
-  /** The Fable whole review, run once every design reaches its round 5. */
-  whole: Barrier<void>;
-  /** The units writer, run once every design has had its round 5 and its fixes. */
-  units: Barrier<void>;
 }
 
 /**

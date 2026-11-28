@@ -46,6 +46,47 @@ import {
 } from "./state.ts";
 import { runUnit } from "./unit.ts";
 
+/** A rewind that was refused, for the end report. */
+export interface RefusedRewind {
+  /** The lane. */
+  lane: string;
+  /** The unit that asked. */
+  unit: string;
+  /** The unit to go back to. */
+  target: string;
+  /** The range. */
+  range: string[];
+  /** Why it was refused. */
+  reason: string;
+  /** The reason of the decision. */
+  decision: string;
+}
+/** The run of one lane, shared by its lines. */
+interface LaneRun {
+  /** The unit at which the lane stopped. */
+  broken: string | null;
+  /** The lines that wait for their next unit. */
+  idle: Set<string>;
+  /** The lines of the lane. */
+  lines: string[];
+}
+
+/**
+ * The rewinds of each range. A range is rewound at most twice, and a third rewind of it is refused,
+ * its lane stops and the case goes to the end report.
+ */
+export const rewinds: Record<string, number> = {};
+export const refusedRewinds: RefusedRewind[] = [];
+/**
+ * A unit takes a unit slot only after its needs, its after and the unit before it on its line are
+ * done, so a waiting unit holds no slot. The lines of a lane (the lane worktree, and a child
+ * worktree for each fork branch) run beside each other, each taking its units in the order of the
+ * live plan.
+ */
+export const unitSlot = limit(MAX_UNITS);
+/** The runs of the started lanes. */
+export const laneRuns: Promise<void>[] = [];
+
 /**
  * The worktree of a lane is made when the lane starts (the lane queue), the child worktree of a
  * fork branch when the branch starts, at the head of its lane.
@@ -56,11 +97,55 @@ export const makeWorktree = (lane: string, base = BASE) =>
     `Work in ${REPO}. When the directory ${wtOf(lane)} exists already as a worktree of the branch lane/${args.version}/${lane}, return ok true at once and run nothing. Otherwise run \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} ${lane} ${base}\` and return ok true when the last line it prints is "worktree ${wtOf(lane)}". It makes a worktree outside the project and runs the worktree setup of the project. Run no other command that changes the repository.`,
     { label: `worktree ${lane}`, role: "runner", phase: "Setup", schema: GIT_SCHEMA },
   );
+export const nextUnit = (lane: string) => unitsOf(lane).find((x) => !taken.has(x.id));
+export const depsMet = (u: Unit) => [...u.needs, ...(u.after || [])].every((n) => records[n]);
+export const startOrder = () => {
+  const first: Record<string, number> = {};
+  plan.units.forEach((u, i) => {
+    if (!(u.lane in first)) first[u.lane] = i;
+  });
+  const waited = new Set(
+    plan.units.flatMap((u) =>
+      [...u.needs, ...(u.after || [])]
+        .filter((n) => unitById[n] && unitById[n].lane !== u.lane)
+        .map((n) => unitById[n].lane),
+    ),
+  );
+  return [...lanes].sort(
+    (a, b) =>
+      Number(waited.has(b)) - Number(waited.has(a)) ||
+      unitsOf(b).length - unitsOf(a).length ||
+      first[a] - first[b],
+  );
+};
+export const startLane = (lane: string) => {
+  laneState[lane] = "started";
+  laneRuns.push(runLane(lane));
+};
 /**
- * One lane: the PR whose last unit this is gets built, checked and reviewed before the next unit
- * starts; a failure stops the lane, so no later PR is built on it
+ * The lanes that a started lane waits for while it is idle, those of the missing needs and after of
+ * its next unit.
  */
-export const prStage = async (u: Unit, lane: string) => {
+export const waitsOn = (lane: string) => {
+  const v = laneIdle[lane] && nextUnit(lane);
+  return new Set(
+    v
+      ? [...v.needs, ...(v.after || [])]
+          .filter((n) => !records[n] && unitById[n])
+          .map((n) => unitById[n].lane)
+      : [],
+  );
+};
+
+/**
+ * With one lane, the PR whose last unit this is gets built, checked and reviewed before the next
+ * unit starts. A failure stops the lane, so no later PR is built on it.
+ *
+ * @param u - the last unit of the PR
+ * @param lane - the lane
+ * @returns the unit at which the lane stops, or null when it goes on
+ */
+export async function prStage(u: Unit, lane: string) {
   const pr = prAt[u.id];
   prStarted.add(pr.id);
   let ok: Awaited<ReturnType<typeof integrate>> = false;
@@ -81,37 +166,20 @@ export const prStage = async (u: Unit, lane: string) => {
     reason: `the PR stage of ${pr.id} failed, so the units after it do not start`,
   });
   return u.id;
-};
-
-/**
- * One range is rewound at most twice: a third rewind of it is refused, its lane stops, and the case
- * goes to the end report
- */
-export const rewinds: Record<string, number> = {};
-/** A rewind that was refused, for the end report. */
-export interface RefusedRewind {
-  /** The lane. */
-  lane: string;
-  /** The unit that asked. */
-  unit: string;
-  /** The unit to go back to. */
-  target: string;
-  /** The range. */
-  range: string[];
-  /** Why it was refused. */
-  reason: string;
-  /** The reason of the decision. */
-  decision: string;
 }
-export const refusedRewinds: RefusedRewind[] = [];
 /**
- * A rewind: the range (the unit, the later units of its lane and the fork branches that go with
+ * Carries out a rewind. The range (the unit, the later units of its lane and the fork branches that go with
  * them) is drained first (none of it starts, the running ones finish). Then the recovery role saves
  * the edits, backs up the lane, removes the child worktrees of the range and resets the lane, and
  * the state of the range is set back, with what the earliest join or rebase of a unit of the range
  * recorded (the commits it moved, what the line held, the commit it sat on).
+ *
+ * @param lane - the lane
+ * @param u - the unit that asked
+ * @param c - the answer of the consultation, with the range
+ * @returns whether the rewind was carried out
  */
-export const doRewind = async (lane: string, u: Unit, c: Consulted | undefined) => {
+export async function doRewind(lane: string, u: Unit, c: Consulted | undefined) {
   if (!c?.rewind) throw new Error(`rewind: no range is named for ${u.id}`);
   const { target, range } = c.rewind;
   const key = `${target}: ${range.join(", ")}`;
@@ -193,17 +261,12 @@ export const doRewind = async (lane: string, u: Unit, c: Consulted | undefined) 
   });
   bump();
   return true;
-};
-
+}
 /**
- * A unit takes a unit slot only after its needs, its after and the unit before it on its line are
- * done, so a waiting unit holds no slot. The lines of a lane (the lane worktree, and a child
- * worktree for each fork branch) run beside each other, each taking its units in the order of the
- * live plan.
+ * Runs one lane, its lines beside each other, and gives every unit it leaves a state at its end.
+ *
+ * @param lane - the lane
  */
-export const unitSlot = limit(MAX_UNITS);
-export const nextUnit = (lane: string) => unitsOf(lane).find((x) => !taken.has(x.id));
-export const depsMet = (u: Unit) => [...u.needs, ...(u.after || [])].every((n) => records[n]);
 export async function runLane(lane: string) {
   const st: LaneRun = {
     broken: null,
@@ -221,12 +284,13 @@ export async function runLane(lane: string) {
         reason: "the worktree of the lane could not be made",
       });
     await Promise.all(st.lines.map((line) => runLine(lane, line, st)));
-    // the lane has ended, so no unit moves into it any more: its build output goes, except with one lane, whose worktree
-    // the whole stage uses next
+    // the lane has ended and no unit moves into it any more, so its build output goes, except with
+    // one lane, whose worktree the whole stage uses next
     laneState[lane] = "ended";
     if (!ONE_LANE) await cleanStep(`${lane} end`, null, lane, "all");
   } finally {
-    // an error of the script outside a unit leaves no unit of the lane without a state, so no other lane waits for ever
+    // an error of the script outside a unit leaves no unit of the lane without a state, so no other
+    // lane waits for ever
     const left = unitsOf(lane).filter((x) => !records[x.id] && !running.has(x.id));
     for (const x of left)
       setDone(x.id, { unit: x.id, failed: true, blockedBy: `${lane}: the lane ended` });
@@ -241,16 +305,14 @@ export async function runLane(lane: string) {
     bump();
   }
 }
-/** A line ends when every unit of its lane is done, since a rewind may hand it its units again */
-/** The run of one lane, shared by its lines. */
-interface LaneRun {
-  /** The unit at which the lane stopped. */
-  broken: string | null;
-  /** The lines that wait for their next unit. */
-  idle: Set<string>;
-  /** The lines of the lane. */
-  lines: string[];
-}
+/**
+ * Runs the units of one line of a lane. A line ends when every unit of its lane is done, since a
+ * rewind may hand it its units again.
+ *
+ * @param lane - the lane
+ * @param line - the line, the lane itself or one of its fork branches
+ * @param st - the run of the lane, shared by its lines
+ */
 export async function runLine(lane: string, line: string, st: LaneRun) {
   const next = () => unitsOf(lane).find((x) => lineOf(x) === line && !taken.has(x.id));
   const idle = (b: boolean) => {
@@ -296,7 +358,8 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
       if (ONE_LANE && !st.broken && prAt[u.id]) st.broken = await prStage(u, lane);
       continue;
     }
-    // the child worktree of a fork branch starts at the head of its lane: the commit of the unit before the fork
+    // the child worktree of a fork branch starts at the head of its lane, the commit of the unit
+    // before the fork
     if (!st.broken && line !== lane && !madeLines.has(line)) {
       const p = prevInLane[u.id][0];
       const base = (p && records[p] && records[p].sha) || baseOf[lane] || runBase();
@@ -325,7 +388,7 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
       running.delete(u.id);
       if (rec && rec.rewind) rewind = rec.rewind;
       else if (rec && rec.replanned) {
-        // the plan changed under the unit: it starts again where the plan puts it now, or its parts do
+        // the plan changed under the unit, so it or its parts start again where the plan puts them
         report.failures.push({
           stage: u.id,
           what: `the unit stopped before its commit, and the decision agent chose ${rec.replanned}`,
@@ -346,11 +409,12 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
       running.delete(u.id);
       if (rewindOf(e)) rewind = rewindOf(e);
       else {
-        // a stop from a consultation or the recovery role, a refused operation, or an error of the script
+        // a stop from a consultation or the recovery role, a refused operation or a script error
         const msg = errText(e);
         report.failedUnits.push({ unit: u.id, reason: msg });
         setDone(u.id, { unit: u.id, failed: true, stopped: true });
-        // an error of the script is a stopped lane: the recovery role repairs the state, and the lane goes on when it can
+        // an error of the script stops the lane, the recovery role repairs the state, and the lane
+        // goes on when it can
         let r: Awaited<ReturnType<typeof recover>> = null;
         if (!/^(stop|refused):/.test(msg))
           try {
@@ -395,50 +459,12 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
   }
 }
 /**
- * The lane queue: at most MAX_LANES lanes in progress, a waiting lane starts when one has ended, in
- * this order: a lane that other lanes wait for first, then the longer one, then the order of the
- * plan. The valve: when every started lane waits for a lane that has not started, that lane starts
- * over the limit, and the start is reported as a warning.
+ * The lane queue runs at most MAX_LANES lanes at once, and a waiting lane starts when one has ended,
+ * in this order: a lane that other lanes wait for first, then the longer one, then the order of the
+ * plan. When every started lane waits for a lane that has not started, that lane starts over the
+ * limit, and the start is reported as a warning.
  */
-export const laneRuns: Promise<void>[] = [];
-export const startOrder = () => {
-  const first: Record<string, number> = {};
-  plan.units.forEach((u, i) => {
-    if (!(u.lane in first)) first[u.lane] = i;
-  });
-  const waited = new Set(
-    plan.units.flatMap((u) =>
-      [...u.needs, ...(u.after || [])]
-        .filter((n) => unitById[n] && unitById[n].lane !== u.lane)
-        .map((n) => unitById[n].lane),
-    ),
-  );
-  return [...lanes].sort(
-    (a, b) =>
-      Number(waited.has(b)) - Number(waited.has(a)) ||
-      unitsOf(b).length - unitsOf(a).length ||
-      first[a] - first[b],
-  );
-};
-export const startLane = (lane: string) => {
-  laneState[lane] = "started";
-  laneRuns.push(runLane(lane));
-};
-/**
- * The lanes that a started lane waits for: those of the missing needs and after of its next unit,
- * while it is idle
- */
-export const waitsOn = (lane: string) => {
-  const v = laneIdle[lane] && nextUnit(lane);
-  return new Set(
-    v
-      ? [...v.needs, ...(v.after || [])]
-          .filter((n) => !records[n] && unitById[n])
-          .map((n) => unitById[n].lane)
-      : [],
-  );
-};
-export const schedule = async () => {
+export async function schedule() {
   for (;;) {
     const order = startOrder();
     for (const l of order)
@@ -461,4 +487,4 @@ export const schedule = async () => {
     if (lanes.every((l) => laneState[l] === "ended")) return;
     await changed;
   }
-};
+}
