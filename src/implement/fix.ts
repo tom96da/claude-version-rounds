@@ -1,10 +1,10 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { advise } from "./advice.ts";
 import { call } from "./call.ts";
 import { ENV, MAX_RESTARTS, P } from "./config.ts";
 import { consult } from "./consult.ts";
-import { advise } from "./core/advice.ts";
 import { decide } from "./decide.ts";
 import { heavy } from "./heavy.ts";
 import { readList, readingText } from "./reading.ts";

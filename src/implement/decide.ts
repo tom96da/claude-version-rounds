@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { oneDecision } from "../core/limit.ts";
+import { advise } from "./advice.ts";
 import { call } from "./call.ts";
 import { BENCH_CPUS, DIR, LEDGER, PINNED, REPO, REST_CPUS } from "./config.ts";
-import { advise } from "./core/advice.ts";
 import { appendLedger, qSeq } from "./core/decision/ledger.ts";
 import { ENDED, afterwards, formProblem, hasBasis, qKey } from "./core/decision/rules.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA } from "./core/decision/schema.ts";

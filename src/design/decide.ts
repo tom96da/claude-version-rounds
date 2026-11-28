@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { oneDecision } from "../core/limit.ts";
+import { advise } from "./advice.ts";
 import { call } from "./asks.ts";
 import {
   DECIDER_RULES,
@@ -14,7 +15,6 @@ import {
   U,
   environmentsText,
 } from "./config.ts";
-import { advise } from "./core/advice.ts";
 import { appendLedger, qSeq } from "./core/decision/ledger.ts";
 import { formProblem, hasBasis, qKey } from "./core/decision/rules.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA } from "./core/decision/schema.ts";

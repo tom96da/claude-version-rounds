@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { oneDecision, oneFile } from "../core/limit.ts";
+import { advise } from "./advice.ts";
 import { baselineText, benchAfterFold, benchMeasure } from "./bench.ts";
 import { call } from "./call.ts";
 import { checkLoop } from "./checks.ts";
@@ -20,7 +21,6 @@ import {
   TRAILER,
   UNIT_CHECK_ROUNDS,
 } from "./config.ts";
-import { advise } from "./core/advice.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
 import { copyFeedback, unitCommit } from "./core/runner.ts";
 import { decide, measurePrompt } from "./decide.ts";

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { ASK_TEXT, advise } from "./advice.ts";
 import { checkedCall } from "./call.ts";
-import { ASK_TEXT, advise } from "./core/advice.ts";
 
 /**
  * A call of checkedCall. With opts.asks, the designer may return "asks"; each is served by the

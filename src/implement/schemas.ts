@@ -310,11 +310,6 @@ export const BENCH_SCHEMA = {
   required: ["ok", "resultFile", "scenarios", "note"],
 };
 
-export const ADVICE_SCHEMA = {
-  type: "object",
-  properties: { advice: STR, basis: STR },
-  required: ["advice", "basis"],
-};
 /** The choices of a consultation; a site offers only the ones it can apply */
 export const CHOICES = ["continue", "partial", "skip", "stop"];
 /** The choices at a failure of a unit before its commit: the plan changes as well */
