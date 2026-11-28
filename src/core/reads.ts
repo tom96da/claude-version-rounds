@@ -22,6 +22,41 @@ export interface ObjectSchema {
   required: readonly string[];
 }
 
+/** A reply schema with a required `reads` field. */
+export type WithReads<S extends ObjectSchema, R> = Omit<S, "properties" | "required"> & {
+  properties: S["properties"] & { reads: R };
+  required: readonly [...S["required"], "reads"];
+};
+
+/** What the runner of a reading check is told and how its reply is read. */
+export interface ReadCheckOptions {
+  /** The label of the runner call. */
+  label: string;
+  /** The phase of the checked call, which the runner keeps. */
+  phase: string | undefined;
+  /** The repository the runner works in and the checker reads. */
+  repo: string;
+  /** The path of check-reads.mjs. */
+  checker: string;
+  /** The files the prompt named. */
+  expected: ReadEntry[];
+  /** The `reads` field of the reply. */
+  reads: unknown[] | undefined;
+}
+
+/** The result of a reading check. */
+export interface ReadResult {
+  /** Whether the checker gave an answer. */
+  ran: boolean;
+  /** Whether every file named was read. */
+  ok: boolean;
+  /** Why each file failed, as `<file>: <reason>`. */
+  reasons: string[];
+}
+
+/** What check-reads.mjs prints. */
+export type CheckReadsOutput = FromSchema<typeof CHECK_READS>;
+
 /**
  * Builds the schema of the `reads` field of a reply.
  *
@@ -65,12 +100,6 @@ export function withReads<S extends ObjectSchema, R>(schema: S, reads: R): WithR
 /** A tuple with one more item at its end. */
 const append = <T extends readonly unknown[], X>(t: T, x: X): [...T, X] => [...t, x];
 
-/** A reply schema with a required `reads` field. */
-export type WithReads<S extends ObjectSchema, R> = Omit<S, "properties" | "required"> & {
-  properties: S["properties"] & { reads: R };
-  required: readonly [...S["required"], "reads"];
-};
-
 /**
  * The prompt text that asks for the `reads` field.
  *
@@ -79,32 +108,6 @@ export type WithReads<S extends ObjectSchema, R> = Omit<S, "properties" | "requi
  */
 export function readsText(entries: ReadEntry[]) {
   return `\nIn "reads", list every file you read, each with linesRead, totalLines and a quote of one line from the second half of the file (for a file read in part, give "part" as "start-end" and quote from the second half of that part). It holds at least the reading list of this prompt: ${entries.map((f) => (f.part ? `${f.file} lines ${f.part}` : f.file)).join(", ")}. A script checks the counts and the quote against the files.`;
-}
-
-/** What the runner of a reading check is told and how its reply is read. */
-export interface ReadCheckOptions {
-  /** The label of the runner call. */
-  label: string;
-  /** The phase of the checked call, which the runner keeps. */
-  phase: string | undefined;
-  /** The repository the runner works in and the checker reads. */
-  repo: string;
-  /** The path of check-reads.mjs. */
-  checker: string;
-  /** The files the prompt named. */
-  expected: ReadEntry[];
-  /** The `reads` field of the reply. */
-  reads: unknown[] | undefined;
-}
-
-/** The result of a reading check. */
-export interface ReadResult {
-  /** Whether the checker gave an answer. */
-  ran: boolean;
-  /** Whether every file named was read. */
-  ok: boolean;
-  /** Why each file failed, as `<file>: <reason>`. */
-  reasons: string[];
 }
 
 /** The JSON check-reads.mjs prints. */
@@ -123,9 +126,6 @@ export const CHECK_READS = toolSchema({
     },
   },
 });
-
-/** What check-reads.mjs prints. */
-export type CheckReadsOutput = FromSchema<typeof CHECK_READS>;
 
 /**
  * The result of a reading check from the output of check-reads.mjs.

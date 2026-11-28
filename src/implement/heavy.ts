@@ -9,7 +9,9 @@ import { MAX_HEAVY, PINNED } from "./config.ts";
 export let heavyActive = 0;
 /** Whether a performance run has the machine alone. */
 export let aloneActive = false;
-/** The jobs that wait, first in, first out, so a run that wants the machine alone is not starved. */
+/**
+ * The jobs that wait, first in, first out, so a run that wants the machine alone is not starved.
+ */
 export const heavyQueue: { alone: boolean; go: () => void }[] = [];
 /** Starts the waiting jobs that the machine has room for, in their order. */
 export const heavyPump = () => {
@@ -44,9 +46,12 @@ export async function heavyRun<T>(alone: boolean, fn: () => Promise<T>) {
     heavyPump();
   }
 }
+/** Runs a heavy job beside the others. */
 export const heavy = <T>(fn: () => Promise<T>) => heavyRun(false, fn);
+/** Runs a job that needs the machine alone. */
 export const alone = <T>(fn: () => Promise<T>) => heavyRun(true, fn);
 /** One bench measures at a time; it is a heavy job too, since it builds. */
 export const benchSlot = limit(1);
+/** Runs a bench, on its own cores when they are pinned, else alone. */
 export const benchExec = <T>(fn: () => Promise<T>) =>
   PINNED ? benchSlot(() => heavy(fn)) : alone(fn);

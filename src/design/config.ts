@@ -29,7 +29,9 @@ export const GOAL = inRoot(REPO, args.goal);
 /** The directory of the tools both rounds share. */
 export const TOOLS = inRoot(REPO, args.toolsDir);
 export const LEDGER = `${DIR}/DECISIONS.md`;
-/** The table that the script of the implementation round reads, with the units of the units file. */
+/**
+ * The table that the script of the implementation round reads, with the units of the units file.
+ */
 export const UNITS_JSON = `${DIR}/units.json`;
 setReadCheck(REPO, `${TOOLS}/check-reads.mjs`);
 setLedger({ tool: `${TOOLS}/verify-basis.mjs`, root: REPO, file: LEDGER });
@@ -52,7 +54,9 @@ if (
   throw new Error(
     "args.project.askKinds.design needs the kinds of fact a designer may ask the adviser for: designs.json names the project file in projectFile",
   );
-/** The limits of Opus, Fable, the measurements and the asking, from the input or the project file. */
+/**
+ * The limits of Opus, Fable, the measurements and the asking, from the input or the project file.
+ */
 export const LIMITS = readLimits(args, args.project);
 setLimits(LIMITS);
 /** The kinds of fact a designer may ask the adviser for. */
@@ -99,6 +103,7 @@ if (!Array.isArray(args.rules.roles.unitsWriter) || !args.rules.roles.unitsWrite
 /** The project rules of a role, each resolved against the root, empty when the role has none. */
 const rulesOf = (files: string[] | undefined) =>
   (Array.isArray(files) ? files : []).map((p) => inRoot(REPO, p));
+/** The project rules every agent reads, and after them the project rules of each role. */
 export const COMMON_RULES = rulesOf(args.rules.common);
 export const DECIDER_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.decider)];
 export const WRITER_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.writer)];
@@ -111,6 +116,7 @@ export const RECONCILER_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.re
 export const REVIEWER_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.reviewer)];
 export const WHOLE_RULES = [...COMMON_RULES, ...rulesOf(args.rules.roles.wholeReviewer)];
 
+/** The letter of the units. */
 export const U = args.units.letter;
 /**
  * Rounds are counted per design from the moment it is written; a round with nothing to review still
@@ -132,6 +138,7 @@ export const SKIP_MEASURE = args.skipMeasure === true;
  * rules of the measurer name them.
  */
 export const ENVIRONMENTS = Array.isArray(args.environments) ? args.environments : [];
+/** The sentence that names the environments, empty when there are none. */
 export const environmentsText = ENVIRONMENTS.length
   ? ` The environments: ${ENVIRONMENTS.join(", ")}.`
   : "";

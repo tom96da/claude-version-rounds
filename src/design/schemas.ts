@@ -134,7 +134,10 @@ export const MEASURE_SCHEMA = {
   },
   required: ["answered", "notMeasured"],
 } as const;
-/** What a fixer returns after it applied measured results, with the elements of the design it changed. */
+/**
+ * What a fixer returns after it applied measured results, with the elements of the design
+ * it changed.
+ */
 export const APPLY_MEASURE_SCHEMA = {
   ...WRITE_SCHEMA,
   properties: {

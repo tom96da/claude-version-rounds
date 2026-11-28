@@ -184,6 +184,11 @@ export async function serveAsks(
  * Questions go to the decision agent and advice requests to the adviser; both restart the fixer
  * (MAX_RESTARTS). A fixer that reaches the limit, or dies, keeps its edits, and the decision
  * agent chooses what happens to them.
+ *
+ * @param ctx - the place where the findings are fixed
+ * @param findings - the findings
+ * @param decisions - the decisions for the escalated findings, or null
+ * @returns the reply of the fixer, or a skip that saved its edits
  */
 export async function runFixer(
   ctx: FixSite,
@@ -280,6 +285,14 @@ export async function runFixer(
   };
 }
 
+/**
+ * One fix pass over the findings of a review or a check. A suggestion that is declined or not
+ * answered goes to the suggestions, and every other finding left open goes to the unresolved.
+ *
+ * @param ctx - the place where the findings are fixed
+ * @param findings - the findings
+ * @returns the resolutions of the fixer and its reply
+ */
 export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
   const content = (id: string) => {
     const f = findings.find((x) => x.id === id);

@@ -109,6 +109,7 @@ export interface Snapshot {
   branches: Record<string, string>;
 }
 
+/** The end report of the run, filled while it runs. */
 export const report: Report & WrittenLists = {
   commits: [],
   deviations: [],
@@ -179,7 +180,9 @@ export const madeLines = new Set<string>();
  * worktree, or the commit that a rebase put the line on).
  */
 export const baseOf: Record<string, string> = {};
-/** The snapshot of the start of the run, which every recovery and integrator call is compared with. */
+/**
+ * The snapshot of the start of the run, which every recovery and integrator call is compared with.
+ */
 export let guardStart: Snapshot | null = null;
 /** The reason of a rewind, by the unit that is done again; its implementer reads it. */
 export const rewound: Record<string, string> = {};
@@ -190,8 +193,9 @@ export const audits = new Set<string>();
  * plan wakes the waits through `bump`, and each wait checks its condition again.
  */
 export let wake: () => void = () => {};
+/** Resolves at the next change of the state or of the plan. */
 export let changed = new Promise<void>((r) => (wake = r));
-
+/** Wakes every wait after a change of the state or of the plan. */
 export const bump = () => {
   const w = wake;
   changed = new Promise<void>((r) => (wake = r));
@@ -205,6 +209,7 @@ export const bump = () => {
 export async function until(cond: () => unknown) {
   while (!cond()) await changed;
 }
+/** Records how a unit ended and wakes the waits. */
 export const setDone = (id: string, rec: UnitRecord) => {
   records[id] = rec;
   bump();
@@ -214,9 +219,13 @@ export const setDone = (id: string, rec: UnitRecord) => {
 export const setGuardStart = (snapshot: Snapshot) => {
   guardStart = snapshot;
 };
+/** The units of a lane, in the order of the plan. */
 export const unitsOf = (lane: string) => plan.units.filter((x) => x.lane === lane);
+/** The commit the run started from, the base branch at the start of the run. */
 export const runBase = () => (guardStart && guardStart.branches[BASE]) || BASE;
+/** Whether a unit's commit is in its lane, which a fork branch is once it is joined. */
 export const inLane = (v: Unit) => v.branch === undefined || joined.has(lineOf(v));
+/** The commit of the last recorded unit before a unit in a list that counts, or null. */
 export const shaBefore = (ids: string[], id: string, counts: (u: Unit) => boolean) => {
   for (let i = ids.indexOf(id) - 1; i >= 0; i--)
     if (records[ids[i]] && records[ids[i]].sha && counts(unitById[ids[i]]))
@@ -271,4 +280,5 @@ export const judged = (
     measurements: (d.measurements || []).map((m) => `${m.id} (${m.file})`),
     recorded: lg ? `${LEDGER} ${lg.entry}` : "not recorded: the ledger call failed",
   });
+/** A value in a form that fits a label or a file name. */
 export const slug = (x: unknown) => String(x).replace(/[^A-Za-z0-9]+/g, "-");

@@ -23,6 +23,21 @@ export type Role =
   | "recovery"
   | "runner";
 
+/** The options of one agent call. */
+export interface RunOptions extends AgentOptions {
+  /** The display label of the call. */
+  label: string;
+  /** The role of the agent, which picks its phase. */
+  role: Role;
+  /** The phase of the place that calls a runner; the phase of any other role comes from it. */
+  phase?: string;
+  /** The JSON Schema the reply must satisfy. */
+  schema: object;
+}
+
+/** The options of a call whose reply takes the form of `S`. */
+export type WithSchema<O, S> = O & { schema: S };
+
 /** The progress group of each role. */
 const ROLE_PHASES: Record<Exclude<Role, "runner">, string> = {
   writer: "Write",
@@ -40,21 +55,6 @@ const ROLE_PHASES: Record<Exclude<Role, "runner">, string> = {
   diagnoser: "Check",
   recovery: "Recover",
 };
-
-/** The options of one agent call. */
-export interface RunOptions extends AgentOptions {
-  /** The display label of the call. */
-  label: string;
-  /** The role of the agent, which picks its phase. */
-  role: Role;
-  /** The phase of the place that calls a runner; the phase of any other role comes from it. */
-  phase?: string;
-  /** The JSON Schema the reply must satisfy. */
-  schema: object;
-}
-
-/** The options of a call whose reply takes the form of `S`. */
-export type WithSchema<O, S> = O & { schema: S };
 
 /**
  * The progress group of a call.

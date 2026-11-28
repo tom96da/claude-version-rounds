@@ -14,7 +14,9 @@ import { writeUnits } from "./units.ts";
 import type { Barrier } from "./wait.ts";
 import { barrier, endLane, park, startLane } from "./wait.ts";
 
-/** The meeting points of the designs written first: their Fable whole review and the units writer. */
+/**
+ * The meeting points of the designs written first: their Fable whole review and the units writer.
+ */
 interface Points {
   /** The Fable whole review, run once every design reaches its round 5. */
   whole: Barrier<void>;

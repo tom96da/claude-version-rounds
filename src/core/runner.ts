@@ -5,13 +5,6 @@ import { run } from "./run.ts";
 import { STRS } from "./schema.ts";
 import type { FromSchema } from "./schema.ts";
 
-/** The fields every tool prints, and the mark of a command that printed no JSON. */
-const TOOL_FIELDS = {
-  ok: { type: "boolean" },
-  errors: { type: "array", items: { type: "string" } },
-  notRun: { type: "boolean", description: "true when the command printed no JSON object" },
-} as const;
-
 /** The schema of the JSON a tool prints, with the fields every tool prints. */
 export interface ToolSchema {
   /** The type `object`. */
@@ -21,6 +14,13 @@ export interface ToolSchema {
   /** The fields every tool prints. */
   required: readonly ["ok", "errors"];
 }
+
+/** The fields every tool prints, and the mark of a command that printed no JSON. */
+const TOOL_FIELDS = {
+  ok: { type: "boolean" },
+  errors: { type: "array", items: { type: "string" } },
+  notRun: { type: "boolean", description: "true when the command printed no JSON object" },
+} as const;
 
 /**
  * Builds the schema of the JSON a tool prints.

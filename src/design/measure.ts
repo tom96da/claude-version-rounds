@@ -28,9 +28,11 @@ export const seenUnmeasurable = new Set<string>();
 /** The count of measurement passes of each design. */
 export const gateSeq: Record<string, number> = {};
 
+/** The start of every prompt of the measurer. */
 export const measurerHead = `Work in ${REPO}. You are the measurer of the round.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/measurer.md whole, then the project rules of your role: ${MEASURER_RULES.join(", ")}.
 The goal of the round is in ${GOAL}: read it whole.`;
+/** The reading list of the measurer. */
 export const measurerReads = [
   `${FLOW}/roles/common.md`,
   `${FLOW}/roles/measurer.md`,

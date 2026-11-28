@@ -5,6 +5,18 @@ import { DECIDE_FIELDS, decideLast, PREVIOUS, STR, STRS, toolSchema } from "#cor
 
 import { ASK_KINDS } from "./config.ts";
 
+/**
+ * A consultation schema; the dependents and the plan fields are there only where a site
+ * offers them.
+ */
+type ConsultSchema = {
+  type: "object";
+  properties: { choice: { enum: readonly string[] } } & typeof CONSULT_FIELDS & {
+      dependents: typeof DEPENDENTS;
+    } & typeof PLAN_FIELDS;
+  required: readonly ("choice" | keyof typeof CONSULT_FIELDS)[];
+};
+
 /** What an implementer or a fixer asks the adviser. */
 export const ASKS = {
   type: "array",
@@ -14,20 +26,24 @@ export const ASKS = {
     required: ["kind", "question", "context"],
   },
 } as const;
+
 /** The suppressions an implementer or a fixer made as a last resort. */
 export const SUPPRESSIONS = {
   type: "array",
   items: { type: "object", properties: { place: STR, reason: STR }, required: ["place", "reason"] },
 } as const;
+
 export const PATHS = {
   type: "array",
   items: { type: "object", properties: { path: STR, reason: STR }, required: ["path", "reason"] },
 } as const;
+
 export const FINDING = {
   type: "object",
   properties: { id: STR, content: STR, evidence: STR, commit: STR },
   required: ["id", "content", "evidence", "commit"],
 } as const;
+
 /**
  * Kind finding is a problem to fix; kind suggestion is an idea (developer experience, performance)
  * with its expected effect, which starts no review round and is never unresolved when declined.
@@ -43,6 +59,7 @@ export const SCORED = {
   },
   required: [...FINDING.required, "kind", "score", "scoreReason"],
 } as const;
+
 export const IMPL_SCHEMA = {
   type: "object",
   properties: {
@@ -88,6 +105,7 @@ export const IMPL_SCHEMA = {
   },
   required: ["report", "changedPaths", "outsideFiles", "questions", "commands"],
 } as const;
+
 export const COMMIT_SCHEMA = {
   type: "object",
   properties: {
@@ -101,6 +119,7 @@ export const COMMIT_SCHEMA = {
   },
   required: ["ok", "sha", "message", "headMoved", "deviations", "undeclared"],
 } as const;
+
 export const REVIEW_SCHEMA = {
   type: "object",
   properties: {
@@ -112,6 +131,7 @@ export const REVIEW_SCHEMA = {
   },
   required: ["report", "production", "other", "previous", "unmeasured"],
 } as const;
+
 export const FIX_SCHEMA = {
   type: "object",
   properties: {
@@ -151,6 +171,7 @@ export const FIX_SCHEMA = {
   },
   required: ["resolutions", "changesByCommit", "outsideFiles", "questions"],
 } as const;
+
 export const MEASURE_SCHEMA = {
   type: "object",
   properties: {
@@ -167,11 +188,13 @@ export const MEASURE_SCHEMA = {
   },
   required: ["resultFile", "answered", "failed", "needsMac"],
 } as const;
+
 export const STEPS_SCHEMA = {
   type: "object",
   properties: { summary: STR, done: { type: "boolean" } },
   required: ["summary"],
 } as const;
+
 /** The JSON unit-commit.mjs prints; each mode prints its own fields. */
 export const UNIT_TOOL_SCHEMA = toolSchema({
   sha: STR,
@@ -197,6 +220,7 @@ export const UNIT_TOOL_SCHEMA = toolSchema({
     required: ["branches", "worktrees", "remote"],
   },
 });
+
 /** The JSON clean-unit.mjs prints. */
 export const CLEAN_TOOL_SCHEMA = toolSchema({
   stop: { type: "boolean" },
@@ -207,11 +231,13 @@ export const CLEAN_TOOL_SCHEMA = toolSchema({
   freeAfter: { type: "number" },
   removedBytes: { type: "number" },
 });
+
 export const GIT_SCHEMA = {
   type: "object",
   properties: { ok: { type: "boolean" }, note: STR, detail: STRS },
   required: ["ok", "note"],
 } as const;
+
 export const INTEGRATE_SCHEMA = {
   type: "object",
   properties: {
@@ -241,6 +267,7 @@ export const INTEGRATE_SCHEMA = {
   },
   required: ["ok", "commits", "conflicts", "unsolved", "note"],
 } as const;
+
 export const CLEAN_SCHEMA = {
   type: "object",
   properties: {
@@ -264,6 +291,7 @@ export const CLEAN_SCHEMA = {
   },
   required: ["removed", "kept", "evidence"],
 } as const;
+
 export const LOG_SCHEMA = {
   type: "object",
   properties: {
@@ -288,6 +316,7 @@ export const LOG_SCHEMA = {
   },
   required: ["prs"],
 } as const;
+
 export const GATHER_SCHEMA = {
   type: "object",
   properties: {
@@ -302,9 +331,10 @@ export const GATHER_SCHEMA = {
   },
   required: ["lanes"],
 } as const;
+
 /**
- * The bench reports numbers only: before is the baseline or the build before a change, after is
- * this build.
+ * The bench reports numbers only. Before is the baseline or the build before a change, and after
+ * is this build.
  */
 export const BENCH_SCHEMA = {
   type: "object",
@@ -329,18 +359,23 @@ export const BENCH_SCHEMA = {
   },
   required: ["ok", "resultFile", "scenarios", "note"],
 } as const;
+
 /** The choices of a consultation; a site offers only the ones it can apply. */
 export const CHOICES = ["continue", "partial", "skip", "stop"];
+
 /** The choices at a failure of a unit before its commit, the plan changes among them. */
 export const UNIT_CHOICES = ["skip", "defer", "move", "split", "rewind", "stop"];
+
 /**
  * The choices of a consultation that change the plan. defer, move and split apply to a unit that
  * has no record and does not run (the unit of the ticket may, since its edits are saved and taken
  * out first); rewind goes back in the lane.
  */
 export const PLAN_CHOICES = ["defer", "move", "split", "rewind"];
+
 /** How a dependent of a skipped unit goes on. */
 export const WAYS = ["continue", "defer", "skip"];
+
 /** The fields of a plan change (roles/decider.md, "A consultation"). */
 export const PLAN_FIELDS = {
   target: {
@@ -362,6 +397,7 @@ export const PLAN_FIELDS = {
     },
   },
 } as const;
+
 /** The fields of a consultation answer that every site asks for. */
 const CONSULT_FIELDS = {
   reason: STR,
@@ -381,6 +417,7 @@ const CONSULT_FIELDS = {
       "the design whose purpose or specification the answer changes, and what changes; empty when none changes",
   },
 } as const;
+
 /** The way each dependent of a skipped unit goes on. */
 const DEPENDENTS = {
   type: "array",
@@ -401,14 +438,7 @@ const DEPENDENTS = {
     required: ["unit", "way", "missing", "instead", "after"],
   },
 } as const;
-/** A consultation schema; the dependents and the plan fields are there only where a site offers them. */
-type ConsultSchema = {
-  type: "object";
-  properties: { choice: { enum: readonly string[] } } & typeof CONSULT_FIELDS & {
-      dependents: typeof DEPENDENTS;
-    } & typeof PLAN_FIELDS;
-  required: readonly ("choice" | keyof typeof CONSULT_FIELDS)[];
-};
+
 export const consultSchema = (choices: readonly string[], deps: readonly unknown[] = []) =>
   ({
     type: "object",
@@ -429,6 +459,7 @@ export const consultSchema = (choices: readonly string[], deps: readonly unknown
       ...(choices.some((c) => PLAN_CHOICES.includes(c)) ? Object.keys(PLAN_FIELDS) : []),
     ],
   }) as ConsultSchema;
+
 export const RECOVERY_SCHEMA = {
   type: "object",
   properties: {
@@ -449,6 +480,7 @@ export const RECOVERY_SCHEMA = {
   },
   required: ["ok", "actions", "consult", "note"],
 } as const;
+
 export const LEAVEOUT_SCHEMA = {
   type: "object",
   properties: {
@@ -466,6 +498,7 @@ export const LEAVEOUT_SCHEMA = {
   },
   required: ["ok", "note", "patch", "leftOut", "existing"],
 } as const;
+
 export const AUDIT_SCHEMA = {
   type: "object",
   properties: {
@@ -477,6 +510,7 @@ export const AUDIT_SCHEMA = {
   },
   required: ["confirmed", "summary", "evidence", "change", "resultFile"],
 } as const;
+
 /**
  * The confidence is not reported, since the script derives it from whether verify-basis.mjs could
  * verify the basis. The answer forms follow roles/decider.md: questionKind, approval for an
@@ -530,5 +564,6 @@ export const DECIDE_SCHEMA = {
     "measureRequests",
   ],
 } as const;
+
 /** The last round of a question can only decide, since no measurement and no advice is left. */
 export const DECIDE_LAST = decideLast(DECIDE_SCHEMA);

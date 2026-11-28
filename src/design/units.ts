@@ -11,9 +11,11 @@ import type { DesignSpec } from "./input.ts";
 import { WRITE_SCHEMA } from "./schemas.ts";
 import { absorb, fail, live, newState, states } from "./state.ts";
 
+/** The start of every prompt of the units writer. */
 export const UNITS_HEAD = `Work in ${REPO}. You are the units writer of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/units-writer.md whole, then the project rules of your role: ${UNITS_RULES.join(", ")}.
 ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.`;
+/** The reading list of the units writer, with the files of the call. */
 export const unitsReads = (...files: string[]) =>
   [`${FLOW}/roles/common.md`, `${FLOW}/roles/units-writer.md`, ...UNITS_RULES, GOAL, ...files].map(
     (file) => ({ file }),
@@ -27,6 +29,7 @@ export const UNITS_JSON_SPEC = `${UNITS_JSON} is the copy of the units file for 
   "prs": [ { "id": "PR1", "branch": "feature/<what>", "units": ["A-1", "A-2"], "overLimit": "the reason (only for a PR over the limit)" } ],
   "units": [ { "id": "A-1", "design": "${DIR}/A-x.md", "section": "4", "model": "sonnet" or "haiku", "lane": "WA", "branch": "<name> (optional: a fork branch inside the lane)", "needs": ["ids whose code this unit needs"], "after": ["ids that should finish first without a code need (optional)"], "kind": "commit" or "measure" or "task", "title": "the commit title", "files": ["every path the unit touches"], "checks": ["commands that belong to the unit alone"], "measureRequests": ["ids answered before the unit starts"] } ] }
 "design" is the path of the design file and "section" the section number to read, never the text of the design. Units of one lane run in the order of the list. The units of one "branch" name in a lane form a chain beside the lane; the first unit whose "needs" names a unit of the branch is the join. The check is: node ${TOOLS}/check-units.mjs ${UNITS_JSON} (it prints {ok, errors, warnings}).`;
+/** The files of the written designs, the units excluded. */
 export const designFiles = () =>
   live()
     .filter((s) => s.letter !== U)

@@ -4,8 +4,17 @@
 import type { DesignState } from "./state.ts";
 import { hasInbox } from "./state.ts";
 
+/** A point where a set of lanes waits for each other. */
+export interface Barrier<T> {
+  /** Waits until every member arrived or left, and returns the result of the work done then. */
+  arrive: (letter: string) => Promise<T | null>;
+  /** Takes a lane out of the members, when it ends before the point. */
+  leave: (letter: string) => void;
+}
+
 /** The lanes that run, so not those that wait for news. */
 let active = 0;
+
 /** The lanes that wait for news, by letter. */
 const parked = new Map<string, (go: boolean) => void>();
 
@@ -55,14 +64,6 @@ export function news(st: DesignState) {
   parked.delete(st.letter);
   active++;
   go(true);
-}
-
-/** A point where a set of lanes waits for each other. */
-export interface Barrier<T> {
-  /** Waits until every member arrived or left, and returns the result of the work done then. */
-  arrive: (letter: string) => Promise<T | null>;
-  /** Takes a lane out of the members, when it ends before the point. */
-  leave: (letter: string) => void;
 }
 
 /**

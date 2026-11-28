@@ -59,7 +59,7 @@ export function hasBasis(d: Answer) {
 }
 
 /**
- * What is wrong with the form of an answer (roles/decider.md): an approval is yes or no, and a
+ * What is wrong with the form of an answer (roles/decider.md). An approval is yes or no, and a
  * method names the options considered.
  *
  * @param d - the answer, or null when none came

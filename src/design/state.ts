@@ -132,6 +132,7 @@ export const handout: { design: string; id: string; why: string }[] = [];
  */
 export const unmeasurable: { letter: string; id: string; why: string }[] = [];
 
+/** The state of a design before it is written. */
 export const newState = (d: DesignSpec): DesignState => ({
   letter: d.letter,
   file: d.file,
@@ -158,6 +159,7 @@ export const newState = (d: DesignSpec): DesignState => ({
   previous: [],
   unmeasured: [],
 });
+/** Takes the open questions and the rejections of a reply into the state of its design. */
 export const absorb = (st: DesignState, out: Partial<DesignReply> | null) => {
   if (!out) return;
   st.dirty = true;
@@ -189,6 +191,7 @@ export const fail = (st: DesignState, label: string) => {
   st.failed.push(label);
   st.failures.push({ what, apply: !label.endsWith(" decisions") });
 };
+/** The designs that are written. */
 export const live = () => states.filter((s) => s.written);
 /**
  * A design has nothing to do in round r once its cap has passed, or after its Fable round with

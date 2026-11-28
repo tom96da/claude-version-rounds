@@ -15,13 +15,26 @@ import { twoFailures } from "./recovery.ts";
 import { BENCH_SCHEMA } from "./schemas.ts";
 import { report } from "./state.ts";
 
+/** What the bench of a unit measured last. */
+export interface BenchState {
+  /** The count of measurements after a fold. */
+  n: number;
+  /** The build of the last measurement. */
+  dir: string | null;
+  /** The results file of the last measurement. */
+  file: string | null;
+}
+
 /**
  * The build outputs of the bench in the order of the project's benchOutputs, as the bench run takes
- * them
+ * them.
  */
 export const outs = (dir: string, sep = ",") => P.benchOutputs.map((f) => `${dir}/${f}`).join(sep);
+
+/** The command that runs the bench of a build against the build before it. */
 export const benchCmd = (dir: string, before: string) =>
   `bash ${TOOL.benchRun} ${PINNED ? BENCH_CPUS : "-"} 3 ${dir}/runs before=${outs(before)} after=${outs(dir)}`;
+
 export const baselineText = (u: Unit, lane: string) =>
   ` This unit records the baseline of the bench. Follow the design ${u.design} section ${u.section} and the bench method it names: the bench app is ${DIR}/bench${args.benchFrom ? `; when it does not exist yet, copy it from ${args.benchFrom}` : "; when it does not exist yet, make it as the design says"}, and it holds the scenarios that the design and ${DIR}/01-UNITS.md name. Run ${PINNED ? `BUILD_CPUS=${REST_CPUS} ` : ""}bash ${TOOL.benchBuild} ${wtOf(lane)} ${targetOf(lane)} ${ROOT}/bench/baseline ${DIR}/bench, then bash ${TOOL.benchRun} ${PINNED ? BENCH_CPUS : "-"} 3 ${ROOT}/bench/baseline/runs base=${outs(`${ROOT}/bench/baseline`)}. Write its "base" entry to ${ROOT}/bench/baseline/medians.json as {"<scenario>": {"median": n, "spread": n}} and the table to ${DIR}/measure-results-host.md. Keep ${outs(`${ROOT}/bench/baseline`, " and ")}: the later units are measured against them.`;
 
@@ -44,6 +57,15 @@ The bench app: ${DIR}/bench.
 3. The results file: ${DIR}/measure-results-bench-${u.id}-${tag}.md.
 Final reply: the schema (every scenario you kept with before, after, beforeSpread and afterSpread).`;
 
+/**
+ * Measures the bench of a unit and records the result.
+ *
+ * @param u - the unit
+ * @param lane - the lane of the unit
+ * @param tag - the name of the measurement
+ * @param prev - the build before the change, or none to measure against the baseline
+ * @returns the reply of the measurer with its build and its entry of the report, or null
+ */
 export async function benchMeasure(
   u: Unit,
   lane: string,
@@ -96,17 +118,13 @@ export async function benchMeasure(
  * made for speed stays only when every affected scenario is faster than the code before the change
  * by more than its spread; otherwise the fixer restores the code before the change and the restored
  * code is measured again.
+ *
+ * @param u - the unit
+ * @param lane - the lane of the unit
+ * @param state - what the bench of the unit measured last
+ * @param adopt - whether a change made for speed may stay
+ * @returns the step that runs after a fold
  */
-/** What the bench of a unit measured last. */
-export interface BenchState {
-  /** The count of measurements after a fold. */
-  n: number;
-  /** The build of the last measurement. */
-  dir: string | null;
-  /** The results file of the last measurement. */
-  file: string | null;
-}
-
 export const benchAfterFold =
   (u: Unit, lane: string, state: BenchState, adopt: boolean) =>
   async (resolutions: Resolution[], ctx: FixSite): Promise<void> => {

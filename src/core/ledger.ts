@@ -5,19 +5,6 @@ import { runTool, stdin, toolSchema } from "./runner.ts";
 import type { FromSchema } from "./schema.ts";
 import { field } from "./schema.ts";
 
-/** The JSON verify-basis.mjs prints. */
-export const VERIFY_TOOL_SCHEMA = toolSchema({
-  entry: { type: "string" },
-  items: {
-    type: "array",
-    items: {
-      type: "object",
-      properties: { ok: { type: "boolean" }, item: { type: "string" }, reason: { type: "string" } },
-      required: ["ok", "item", "reason"],
-    },
-  },
-});
-
 /** What verify-basis.mjs prints after an append. */
 export type VerifyOutput = FromSchema<typeof VERIFY_TOOL_SCHEMA>;
 
@@ -61,18 +48,6 @@ export interface LedgerPlace {
   file: string;
 }
 
-/** The decision record of the run, set by `setLedger`. */
-const place: LedgerPlace = { tool: "", root: "", file: "" };
-
-/**
- * Sets the decision record and its tool. Call it before the first decision.
- *
- * @param p - the record, the repository its citations are read from and the path of verify-basis.mjs
- */
-export function setLedger(p: LedgerPlace) {
-  Object.assign(place, p);
-}
-
 /** An entry of the decision record, as the script reads it. */
 export interface LedgerResult {
   /** The id of the entry. */
@@ -81,6 +56,32 @@ export interface LedgerResult {
   basisVerified: boolean;
   /** The parts of the basis that did not hold, as `<item>: <reason>`. */
   unverified: string[];
+}
+
+/** The JSON verify-basis.mjs prints. */
+export const VERIFY_TOOL_SCHEMA = toolSchema({
+  entry: { type: "string" },
+  items: {
+    type: "array",
+    items: {
+      type: "object",
+      properties: { ok: { type: "boolean" }, item: { type: "string" }, reason: { type: "string" } },
+      required: ["ok", "item", "reason"],
+    },
+  },
+});
+
+/** The decision record of the run, set by `setLedger`. */
+const place: LedgerPlace = { tool: "", root: "", file: "" };
+
+/**
+ * Sets the decision record and its tool. Call it before the first decision.
+ *
+ * @param p - the record, the repository its citations are read from and the path of
+ *   verify-basis.mjs
+ */
+export function setLedger(p: LedgerPlace) {
+  Object.assign(place, p);
 }
 
 /**

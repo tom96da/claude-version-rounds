@@ -9,13 +9,6 @@ export interface Advice {
   basis: string;
 }
 
-/** The schema of the adviser's reply, without its reading list. */
-export const ADVICE_SCHEMA = {
-  type: "object",
-  properties: { advice: { type: "string" }, basis: { type: "string" } },
-  required: ["advice", "basis"],
-} as const;
-
 /** One question to the adviser, with how the round asks it and records it. */
 export interface AdviceRequest {
   /** Who asks. */
@@ -27,6 +20,13 @@ export interface AdviceRequest {
   /** Records the call once the adviser replied; a missing reply is recorded as such. */
   record: (model: "opus" | "fable", answer: Advice) => Promise<unknown>;
 }
+
+/** The schema of the adviser's reply, without its reading list. */
+export const ADVICE_SCHEMA = {
+  type: "object",
+  properties: { advice: { type: "string" }, basis: { type: "string" } },
+  required: ["advice", "basis"],
+} as const;
 
 /** The asker and question of every question asked so far. */
 const advised = new Set<string>();

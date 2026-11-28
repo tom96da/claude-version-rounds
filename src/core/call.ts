@@ -40,6 +40,7 @@ export interface ReadFailure {
 
 /** The calls whose reply failed the reading check twice. */
 export const readFailures: ReadFailure[] = [];
+
 /** The calls whose reading check gave no answer; their replies were used unchecked. */
 export const readUnchecked: { scope: string; label: string }[] = [];
 

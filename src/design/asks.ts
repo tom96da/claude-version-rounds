@@ -7,9 +7,6 @@ import type { CallOptions, Model, ObjectSchema, WithReads, WithSchema, FromSchem
 import { advise } from "./advice.ts";
 import { ASK_KINDS, LIMITS } from "./config.ts";
 
-/** The instruction to a designer that may return "asks". */
-const ASK_TEXT = `\nWhen you are stuck on a fact that can be read but you could not find it, put it in "asks" (the kind, one of ${ASK_KINDS.map((k) => `"${k}"`).join(", ")}, the question and the context) and stop: an adviser reads it and you are started again with its advice.`;
-
 /** The options of a designer's call. */
 export interface DesignCallOptions extends Omit<CallOptions, "scope"> {
   /** The letter of the design, or "whole" for a call for the whole set. */
@@ -17,6 +14,9 @@ export interface DesignCallOptions extends Omit<CallOptions, "scope"> {
   /** Whether the designer may return "asks". */
   asks?: boolean;
 }
+
+/** The instruction to a designer that may return "asks". */
+const ASK_TEXT = `\nWhen you are stuck on a fact that can be read but you could not find it, put it in "asks" (the kind, one of ${ASK_KINDS.map((k) => `"${k}"`).join(", ")}, the question and the context) and stop: an adviser reads it and you are started again with its advice.`;
 
 /**
  * Calls a designer and checks its reading. With opts.asks, the designer may return "asks"; each is
@@ -28,11 +28,11 @@ export interface DesignCallOptions extends Omit<CallOptions, "scope"> {
  * @param opts - the options of the call
  * @returns the reply, with the resolutions, open questions and rejections of every round, or null
  */
-export const call = async <const S extends ObjectSchema>(
+export async function call<const S extends ObjectSchema>(
   model: Model,
   prompt: string,
   opts: WithSchema<DesignCallOptions, S>,
-) => {
+) {
   const base = /^(write \S+|fix \S+ r\d+)/.exec(opts.label)?.[1] ?? opts.label;
   const fb = feedbackOf(opts.letter);
   const reads = [...opts.reads, { file: fb }];
@@ -92,4 +92,4 @@ export const call = async <const S extends ObjectSchema>(
   if (res.limited)
     log(`${opts.label}: the asks after ${LIMITS.maxAskRounds} rounds of advice are not served`);
   return res.out ?? res.last;
-};
+}

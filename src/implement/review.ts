@@ -123,6 +123,9 @@ export async function askClaim(
  * A commit is reviewed by Sonnet and the round repeats while a heavy finding changed production
  * code. A PR gets an Opus review (a second one at SECOND_OPUS_AT heavy findings), the whole version
  * a Fable review, then Sonnet confirms.
+ *
+ * @param ctx - the place whose changes are reviewed and fixed
+ * @returns the count of heavy findings of the first round and the count of fix passes
  */
 export async function reviewStage(ctx: StageContext) {
   let passes = 0;

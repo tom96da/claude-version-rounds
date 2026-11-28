@@ -76,6 +76,7 @@ interface LaneRun {
  * its lane stops and the case goes to the end report.
  */
 export const rewinds: Record<string, number> = {};
+/** The rewinds that were refused, for the end report. */
 export const refusedRewinds: RefusedRewind[] = [];
 /**
  * A unit takes a unit slot only after its needs, its after and the unit before it on its line are
@@ -97,8 +98,11 @@ export const makeWorktree = (lane: string, base = BASE) =>
     `Work in ${REPO}. When the directory ${wtOf(lane)} exists already as a worktree of the branch lane/${args.version}/${lane}, return ok true at once and run nothing. Otherwise run \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} ${lane} ${base}\` and return ok true when the last line it prints is "worktree ${wtOf(lane)}". It makes a worktree outside the project and runs the worktree setup of the project. Run no other command that changes the repository.`,
     { label: `worktree ${lane}`, role: "runner", phase: "Setup", schema: GIT_SCHEMA },
   );
+/** The next unit of a lane that no lane loop has taken up. */
 export const nextUnit = (lane: string) => unitsOf(lane).find((x) => !taken.has(x.id));
+/** Whether the needs and the after of a unit are done. */
 export const depsMet = (u: Unit) => [...u.needs, ...(u.after || [])].every((n) => records[n]);
+/** The lanes in the order the lane queue starts them. */
 export const startOrder = () => {
   const first: Record<string, number> = {};
   plan.units.forEach((u, i) => {
@@ -118,6 +122,7 @@ export const startOrder = () => {
       first[a] - first[b],
   );
 };
+/** Starts the run of a lane. */
 export const startLane = (lane: string) => {
   laneState[lane] = "started";
   laneRuns.push(runLane(lane));

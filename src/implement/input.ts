@@ -97,7 +97,9 @@ export interface ImplementProject {
   maxFable?: number;
   /** The measurement runs at once, unless the input sets it. */
   maxMeasure?: number;
-  /** The rounds of asking the adviser for one call, unless the input sets it; no limit when absent. */
+  /**
+   * The rounds of asking the adviser for one call, unless the input sets it; no limit when absent.
+   */
   maxAskRounds?: number;
 }
 

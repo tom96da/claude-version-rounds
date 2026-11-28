@@ -1,11 +1,6 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-/** The schema of a string. */
-export const STR = { type: "string" } as const;
-/** The schema of a list of strings. */
-export const STRS = { type: "array", items: STR } as const;
-
 /** The value a JSON Schema describes, for the forms the rounds write. */
 export type FromSchema<S> = S extends { enum: readonly (infer E)[] }
   ? E
@@ -30,6 +25,12 @@ type FromProperties<P, R> = { -readonly [K in keyof P & R]: FromSchema<P[K]> } &
 
 /** Merges an intersection into one object type, so a hover shows its fields. */
 type Flat<T> = { [K in keyof T]: T[K] };
+
+/** The schema of a string. */
+export const STR = { type: "string" } as const;
+
+/** The schema of a list of strings. */
+export const STRS = { type: "array", items: STR } as const;
 
 /**
  * One field of a reply whose form the caller does not know.

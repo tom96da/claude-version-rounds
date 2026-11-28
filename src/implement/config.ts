@@ -66,6 +66,7 @@ for (const k of [
 ] as const)
   if (P[k] === undefined || P[k] === "")
     throw new Error(`args.project.${k} is required (the project file carries it)`);
+/** The tools of the project, resolved against the root. */
 export const TOOL: Record<string, string> = {};
 for (const k of ["checks", "worktreeSetup", "benchBuild", "benchRun", "regenerable"]) {
   if (typeof P.tools[k] !== "string" || !P.tools[k])
@@ -76,7 +77,9 @@ if (!Array.isArray(P.askKinds?.impl) || !P.askKinds.impl.length)
   throw new Error(
     "args.project.askKinds.impl needs the kinds of fact an implementer or a fixer may ask the adviser for",
   );
-/** The limits of Opus, Fable, the measurements and the asking, from the input or the project file. */
+/**
+ * The limits of Opus, Fable, the measurements and the asking, from the input or the project file.
+ */
 export const LIMITS = readLimits(args, P);
 setLimits(LIMITS);
 /** The kinds of fact an implementer or a fixer may ask the adviser for. */
@@ -113,8 +116,11 @@ for (const r of ROLES)
       `args.rules.roles.${r} needs the project rules of the ${r} (see roles/); rules.json carries them under implRoles`,
     );
 
+/** The version without its dots. */
 export const V = args.version.replace(/\./g, "");
+/** The run directory, outside the project. */
 export const ROOT = `${P.runDirPrefix}${V}`;
+/** The directory of the check summaries and logs. */
 export const OUT = `${ROOT}/chk`;
 /**
  * The branch that the lanes and the first PR start from. The units that already have a commit in a
@@ -122,9 +128,13 @@ export const OUT = `${ROOT}/chk`;
  * the PR as they are.
  */
 export const BASE = args.base || "main";
+/** The review rounds of a commit. */
 export const UNIT_ROUNDS = 3;
+/** The Sonnet rounds that confirm the fixes after an Opus or Fable review. */
 export const CONFIRM_ROUNDS = 3;
+/** The rounds of check and fix, unless the site of the checks sets them. */
 export const CHECK_ROUNDS = 3;
+/** The rounds of check and fix of a unit. */
 export const UNIT_CHECK_ROUNDS = 2;
 /**
  * The three limits of the run, each set by the input: lanes in progress, units running across all
@@ -147,7 +157,9 @@ export const RECOVERY_MODEL = "sonnet";
  */
 export const BENCH_CPUS = P.benchCpus;
 export const REST_CPUS = P.restCpus;
+/** Whether the bench has cores of its own. */
 export const PINNED = !args.benchAlone;
+/** The files that two units that can run at the same time edit. */
 export const sharedFiles = args.sharedFiles || [];
 /** The model that wrote a commit is named in its trailer. */
 export const TRAILER: Record<string, string> = {
@@ -158,5 +170,6 @@ export const TRAILER: Record<string, string> = {
 };
 /** The steps of the project's checks. A step that the summary lacks counts as failed. */
 export const EXPECTED_STEPS = P.checkSteps;
+/** The build environment of an agent, with its build directory and its cores. */
 export const ENV = (target: string) =>
   `${P.buildEnv.replaceAll("<target>", target)}${PINNED ? `. Run every build, test and check under taskset -c ${REST_CPUS}: the cores ${BENCH_CPUS} are kept for the bench` : ""}`;

@@ -14,11 +14,6 @@ import { askClaim } from "./review.ts";
 import { REVIEW_SCHEMA, STEPS_SCHEMA } from "./schemas.ts";
 import { report } from "./state.ts";
 
-/** The number of the last checks run that a review started. */
-export let checkSeq = 0;
-/** The number of the next checks run. */
-export const nextCheckSeq = () => ++checkSeq;
-
 /** One step of the whole-repo checks. */
 export interface Step {
   /** The name of the step. */
@@ -58,6 +53,12 @@ export interface CheckSite {
   /** What a fold also has to keep. */
   foldNote?: string;
 }
+
+/** The number of the last checks run that a review started. */
+export let checkSeq = 0;
+
+/** The number of the next checks run. */
+export const nextCheckSeq = () => ++checkSeq;
 
 /**
  * Has a runner run the whole-repo checks of a site and reads the steps from their summary. A step

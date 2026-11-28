@@ -9,8 +9,8 @@ import { args } from "./input.ts";
 import { plan } from "./plan.ts";
 
 /**
- * A unit names the chapter of its design, a PR the chapters of its units' designs, the whole review
- * every chapter
+ * The chapters of the goal file for a key. A unit names the chapter of its design, a PR the
+ * chapters of its units' designs, the whole review every chapter.
  */
 export const chaptersOf = (key: string | undefined) => {
   const pr = plan.prs.find((p) => p.id === key);
@@ -19,17 +19,19 @@ export const chaptersOf = (key: string | undefined) => {
     ...new Set((us.length ? us : plan.units).map((u) => chapterOf.get(inRoot(REPO, u.design)))),
   ];
 };
+/** The entry of the common rules list that stands for the feedback copy of a unit or stage. */
 export const FEEDBACK_ENTRY = "<outDir>/FEEDBACK.md";
+/** The role file of a role whose name differs from the role. */
 export const ROLE_FILE: Record<string, string> = { wholeReviewer: "whole-reviewer" };
 /**
  * The fixer writes code under the implementer's rules and the whole reviewer reviews under the
- * reviewer's
+ * reviewer's.
  */
 export const ROLE_BEFORE: Record<string, string[]> = {
   fixer: ["implementer"],
   wholeReviewer: ["reviewer"],
 };
-/** The skip notice of a unit that continues after a unit it depends on was skipped, by unit */
+/** The skip notice of a unit that continues after a unit it depends on was skipped, by unit. */
 export const notices: Record<string, string> = {};
 /**
  * The reading list of a role: the role files, the project rules, the record, the goal and the
@@ -50,6 +52,9 @@ export const readList = (role: string, fb: string | undefined): ReadEntry[] =>
       ...(role === "implementer" && fb !== undefined && notices[fb] ? [notices[fb]] : []),
     ]),
   ].map((file) => ({ file }));
+/**
+ * The reading instruction of a prompt, with the decision record and the chapters of the goal file.
+ */
 export const readingText = (list: ReadEntry[], key: string | undefined) => {
   const cs = chaptersOf(key).map((c) => JSON.stringify(c));
   return `Read these files whole first, in this order: ${list.map((f) => f.file).join(", ")}. The decision record is ${LEDGER}. The chapter${cs.length > 1 ? "s" : ""} of the goal file for this work: ${cs.join(", ")}.`;
