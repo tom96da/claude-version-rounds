@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { BASE, DIR, MAX_LANES, MAX_UNITS, P, REPO, ROOT, SC, TOOL } from "./config.ts";
-import { limit } from "./core/limit.ts";
+import { limit } from "../core/limit.ts";
 import { run } from "./core/run.ts";
 import { unitCommit } from "./core/runner.ts";
 import { covered, held, integrate, prIndexOf, snaps, waitsForPr } from "./integrate.ts";

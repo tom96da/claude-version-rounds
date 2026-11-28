@@ -17,7 +17,7 @@ import { call } from "./core/call.ts";
 import { appendLedger, qSeq } from "./core/decision/ledger.ts";
 import { formProblem, hasBasis, qKey } from "./core/decision/rules.ts";
 import { DECIDE_LAST, DECIDE_SCHEMA } from "./core/decision/schema.ts";
-import { oneDecision } from "./core/limit.ts";
+import { oneDecision } from "../core/limit.ts";
 import { fixCall, unrouted } from "./fix.ts";
 import { handout, unmeasurable } from "./measure.ts";
 import { applyPrompt, decidePrompt, measurerHead, measurerReads } from "./prompts.ts";

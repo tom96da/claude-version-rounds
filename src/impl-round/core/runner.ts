@@ -1,13 +1,18 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { oneFile } from "../../core/limit.ts";
 import { DIR, REPO, SC } from "../config.ts";
 import { GIT_SCHEMA } from "../schemas.ts";
 import { report } from "../state.ts";
-import { oneFile } from "./limit.ts";
 import { fbOf } from "./reads.ts";
 import { run } from "./run.ts";
 
+/**
+ * A runner copies FEEDBACK.md to <outDir>/feedback/<key>.md at the start of a unit, a PR stage or
+ * the whole review: the agents of it read that copy, so their reading check holds while the owner
+ * writes, and a running unit keeps what it read.
+ */
 export const copyFeedback = async (key, phase) => {
   const r = await oneFile(() =>
     run(

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { slots } from "./limit.ts";
+import { slots } from "../../core/limit.ts";
 
 /**
  * The phase of a call is the phase of its role; a runner call keeps the phase of the place that

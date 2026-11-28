@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { MAX_HEAVY, PINNED } from "./config.ts";
-import { limit } from "./core/limit.ts";
+import { limit } from "../core/limit.ts";
 
 /**
  * Heavy jobs share the machine: up to MAX_HEAVY at once, or one performance run alone. The queue is

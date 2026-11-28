@@ -22,7 +22,7 @@ import { consultAndCarry } from "./consult.ts";
 import { advise } from "./core/advice.ts";
 import { call } from "./core/call.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
-import { oneDecision, oneFile } from "./core/limit.ts";
+import { oneDecision, oneFile } from "../core/limit.ts";
 import { notices, readList, readingText } from "./core/reads.ts";
 import { run } from "./core/run.ts";
 import { copyFeedback, unitCommit } from "./core/runner.ts";

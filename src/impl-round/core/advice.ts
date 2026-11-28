@@ -5,7 +5,7 @@ import { DIR, REPO } from "../config.ts";
 import { ADVICE_SCHEMA, GIT_SCHEMA } from "../schemas.ts";
 import { report } from "../state.ts";
 import { call } from "./call.ts";
-import { oneFile } from "./limit.ts";
+import { oneFile } from "../../core/limit.ts";
 import { readList, readingText } from "./reads.ts";
 import { run } from "./run.ts";
 

@@ -5,7 +5,7 @@ import { DIR, RECOVERY_MODEL, REPO, ROOT } from "./config.ts";
 import { consultAndCarry } from "./consult.ts";
 import { call } from "./core/call.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
-import { oneDecision } from "./core/limit.ts";
+import { oneDecision } from "../core/limit.ts";
 import { readList, readingText } from "./core/reads.ts";
 import { unitCommit } from "./core/runner.ts";
 import { judged } from "./decide.ts";

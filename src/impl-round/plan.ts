@@ -3,7 +3,7 @@
 
 import { DIR, REPO, ROOT, TOOLS } from "./config.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
-import { oneFile } from "./core/limit.ts";
+import { oneFile } from "../core/limit.ts";
 import { run } from "./core/run.ts";
 import { judged } from "./decide.ts";
 import { slug } from "./recovery.ts";

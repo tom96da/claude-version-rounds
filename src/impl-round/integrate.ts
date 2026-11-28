@@ -7,7 +7,7 @@ import { BASE, P, UNIT_CHECK_ROUNDS } from "./config.ts";
 import { consult } from "./consult.ts";
 import { call } from "./core/call.ts";
 import { appendLedger } from "./core/decision/ledger.ts";
-import { oneDecision } from "./core/limit.ts";
+import { oneDecision } from "../core/limit.ts";
 import { readList, readingText } from "./core/reads.ts";
 import { run } from "./core/run.ts";
 import { copyFeedback, unitCommit } from "./core/runner.ts";

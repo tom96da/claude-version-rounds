@@ -3,7 +3,7 @@
 
 import { ADVISER_RULES, DIR, FLOW, GOAL, REPO, chapterText } from "../config.ts";
 import { call } from "./call.ts";
-import { limit } from "./limit.ts";
+import { limit } from "../../core/limit.ts";
 import { READS } from "./reads.ts";
 import { run } from "./run.ts";
 
