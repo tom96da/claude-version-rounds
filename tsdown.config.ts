@@ -10,8 +10,8 @@ import { workflowScript } from "./build/workflowScript.ts";
 /** One build per round, so the modules both rounds import go into each script. */
 const round = (name: string): UserConfig => ({
   entry: { [name]: `src/${name}/main.ts` },
-  outDir: "workflows",
-  clean: [`workflows/${name}.js`],
+  outDir: "plugin/workflows",
+  clean: [`plugin/workflows/${name}.js`],
   format: "esm",
   platform: "neutral",
   dts: false,
@@ -27,8 +27,8 @@ export default defineConfig([
   // The tools that agents run with `node`, one script each.
   {
     entry: "src/tools/*.ts",
-    outDir: "tools",
-    clean: ["tools/*.mjs"],
+    outDir: "plugin/tools",
+    clean: ["plugin/tools/*.mjs"],
     format: "esm",
     platform: "node",
     dts: false,

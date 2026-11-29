@@ -5,7 +5,7 @@ import { defineConfig } from "oxlint";
 
 export default defineConfig({
   plugins: ["eslint", "typescript", "unicorn", "oxc", "import", "node", "jsdoc"],
-  ignorePatterns: ["rounds/**", "workflows/**", "tools/*.mjs"],
+  ignorePatterns: ["rounds/**", "plugin/workflows/**", "plugin/tools/*.mjs"],
   rules: {
     "import/consistent-type-specifier-style": "error",
     "import/no-cycle": "error",

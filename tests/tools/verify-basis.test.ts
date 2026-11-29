@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { expect, test } from "vitest";
 
-const tool = path.resolve(import.meta.dirname, "../../tools/verify-basis.mjs");
+const tool = path.resolve(import.meta.dirname, "../../plugin/tools/verify-basis.mjs");
 const here = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "vb-cited-")));
 await fs.writeFile(path.join(here, "cited.md"), "The lamp stays lit.\nThe door stays shut.\n");
 const holds = { file: "cited.md", line: 1, quote: "The lamp stays lit." };

@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { expect, test } from "vitest";
 
-const TOOL = path.resolve(import.meta.dirname, "../../tools/check-units.mjs");
+const TOOL = path.resolve(import.meta.dirname, "../../plugin/tools/check-units.mjs");
 
 const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "check-units-")));
 await fs.writeFile(path.join(dir, "A.md"), "# A\n\n## 1\n");

@@ -755,7 +755,7 @@ function inRoot(root, place) {
 const input = args;
 
 // src/design/config.ts
-if (!input || !input.version || !Array.isArray(input.designs) || !input.units) throw new Error("args needs {version, decisions, designs, units}: the skill design-round reads designs.json and passes it");
+if (!input || !input.version || !Array.isArray(input.designs) || !input.units) throw new Error("args needs {version, decisions, designs, units}: the skill design reads designs.json and passes it");
 for (const k of [
 	"root",
 	"outDir",

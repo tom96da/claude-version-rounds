@@ -1,0 +1,9 @@
+{
+  "name": "version-rounds",
+  "version": "0.1.0",
+  "description": "Design and implement one version of a project in agent rounds, run by the Workflow tool.",
+  "author": { "name": "tom96da" },
+  "license": "MIT OR Apache-2.0",
+  "repository": "https://github.com/tom96da/claude-version-rounds",
+  "homepage": "https://github.com/tom96da/claude-version-rounds"
+}

@@ -759,7 +759,7 @@ function inRoot(root, place) {
 const input = args;
 
 // src/implement/config.ts
-if (!input || !input.version || !Array.isArray(input.prs) || !Array.isArray(input.units)) throw new Error("args needs {version, prs, units, rules} (sharedFiles and ledger are optional): the skill impl-round passes the output of merge-args.mjs --impl on units.json");
+if (!input || !input.version || !Array.isArray(input.prs) || !Array.isArray(input.units)) throw new Error("args needs {version, prs, units, rules} (sharedFiles and ledger are optional): the skill implement passes the output of merge-args.mjs --impl on units.json");
 for (const k of [
 	"root",
 	"outDir",

@@ -15,7 +15,7 @@ import { args } from "./input.ts";
 
 if (!args || !args.version || !Array.isArray(args.prs) || !Array.isArray(args.units)) {
   throw new Error(
-    "args needs {version, prs, units, rules} (sharedFiles and ledger are optional): the skill impl-round passes the output of merge-args.mjs --impl on units.json",
+    "args needs {version, prs, units, rules} (sharedFiles and ledger are optional): the skill implement passes the output of merge-args.mjs --impl on units.json",
   );
 }
 

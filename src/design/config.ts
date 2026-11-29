@@ -15,7 +15,7 @@ import { args } from "./input.ts";
 
 if (!args || !args.version || !Array.isArray(args.designs) || !args.units) {
   throw new Error(
-    "args needs {version, decisions, designs, units}: the skill design-round reads designs.json and passes it",
+    "args needs {version, decisions, designs, units}: the skill design reads designs.json and passes it",
   );
 }
 

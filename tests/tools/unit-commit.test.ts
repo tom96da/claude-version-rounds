@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { afterAll, expect, test } from "vitest";
 
-const TOOL = path.resolve(import.meta.dirname, "../../tools/unit-commit.mjs");
+const TOOL = path.resolve(import.meta.dirname, "../../plugin/tools/unit-commit.mjs");
 const dirs: string[] = [];
 afterAll(async () => {
   for (const d of dirs) await rm(d, { recursive: true, force: true });

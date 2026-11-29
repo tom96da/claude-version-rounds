@@ -12,7 +12,7 @@ import { expect, test } from "vitest";
 
 import { readToken } from "../../src/core/token.ts";
 
-const tool = path.resolve(import.meta.dirname, "../../tools/check-reads.mjs");
+const tool = path.resolve(import.meta.dirname, "../../plugin/tools/check-reads.mjs");
 const here = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "check-reads-")));
 const file = "fixture.txt";
 /** The text of line n of the fixture. */

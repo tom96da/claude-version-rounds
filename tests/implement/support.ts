@@ -192,7 +192,7 @@ const exec = promisify(execFile);
 const ROOT = path.resolve(import.meta.dir, "../..");
 /** The root of the fake project. */
 export const REPO = path.join(import.meta.dir, "fixtures");
-const SRC = await readFile(path.join(ROOT, "workflows/implement.js"), "utf8");
+const SRC = await readFile(path.join(ROOT, "plugin/workflows/implement.js"), "utf8");
 const UNITS = await readFile(path.join(REPO, "units.json"), "utf8");
 
 /**
@@ -577,14 +577,15 @@ export async function runImplement(scenario: ImplementScenario = {}): Promise<Im
     JSON.stringify({ ...table, root: REPO, rulesFile: "rules.json", projectFile: "project.json" }),
   );
   const merged = JSON.parse(
-    (await exec("node", [path.join(ROOT, "tools/merge-args.mjs"), "--impl", argsFile])).stdout,
+    (await exec("node", [path.join(ROOT, "plugin/tools/merge-args.mjs"), "--impl", argsFile]))
+      .stdout,
   ) as ImplementArgs;
   merged.project.runDirPrefix = `${tmp}/run-`;
   const places = scenario.places ?? {
     root: REPO,
     outDir: `out/${table.version}`,
-    flowDir: path.join(ROOT, "skills/implement"),
-    toolsDir: path.join(ROOT, "tools"),
+    flowDir: path.join(ROOT, "plugin/skills/implement"),
+    toolsDir: path.join(ROOT, "plugin/tools"),
     goal: `out/${table.version}/GOAL.md`,
   };
   const inRoot = (p: string) => (p.startsWith("/") ? p : `${places.root}/${p}`);

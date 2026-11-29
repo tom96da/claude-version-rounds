@@ -8,7 +8,7 @@ import path from "node:path";
 
 import { expect, test } from "vitest";
 
-const TOOL = path.resolve(import.meta.dirname, "../../tools/merge-args.mjs");
+const TOOL = path.resolve(import.meta.dirname, "../../plugin/tools/merge-args.mjs");
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), "merge-args-"));
 await fs.writeFile(
   path.join(dir, "rules.json"),

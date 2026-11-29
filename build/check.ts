@@ -4,7 +4,7 @@
 import fs from "node:fs/promises";
 
 /** The bundled scripts that a Workflow call reads. */
-const SCRIPTS = ["workflows/design.js", "workflows/implement.js"];
+const SCRIPTS = ["plugin/workflows/design.js", "plugin/workflows/implement.js"];
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
 let bad = 0;

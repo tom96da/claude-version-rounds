@@ -108,7 +108,7 @@ export interface DesignScenario {
 }
 
 const ROOT = path.resolve(import.meta.dir, "../..");
-const SRC = await readFile(path.join(ROOT, "workflows/design.js"), "utf8");
+const SRC = await readFile(path.join(ROOT, "plugin/workflows/design.js"), "utf8");
 const FIXTURE = await readFile(path.join(import.meta.dir, "fixtures/designs.json"), "utf8");
 
 /** A decision with one citation that verifies. */
@@ -212,8 +212,8 @@ export async function runDesign(scenario: DesignScenario = {}): Promise<DesignRu
   };
   args.root ??= import.meta.dir;
   args.outDir ??= `design/${args.version}`;
-  args.flowDir ??= path.relative(args.root, path.join(ROOT, "skills/design")) || ".";
-  args.toolsDir ??= path.relative(args.root, path.join(ROOT, "tools"));
+  args.flowDir ??= path.relative(args.root, path.join(ROOT, "plugin/skills/design")) || ".";
+  args.toolsDir ??= path.relative(args.root, path.join(ROOT, "plugin/tools"));
   args.project ??= {
     askKinds: {
       design: ["test platform", "library source", "code reading", "browser or standard text"],
