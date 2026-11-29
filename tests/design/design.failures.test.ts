@@ -49,7 +49,7 @@ test("a plan finding, an open question and a dead reviewer reach no user questio
         on: /^review B r1 /,
         reply: {
           production: [
-            heavy(7, "00-PLAN.md names the wrong P item", { design: "plan" }),
+            heavy(7, "PLAN.md names the wrong P item", { design: "plan" }),
             heavy(4, "a light finding of B"),
           ],
         },

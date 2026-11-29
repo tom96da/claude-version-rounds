@@ -55,7 +55,7 @@ export function reviewPrompt(
 ) {
   return `Work in the worktree ${ctx.wt}. You review ${ctx.diff}, round ${round}, as a ${model} reviewer. You are read-only. Run git diff and git log yourself.
 ${readingText(readList(reviewRole(ctx, model), ctx.fb), ctx.fb)}
-The design: ${ctx.design || DIR + "/00-PLAN.md"}. ${ctx.known ? "Known and already diagnosed (do not look for the cause again): " + JSON.stringify(ctx.known) : ""}
+The design: ${ctx.design || DIR + "/PLAN.md"}. ${ctx.known ? "Known and already diagnosed (do not look for the cause again): " + JSON.stringify(ctx.known) : ""}
 ${ctx.benchState ? "Reference data: the bench table " + ctx.benchState.file + " (medians before and after, measured before this review). It is data, not a finding by itself; use it where the numbers point at a slower or a faster way." : ""}
 ${ctx.kind === "commit" ? "Review only the head commit of the lane (git show HEAD); every finding names it as its commit." : ""}
 ${ctx.kind === "pr" ? "Every finding names a commit of this PR branch (git log " + ctx.base + "..HEAD)." : ""}

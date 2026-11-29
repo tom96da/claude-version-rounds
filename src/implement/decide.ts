@@ -86,7 +86,7 @@ export function decidePrompt(
 ${readingText(readList("decider", q.fb), q.fb)}
 Question from ${q.unit}${q.kind ? " (" + q.kind + ")" : ""}: ${q.question}
 Context: ${q.context || ""}
-The design to read: ${q.design || DIR + "/00-PLAN.md"}
+The design to read: ${q.design || DIR + "/PLAN.md"}
 ${q.options && q.options.length ? "Options: " + q.options.join(" | ") : ""}
 ${earlier && earlier.length ? "Decisions already taken in this run for " + q.unit + " (when the question is the same one, give the same answer): " + JSON.stringify(earlier) : ""}
 ${results ? "Measurement results and advice so far:\n" + results : ""}

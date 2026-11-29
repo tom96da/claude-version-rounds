@@ -47,7 +47,7 @@ Final reply: the schema.`;
 export function applyMeasurePrompt(d: DesignSpec, file: string) {
   return `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
 Case: measured results. Read the design and ${file} whole.
 Final reply: the schema.`;
 }

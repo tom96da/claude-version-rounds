@@ -14,7 +14,7 @@ import { absorb, fail, live, newState, states } from "./state.ts";
 /** The start of every prompt of the units writer. */
 export const UNITS_HEAD = `Work in ${REPO}. You are the units writer of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/units-writer.md whole, then the project rules of your role: ${UNITS_RULES.join(", ")}.
-${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.`;
+${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.`;
 /**
  * The reading list of the units writer, with the files of the call.
  *

@@ -31,7 +31,7 @@ export async function reconcile() {
     RECONCILER_MODEL,
     `Work in ${REPO}. You are the reconciler of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/reconciler.md whole, then the project rules of your role: ${RECONCILER_RULES.join(", ")}.
-The goal of the round is in ${GOAL}: read it whole. ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+The goal of the round is in ${GOAL}: read it whole. ${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
 The design files: ${files.join(", ")}.
 Final reply: the schema.`,
     {

@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Run the implementation round of one version, e.g. `/version-rounds:implement <version>`. Use after the design round has written the designs, 01-UNITS.md and units.json of the version. Builds and reviews the units on local lane and PR branches, and pushes nothing.
+description: Run the implementation round of one version, e.g. `/version-rounds:implement <version>`. Use after the design round has written the designs, UNITS.md and units.json of the version. Builds and reviews the units on local lane and PR branches, and pushes nothing.
 ---
 
 # Implementation round
@@ -10,9 +10,9 @@ conversation has not named the place of the version's `designs.json`, ask the us
 
 ## Inputs
 
-The round reads the project file, the rules file, and in the artifact directory `00-PLAN.md`, the
-design files, `01-UNITS.md`, `units.json`, the goal file and `FEEDBACK.md`.
-`${CLAUDE_PLUGIN_ROOT}/docs/inputs.md` describes every file and key. Report a missing `00-PLAN.md`
+The round reads the project file, the rules file, and in the artifact directory `PLAN.md`, the
+design files, `UNITS.md`, `units.json`, the goal file and `FEEDBACK.md`.
+`${CLAUDE_PLUGIN_ROOT}/docs/inputs.md` describes every file and key. Report a missing `PLAN.md`
 or design file and stop.
 
 When another input is missing or incomplete, work it out with the user. Read the project and the

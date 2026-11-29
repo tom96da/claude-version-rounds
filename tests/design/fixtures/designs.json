@@ -23,7 +23,7 @@
   ],
   "units": {
     "letter": "U",
-    "file": "01-UNITS.md",
+    "file": "UNITS.md",
     "model": "sonnet",
     "scope": "units, order, file-conflict table, commit split and the PR cut, built from the settled designs A to C"
   },

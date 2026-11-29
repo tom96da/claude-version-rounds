@@ -19,11 +19,11 @@ The directory `outDir` holds the files of one version.
 
 | File | Written by | Read by |
 | --- | --- | --- |
-| `00-PLAN.md` | the planning before the design round | both rounds |
+| `PLAN.md` | the planning before the design round | both rounds |
 | the goal file (`goal`) | the planning, from `tools/GOAL.template.md` | both rounds |
 | `designs.json` | the planning | the design round, and the copy into `units.json` |
 | `FEEDBACK.md` | the user, before and during a run | both rounds |
-| the design files, `01-UNITS.md`, `units.json` | the design round | the implementation round |
+| the design files, `UNITS.md`, `units.json` | the design round | the implementation round |
 | `DECISIONS.md` | the decision agent of each round | the user, after the round |
 
 ## The goal file
@@ -166,13 +166,13 @@ The input of the design round.
   "designs": [
     { "letter": "A", "file": "A-name.md", "model": "opus", "chapter": "A: Name", "scope": "..." }
   ],
-  "units": { "letter": "U", "file": "01-UNITS.md", "model": "sonnet", "scope": "..." }
+  "units": { "letter": "U", "file": "UNITS.md", "model": "sonnet", "scope": "..." }
 }
 ```
 
 - `root`, `outDir`, `goal`, `projectFile` and the `chapter` of every design are required. The
   units may have a `chapter`.
-- `decisions` names the decisions that hold. Unset, they are the decisions of `00-PLAN.md`.
+- `decisions` names the decisions that hold. Unset, they are the decisions of `PLAN.md`.
 - `rules` adds rule files for this version to those of the rules file, in the same shape as
   `common` and `roles`.
 - A design has a one-character `letter`, its `file` relative to `outDir`, the `model` of its

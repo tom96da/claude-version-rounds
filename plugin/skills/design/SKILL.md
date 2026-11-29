@@ -10,9 +10,9 @@ conversation has not named the place of the version's `designs.json`, ask the us
 
 ## Inputs
 
-The round reads the project file, the rules file, and in the artifact directory `00-PLAN.md`,
+The round reads the project file, the rules file, and in the artifact directory `PLAN.md`,
 `designs.json`, the goal file and `FEEDBACK.md`. `${CLAUDE_PLUGIN_ROOT}/docs/inputs.md` describes
-every file and key. Report a missing `00-PLAN.md` and stop.
+every file and key. Report a missing `PLAN.md` and stop.
 
 When another input is missing or incomplete, work it out with the user. Read the project and the
 inputs that exist, ask the user only what the project does not tell, draft the file by

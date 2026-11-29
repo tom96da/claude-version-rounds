@@ -839,7 +839,7 @@ function advise(letter, who, kind, question, context) {
 		question,
 		ask: (model) => call$1(model, `Work in ${REPO}. You are the adviser of the design round of ${input.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/adviser.md whole, then the project rules of your role: ${ADVISER_RULES.join(", ")}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(letter)} ${input.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(letter)} ${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
 Kind: ${kind}. Who asks: ${who}. Question: ${question}
 Context: ${context || ""}
 Follow the active entries of the user's feedback in ${feedbackOf(letter)}.
@@ -1323,7 +1323,7 @@ const unrouted = [];
 function fixPrompt(d, reports, findings) {
 	return `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
 Case: after a review. Read the design and ${reports.join(", ")} whole.
 The findings your design must answer, with their ids: ${JSON.stringify(findings)}${d.letter === U ? ` Also edit ${UNITS_JSON} and keep it equal to the units file.` : ""}
 Final reply: the schema.`;
@@ -1331,7 +1331,7 @@ Final reply: the schema.`;
 function classifyPrompt(d, reports, findings) {
 	return `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
 Case: when your reply left findings without a resolution. Read the design and ${reports.join(", ")} whole.
 Your last reply gave no resolution for these findings: ${JSON.stringify(findings)}${d.letter === U ? ` Also edit ${UNITS_JSON} and keep it equal to the units file.` : ""}
 Final reply: the schema.`;
@@ -1441,7 +1441,7 @@ Final reply: the schema.`;
 function applyMeasurePrompt(d, file) {
 	return `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
 Case: measured results. Read the design and ${file} whole.
 Final reply: the schema.`;
 }
@@ -1539,7 +1539,7 @@ async function reconcile() {
 	const files = designs.map((s) => `${DIR}/${s.file}`);
 	const r = await call(RECONCILER_MODEL, `Work in ${REPO}. You are the reconciler of the design round of ${input.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/reconciler.md whole, then the project rules of your role: ${RECONCILER_RULES.join(", ")}.
-The goal of the round is in ${GOAL}: read it whole. ${input.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+The goal of the round is in ${GOAL}: read it whole. ${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
 The design files: ${files.join(", ")}.
 Final reply: the schema.`, {
 		label: "reconcile",
@@ -1568,7 +1568,7 @@ Final reply: the schema.`, {
 // src/design/units.ts
 const UNITS_HEAD = `Work in ${REPO}. You are the units writer of the design round of ${input.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/units-writer.md whole, then the project rules of your role: ${UNITS_RULES.join(", ")}.
-${input.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.`;
+${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.`;
 function unitsReads(...files) {
 	return [
 		`${FLOW}/roles/common.md`,
@@ -1670,7 +1670,7 @@ const DECIDER_READS = [
 function decidePrompt(q, extra, earlier) {
 	return `Work in ${REPO}. You are the decision agent of the design round of ${input.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/decider.md whole, then the project rules of your role: ${DECIDER_RULES.join(", ")}.
-The files of this version are ${DIR}/00-PLAN.md, the design files of ${DIR} and the decision record ${LEDGER}. ${input.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+The files of this version are ${DIR}/PLAN.md, the design files of ${DIR} and the decision record ${LEDGER}. ${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
 Question from design ${q.letter} (${q.kind}): ${q.question}
 The goal of the round is in ${GOAL}: read it whole.${chapterText(q.letter)}
 ${q.context ? "Context: " + q.context : ""}
@@ -1688,7 +1688,7 @@ Final reply: the schema.`;
 function applyPrompt(d, items) {
 	return `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
 Case: decisions of the decision agent. Read the design and ${LEDGER} whole.
 The decisions, each with its id: ${JSON.stringify(items)}${d.letter === U ? ` Also edit ${UNITS_JSON} and keep it equal to the units file.` : ""}
 Final reply: the schema.`;
@@ -1897,16 +1897,16 @@ Return the state of every one of them in "previous" (see "Findings before" in th
 function reviewPrompt(d, round, model, previous) {
 	return `Work in ${REPO}. You review ${DIR}/${d.file} (letter ${d.letter}), round ${round}, as a ${model} reviewer.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/reviewer.md whole, then the project rules of your role: ${REVIEWER_RULES.join(", ")}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.${d.letter === U ? ` Also read ${UNITS_JSON} and check that it holds the same units, lanes, needs, titles and files as the units file, and run \`node ${TOOLS}/check-units.mjs ${UNITS_JSON}\`.` : ""}
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.${d.letter === U ? ` Also read ${UNITS_JSON} and check that it holds the same units, lanes, needs, titles and files as the units file, and run \`node ${TOOLS}/check-units.mjs ${UNITS_JSON}\`.` : ""}
 ${previousText(previous)}
 ${CRITERIA_TEXT}
 Save the report to ${DIR}/reviews/round-${round}-${d.letter}.md.
 Final reply: the schema (report path, production, other, previous, unmeasured).`;
 }
 function wholePrompt(files, report, previous) {
-	return `Work in ${REPO}. You review the whole version design set once: ${files} of ${DIR}, and 00-PLAN.md.
+	return `Work in ${REPO}. You review the whole version design set once: ${files} of ${DIR}, and PLAN.md.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/whole-reviewer.md whole, then the project rules of your role: ${WHOLE_RULES.join(", ")}.
-The goal of the round is in ${GOAL}. ${input.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+The goal of the round is in ${GOAL}. ${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
 ${previousText(previous)}
 ${CRITERIA_TEXT}
 Save the report to ${report}.
@@ -1996,7 +1996,7 @@ async function reviewWhole(group) {
 			`${FLOW}/roles/common.md`,
 			`${FLOW}/roles/whole-reviewer.md`,
 			...WHOLE_RULES,
-			`${DIR}/00-PLAN.md`,
+			`${DIR}/PLAN.md`,
 			GOAL,
 			...live().map((s) => `${DIR}/${s.file}`)
 		].map((file) => ({ file }))
@@ -2095,7 +2095,7 @@ async function runLanes() {
 function writerPrompt(d) {
 	return `Work in ${REPO}. You are the writer of ${DIR}/${d.file} (letter ${d.letter}). Scope: ${d.scope}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/writer.md whole, then the project rules of your role: ${WRITER_RULES.join(", ")}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
 Final reply: the schema.`;
 }
 async function main() {

@@ -76,16 +76,16 @@ export function reviewPrompt(
 ) {
   return `Work in ${REPO}. You review ${DIR}/${d.file} (letter ${d.letter}), round ${round}, as a ${model} reviewer.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/reviewer.md whole, then the project rules of your role: ${REVIEWER_RULES.join(", ")}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.${d.letter === U ? ` Also read ${UNITS_JSON} and check that it holds the same units, lanes, needs, titles and files as the units file, and run \`node ${TOOLS}/check-units.mjs ${UNITS_JSON}\`.` : ""}
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.${d.letter === U ? ` Also read ${UNITS_JSON} and check that it holds the same units, lanes, needs, titles and files as the units file, and run \`node ${TOOLS}/check-units.mjs ${UNITS_JSON}\`.` : ""}
 ${previousText(previous)}
 ${CRITERIA_TEXT}
 Save the report to ${DIR}/reviews/round-${round}-${d.letter}.md.
 Final reply: the schema (report path, production, other, previous, unmeasured).`;
 }
 export function wholePrompt(files: string, report: string, previous: RoutedFinding[]) {
-  return `Work in ${REPO}. You review the whole version design set once: ${files} of ${DIR}, and 00-PLAN.md.
+  return `Work in ${REPO}. You review the whole version design set once: ${files} of ${DIR}, and PLAN.md.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/whole-reviewer.md whole, then the project rules of your role: ${WHOLE_RULES.join(", ")}.
-The goal of the round is in ${GOAL}. ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
+The goal of the round is in ${GOAL}. ${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
 ${previousText(previous)}
 ${CRITERIA_TEXT}
 Save the report to ${report}.
@@ -232,7 +232,7 @@ export async function reviewWhole(group: DesignState[]): Promise<ReviewResult | 
         `${FLOW}/roles/common.md`,
         `${FLOW}/roles/whole-reviewer.md`,
         ...WHOLE_RULES,
-        `${DIR}/00-PLAN.md`,
+        `${DIR}/PLAN.md`,
         GOAL,
         ...live().map((s) => `${DIR}/${s.file}`),
       ].map((file) => ({ file })),
