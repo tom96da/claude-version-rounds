@@ -13,7 +13,7 @@
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "test:tools": "vitest run",
-    "test:rounds": "bun test ./tests/design ./tests/implement",
+    "test:rounds": "bun test",
     "typecheck": "tsc -b"
   },
   "devDependencies": {
