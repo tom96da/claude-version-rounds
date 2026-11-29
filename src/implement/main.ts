@@ -8,7 +8,7 @@ import {
   copyFor,
   feedbackFailures,
   readFailures,
-  readUnchecked,
+  readUnconfirmed,
   run,
   runTool,
 } from "#core";
@@ -350,6 +350,6 @@ export async function main() {
     // the feedback copies that were not made; their agents read an older copy or none
     feedbackFailures,
     readFailures: readFailures.map((x) => ({ label: x.label, reasons: x.reasons })),
-    readUnchecked: readUnchecked.map((x) => x.label),
+    readUnconfirmed: readUnconfirmed.map((x) => ({ label: x.label, reason: x.reason })),
   };
 }

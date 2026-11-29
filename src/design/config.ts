@@ -41,7 +41,11 @@ export const LEDGER = `${DIR}/DECISIONS.md`;
  * The table that the script of the implementation round reads, with the units of the units file.
  */
 export const UNITS_JSON = `${DIR}/units.json`;
-setReadCheck(REPO, `${TOOLS}/check-reads.mjs`);
+if (typeof args.nonce !== "string" || !args.nonce)
+  throw new Error(
+    "args.nonce is required: the skill puts a random nonce of the run into the input",
+  );
+setReadCheck(REPO, `${TOOLS}/check-reads.mjs`, args.nonce);
 setLedger({ tool: `${TOOLS}/verify-basis.mjs`, root: REPO, file: LEDGER });
 setFeedback(REPO, DIR);
 

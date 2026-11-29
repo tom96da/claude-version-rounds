@@ -32,7 +32,11 @@ export const GOAL = inRoot(REPO, args.goal);
 /** The directory of the tools both rounds share. */
 export const TOOLS = inRoot(REPO, args.toolsDir);
 export const LEDGER = args.ledger ? inRoot(REPO, args.ledger) : `${DIR}/DECISIONS.md`;
-setReadCheck(REPO, `${TOOLS}/check-reads.mjs`);
+if (typeof args.nonce !== "string" || !args.nonce)
+  throw new Error(
+    "args.nonce is required: the skill puts a random nonce of the run into the input",
+  );
+setReadCheck(REPO, `${TOOLS}/check-reads.mjs`, args.nonce);
 setLedger({ tool: `${TOOLS}/verify-basis.mjs`, root: REPO, file: LEDGER });
 setFeedback(REPO, DIR);
 

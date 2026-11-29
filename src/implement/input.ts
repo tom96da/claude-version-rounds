@@ -121,6 +121,8 @@ export interface ImplementArgs {
   toolsDir: string;
   /** The goal file of the version, relative to root or absolute. */
   goal: string;
+  /** A random nonce of the run, which the token of each reading check is derived from. */
+  nonce: string;
   /** The branch the lanes and the first PR start from. */
   base?: string;
   /** The decision record, relative to root or absolute. */

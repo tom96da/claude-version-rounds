@@ -300,19 +300,25 @@ function append(t, x) {
 function readsText(entries) {
 	return `\nIn "reads", list every file you read, each with a quote of one line from the second half of the file (for a file read in part, give "part" as "start-end" or several such ranges joined by commas, and quote from the second half of those lines). It holds at least the reading list of this prompt: ${entries.map((f) => f.part ? `${f.file} lines ${f.part}` : f.file).join(", ")}. A script checks the quotes against the files.`;
 }
-const CHECK_READS = toolSchema({ items: {
-	type: "array",
+const CHECK_READS = toolSchema({
 	items: {
-		type: "object",
-		properties: {
-			file: { type: "string" },
-			ok: { type: "boolean" },
-			reason: { type: "string" },
-			unread: { type: "string" }
-		},
-		required: ["file", "ok"]
+		type: "array",
+		items: {
+			type: "object",
+			properties: {
+				file: { type: "string" },
+				ok: { type: "boolean" },
+				reason: { type: "string" },
+				unread: { type: "string" }
+			},
+			required: ["file", "ok"]
+		}
+	},
+	token: {
+		type: "string",
+		description: "printed only when the check passes"
 	}
-} });
+});
 function readResult(v) {
 	if (v.notRun) return {
 		ran: false,
@@ -325,25 +331,40 @@ function readResult(v) {
 		reasons: [...v.errors, ...(v.items || []).filter((x) => !x.ok).map((x) => `${x.file}: ${x.reason}`)]
 	};
 }
-function selfCheckText(checker, repo, expected) {
+function selfCheckText(checker, repo, nonce, expected) {
 	return `
-Before you start the task, read the listed files and check your reading: run this command with your "reads" in place of READS. When it names lines not read, read them, add them to "reads" as a part of their own and run it again until it passes. Only then start the task, and return the last JSON it printed, unchanged, as "readCheck".
+Before you start the task, read the listed files and check your reading: run this command with your "reads" in place of READS. When it names lines not read, read them, add them to "reads" as a part of their own and run it again until it passes. Only then start the task. A pass prints a token, which the script compares with the one it expects. Return the last JSON it printed, unchanged and with its token, as "readCheck".
 node ${checker} ${repo} <<'READS_JSON'
-{"expected": ${JSON.stringify(expected)}, "reads": READS}
+{"nonce": ${JSON.stringify(nonce)}, "expected": ${JSON.stringify(expected)}, "reads": READS}
 READS_JSON`;
+}
+
+// src/core/token.ts
+function hash(text) {
+	let h = 0x811c9dc5;
+	for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+	return (h >>> 0).toString(16).padStart(8, "0");
+}
+function callNonce(runNonce, label) {
+	return hash(`${runNonce}\n${label}`);
+}
+function readToken(nonce, expected) {
+	return hash([nonce, ...expected.map((e) => e.part ? `${e.file} (${e.part})` : e.file).sort()].join("\n"));
 }
 
 // src/core/call.ts
 const readFailures = [];
-const readUnchecked = [];
+const readUnconfirmed = [];
 const READS = readsSchema("\"start-end\", or several joined by commas, for a file read in part");
 const place$2 = {
 	repo: "",
-	checker: ""
+	checker: "",
+	nonce: ""
 };
-function setReadCheck(repo, checker) {
+function setReadCheck(repo, checker, nonce) {
 	place$2.repo = repo;
 	place$2.checker = checker;
+	place$2.nonce = nonce;
 }
 function asking(out) {
 	return count(out, "questions") > 0 || count(out, "adviceRequests") > 0 || count(out, "asks") > 0 || field(out, "outcome") === "advice";
@@ -363,7 +384,8 @@ async function call(model, prompt, opts, tail = "") {
 		schema
 	};
 	const owners = opts.owners || [opts.scope];
-	const full = prompt + readsText(reads) + selfCheckText(place$2.checker, place$2.repo, reads) + tail;
+	const nonce = callNonce(place$2.nonce, opts.label);
+	const full = prompt + readsText(reads) + selfCheckText(place$2.checker, place$2.repo, nonce, reads) + tail;
 	const out = await run(model, full, agentOpts);
 	if (out === null) return null;
 	if (asking(out)) return out;
@@ -372,14 +394,16 @@ async function call(model, prompt, opts, tail = "") {
 		...own,
 		errors: own.errors || []
 	});
-	for (const s of owners) if (!result || !result.ran) readUnchecked.push({
-		scope: s,
-		label: opts.label
-	});
-	else if (!result.ok) readFailures.push({
+	const reason = !result || !result.ran ? "no reading check" : !own?.token ? "no token" : own.token !== readToken(nonce, reads) ? "wrong token" : "";
+	for (const s of owners) if (result && result.ran && !result.ok) readFailures.push({
 		scope: s,
 		label: opts.label,
 		reasons: result.reasons
+	});
+	else if (reason) readUnconfirmed.push({
+		scope: s,
+		label: opts.label,
+		reason
 	});
 	return out;
 }
@@ -749,7 +773,8 @@ const FLOW = inRoot(REPO, input.flowDir);
 const GOAL = inRoot(REPO, input.goal);
 const TOOLS = inRoot(REPO, input.toolsDir);
 const LEDGER = input.ledger ? inRoot(REPO, input.ledger) : `${DIR}/DECISIONS.md`;
-setReadCheck(REPO, `${TOOLS}/check-reads.mjs`);
+if (typeof input.nonce !== "string" || !input.nonce) throw new Error("args.nonce is required: the skill puts a random nonce of the run into the input");
+setReadCheck(REPO, `${TOOLS}/check-reads.mjs`, input.nonce);
 setLedger({
 	tool: `${TOOLS}/verify-basis.mjs`,
 	root: REPO,
@@ -5288,7 +5313,10 @@ async function main() {
 			label: x.label,
 			reasons: x.reasons
 		})),
-		readUnchecked: readUnchecked.map((x) => x.label)
+		readUnconfirmed: readUnconfirmed.map((x) => ({
+			label: x.label,
+			reason: x.reason
+		}))
 	};
 }
 return await main();

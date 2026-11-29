@@ -18,12 +18,21 @@ describe("the reading check of the writer of A", () => {
     expect(design(run, "A")?.readFailures?.map((f) => f.label)).toEqual(["write A opus"]);
   });
 
-  test("that is missing is recorded as unchecked", async () => {
-    const run = await runDesign({
-      rules: [{ on: /^write A opus$/, reply: { readCheck: undefined } }],
-    });
+  test.each([
+    ["no reading check", undefined],
+    ["no token", { ok: true, errors: [] }],
+    ["wrong token", { ok: true, errors: [], token: "00000000" }],
+  ])("with %s is recorded as unconfirmed", async (reason, readCheck) => {
+    const run = await runDesign({ rules: [{ on: /^write A opus$/, reply: { readCheck } }] });
     expectEveryDesignCheck(run);
-    expect(design(run, "A")?.readUnchecked).toEqual(["write A opus"]);
+    expect(design(run, "A")?.readUnconfirmed).toEqual([{ label: "write A opus", reason }]);
+  });
+
+  test("with the token of its nonce and reading list is confirmed", async () => {
+    const run = await runDesign();
+    expectEveryDesignCheck(run);
+    expect(run.calls.find((c) => c.label === "write A opus")?.reply?.readCheck?.token).toBeString();
+    expect(design(run, "A")?.readUnconfirmed).toEqual([]);
   });
 
   test("of a reply that asks is not recorded", async () => {

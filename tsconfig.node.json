@@ -5,5 +5,5 @@
     "tsBuildInfoFile": "./node_modules/.cache/tsconfig.node.tsbuildinfo",
     "types": ["node"]
   },
-  "include": ["build", "src/tools", "tests/tools", "*.ts"]
+  "include": ["build", "src/tools", "src/core/token.ts", "tests/tools", "*.ts"]
 }

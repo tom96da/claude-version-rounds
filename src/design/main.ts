@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-import { copyFor, feedbackFailures, readFailures, readUnchecked } from "#core";
+import { copyFor, feedbackFailures, readFailures, readUnconfirmed } from "#core";
 
 import { adviceLog } from "./advice.ts";
 import { call } from "./asks.ts";
@@ -154,12 +154,14 @@ export async function main() {
       unclassified: s.unclassified,
       // agents of the design that gave no answer after one retry (each one decided)
       failures: s.failed,
-      // replies that failed the reading check twice; the reply was used as it was
+      // replies whose reading check failed; the reply was used as it was
       readFailures: readFailures
         .filter((x) => x.scope === s.letter)
         .map((x) => ({ label: x.label, reasons: x.reasons })),
-      // calls whose reading check gave no answer after its retry; the reply was used unchecked
-      readUnchecked: readUnchecked.filter((x) => x.scope === s.letter).map((x) => x.label),
+      // replies without the token of a passing reading check; the reply was used as it was
+      readUnconfirmed: readUnconfirmed
+        .filter((x) => x.scope === s.letter)
+        .map((x) => ({ label: x.label, reason: x.reason })),
     })),
   };
 }

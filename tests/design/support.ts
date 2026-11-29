@@ -26,6 +26,7 @@ export interface DesignArgs {
   flowDir: string;
   toolsDir: string;
   goal: string;
+  nonce?: string;
   skipWrite: boolean;
   skipMeasure: boolean;
   maxAgents?: number;
@@ -64,7 +65,7 @@ export interface DesignResult {
     unclassified?: Array<{ id: string }>;
     disputedRejections?: Array<{ id: string }>;
     readFailures?: Array<{ label: string }>;
-    readUnchecked?: string[];
+    readUnconfirmed?: Array<{ label: string; reason: string }>;
     [key: string]: unknown;
   }>;
   decisions?: Decision[];
@@ -219,6 +220,7 @@ export async function runDesign(scenario: DesignScenario = {}): Promise<DesignRu
     },
   };
   args.goal ??= `${args.outDir}/purpose.md`;
+  args.nonce ??= "run nonce";
   for (const d of args.designs) d.chapter ||= `Chapter ${d.letter}`;
 
   let entries = 0;

@@ -4,8 +4,16 @@
 import { expect } from "bun:test";
 import path from "node:path";
 
-import { declaredPhases, expectNone, mostAtOnce, nullsRetriedOnce } from "../support/checks.ts";
+import {
+  declaredPhases,
+  expectNone,
+  mostAtOnce,
+  nullsRetriedOnce,
+  unconfirmed,
+  wrongNonces,
+} from "../support/checks.ts";
 import type { Call, Reply } from "../support/runtime.ts";
+import { readCheckInput } from "../support/runtime.ts";
 import { dependentsOf } from "./support.ts";
 import type { ImplementRun } from "./support.ts";
 
@@ -276,7 +284,10 @@ function expectReport(run: ImplementRun, none: None): void {
     "noImpossibleWithoutAClaim",
     (out?.impossible ?? []).map((x) => JSON.stringify(x)),
   );
-  none("noReadUnchecked", out?.readUnchecked ?? []);
+  none(
+    "noReadUnconfirmed",
+    (out?.readUnconfirmed ?? []).map((x) => x.label),
+  );
   none(
     "noStepWarnings",
     (out?.stepWarnings ?? []).map((x) => JSON.stringify(x)),
@@ -313,13 +324,7 @@ function expectReading(run: ImplementRun, none: None): void {
   };
   // the files that the reading check in a prompt expects
   const expectedOf = (prompt: string) =>
-    (
-      JSON.parse(
-        /\n\{"expected": (\[.*?\]), "reads": READS\}\n/.exec(prompt)?.[1] ?? "[]",
-      ) as Array<{
-        file: string;
-      }>
-    ).map((e) => e.file);
+    (readCheckInput(prompt)?.expected ?? []).map((e) => e.file);
   const bad: string[] = [];
   for (const [i, c] of calls.entries()) {
     const [w0 = "", w1 = ""] = c.label.split(" ");
@@ -414,11 +419,12 @@ function expectReading(run: ImplementRun, none: None): void {
       labelsOf(recorded.filter((c) => c.reply?.readCheck?.ok === false)),
     ),
     ...differs(
-      "readUnchecked",
-      out?.readUnchecked ?? [],
-      labelsOf(recorded.filter((c) => !c.reply?.readCheck)),
+      "readUnconfirmed",
+      (out?.readUnconfirmed ?? []).map((x) => x.label),
+      labelsOf(recorded.filter(unconfirmed)),
     ),
   ]);
+  none("nonceOfTheCall", wrongNonces(calls, args.nonce ?? ""));
   none(
     "noReadingAfterTheReply",
     calls.filter((c) => /^readcheck |reread$/.test(c.label)).map((c) => c.label),

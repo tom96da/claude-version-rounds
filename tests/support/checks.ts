@@ -3,7 +3,9 @@
 
 import { expect } from "bun:test";
 
+import { callNonce } from "../../src/core/token.ts";
 import type { Call, Runtime } from "./runtime.ts";
+import { readCheckInput, tokenOf } from "./runtime.ts";
 
 /**
  * Asserts that a check found nothing; a failure names the check and every place it found.
@@ -14,6 +16,31 @@ import type { Call, Runtime } from "./runtime.ts";
 export function expectNone(name: string, bad: string[]): void {
   expect({ [name]: bad }).toEqual({ [name]: [] });
 }
+
+/**
+ * Whether the script cannot confirm the reading of a reply, which holds no failed check and not the
+ * token of its prompt.
+ *
+ * @param c - the call
+ * @returns true when the reading is unconfirmed
+ */
+export const unconfirmed = (c: Call): boolean =>
+  c.reply?.readCheck?.ok !== false && c.reply?.readCheck?.token !== tokenOf(c.prompt);
+
+/**
+ * The calls whose reading check does not take the nonce of the run and of their label.
+ *
+ * @param calls - the calls of the run
+ * @param runNonce - the nonce of the run
+ * @returns the labels of those calls
+ */
+export const wrongNonces = (calls: Call[], runNonce: string): string[] =>
+  calls
+    .filter((c) => {
+      const input = readCheckInput(c.prompt);
+      return input && input.nonce !== callNonce(runNonce, c.label.replace(/ retry$/, ""));
+    })
+    .map((c) => c.label);
 
 /**
  * The titles of meta.phases of a bundle.

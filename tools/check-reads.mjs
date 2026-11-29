@@ -5,6 +5,16 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+// src/core/token.ts
+function hash(text) {
+	let h = 0x811c9dc5;
+	for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+	return (h >>> 0).toString(16).padStart(8, "0");
+}
+function readToken(nonce, expected) {
+	return hash([nonce, ...expected.map((e) => e.part ? `${e.file} (${e.part})` : e.file).sort()].join("\n"));
+}
+
 // src/tools/check-reads.ts
 const root = process.argv[2] ?? process.cwd();
 const flat = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -135,9 +145,11 @@ const items = [];
 for (const e of data.expected ?? []) await checkExpected(e, reads, covered, items);
 items.push(...readItems);
 const ok = items.length > 0 && items.every((x) => x.ok);
+const token = ok && data.nonce ? readToken(String(data.nonce), data.expected ?? []) : void 0;
 console.log(JSON.stringify({
 	ok,
-	items
+	items,
+	...token ? { token } : {}
 }));
 
 export {  };

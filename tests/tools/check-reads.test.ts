@@ -10,6 +10,8 @@ import path from "node:path";
 
 import { expect, test } from "vitest";
 
+import { readToken } from "../../src/core/token.ts";
+
 const tool = path.resolve(import.meta.dirname, "../../tools/check-reads.mjs");
 const here = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "check-reads-")));
 const file = "fixture.txt";
@@ -23,6 +25,7 @@ await fs.writeFile(
 /** The JSON that the tool prints. */
 interface Report {
   ok: boolean;
+  token?: string;
   items: { file: string; ok: boolean; reason: string; unread?: string }[];
 }
 const check = (input: unknown): Report =>
@@ -135,4 +138,20 @@ test("without a root the files are read from the working directory", () => {
     }).toString(),
   );
   expect(r.ok, JSON.stringify(r)).toBe(true);
+});
+
+test("a pass prints the token that the script computes", () => {
+  const expected = [{ file, part: "11-20" }, { file }];
+  const r = check({ nonce: "n", expected, reads: [read(20)] });
+  expect(r.token).toBe(readToken("n", expected));
+});
+
+test("a failed check prints no token", () => {
+  const r = check({ nonce: "n", expected: [{ file }], reads: [read(10)] });
+  expect(r.token).toBeUndefined();
+});
+
+test("a check without a nonce prints no token", () => {
+  const r = check({ expected: [{ file }], reads: [read(20)] });
+  expect(r.token).toBeUndefined();
 });

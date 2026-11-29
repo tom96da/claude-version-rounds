@@ -1,6 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { readToken } from "../../src/core/token.ts";
+
 /** A finding of a review. */
 export interface Finding {
   id?: string;
@@ -31,6 +33,7 @@ export type ToolOutput = {
   items?: Array<{ file?: string; item?: string; ok: boolean; reason: string }>;
   entry?: string;
   warnings?: string[];
+  token?: string;
 };
 
 /** The reply of a fake agent; each field is one that a script or a check of either round reads. */
@@ -81,23 +84,51 @@ export interface Reply {
 }
 
 /**
+ * The nonce and the reading list of the reading check that a prompt asks for.
+ *
+ * @param prompt - the prompt of the call
+ * @returns the input of the check, or undefined when the prompt asks for none
+ */
+export function readCheckInput(prompt: string) {
+  const m = /\n\{"nonce": ("[^"]*"), "expected": (\[.*?\]), "reads": READS\}\n/.exec(prompt);
+  if (!m) return undefined;
+  return {
+    nonce: JSON.parse(m[1] ?? "") as string,
+    expected: JSON.parse(m[2] ?? "") as { file: string; part?: string }[],
+  };
+}
+
+/**
+ * The token that a passing reading check of a prompt prints.
+ *
+ * @param prompt - the prompt of the call
+ * @returns the token, or undefined when the prompt asks for no check
+ */
+export function tokenOf(prompt: string) {
+  const input = readCheckInput(prompt);
+  return input && readToken(input.nonce, input.expected);
+}
+
+/**
  * The reply of an agent told to check its own reading, with the output of that check as
- * `readCheck`. A read whose quote says FIRSTLINE fails. A reply that sets `readCheck`, even to
- * undefined, keeps it, and a prompt without the check leaves the reply as it is.
+ * `readCheck`, which holds the token when the check passes. A read whose quote says FIRSTLINE
+ * fails. A reply that sets `readCheck`, even to undefined, keeps it, and a prompt without the check
+ * leaves the reply as it is.
  *
  * @param prompt - the prompt of the call
  * @param reply - the reply of the agent
  * @returns the reply with its reading check
  */
 export function withOwnCheck(prompt: string, reply: Reply | null): Reply | null {
-  if (!reply || "readCheck" in reply || !/\n\{"expected": \[.*?\], "reads": READS\}\n/.test(prompt))
-    return reply;
+  const token = tokenOf(prompt);
+  if (!reply || "readCheck" in reply || !token) return reply;
   const items = (reply.reads ?? []).map((r) => ({
     file: r.file,
     ok: !r.quote.includes("FIRSTLINE"),
     reason: r.quote.includes("FIRSTLINE") ? "the quote is on line 1" : "",
   }));
-  return { ...reply, readCheck: { ok: items.every((x) => x.ok), errors: [], items } };
+  const ok = items.every((x) => x.ok);
+  return { ...reply, readCheck: { ok, errors: [], items, ...(ok ? { token } : {}) } };
 }
 
 /** A JSON Schema as the scripts pass it to an agent. */

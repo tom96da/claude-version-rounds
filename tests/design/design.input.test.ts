@@ -46,6 +46,12 @@ test("every prompt takes its places from the input", async () => {
     expect(all).toContain(f);
 });
 
+test("an input without a nonce stops the run before any agent", async () => {
+  const run = await runDesign({ args: { nonce: "" } });
+  expect(run.error?.message).toMatch(/args\.nonce is required/);
+  expect(run.calls).toEqual([]);
+});
+
 describe("the Opus limit", () => {
   test("comes from the project file", async () => {
     const run = await runDesign({

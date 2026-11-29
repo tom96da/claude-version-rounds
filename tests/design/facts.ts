@@ -33,7 +33,7 @@ export const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export const isHeavy = (f: Finding) => f.kind !== "suggestion" && f.score >= 6;
 /** The reading list of a check, from the input of a runner or the self check of a prompt. */
 export const readsExpected = (prompt: string): Array<{ file: string }> =>
-  JSON.parse(/\{"expected": ?(\[.*?\]), ?"reads"/s.exec(prompt)?.[1] ?? "[]");
+  JSON.parse(/"expected": ?(\[.*?\]), ?"reads"/s.exec(prompt)?.[1] ?? "[]");
 
 /** The facts of a run that most checks read. */
 export function facts(run: DesignRun) {

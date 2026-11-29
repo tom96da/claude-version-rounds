@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { declaredPhases, expectNone } from "../support/checks.ts";
+import { declaredPhases, expectNone, unconfirmed, wrongNonces } from "../support/checks.ts";
 import type { Call } from "../support/runtime.ts";
 import { esc, facts, readsExpected } from "./facts.ts";
 import type { DesignRun } from "./support.ts";
@@ -181,14 +181,15 @@ function expectChecked(run: DesignRun): void {
     [...new Set(designs.flatMap(f))].sort();
   const recorded: string[] = [];
   const failed = want((c) => c.reply?.readCheck?.ok === false);
-  const missing = want((c) => !c.reply?.readCheck);
+  const missing = want(unconfirmed);
   const failures = got((d) => (d.readFailures ?? []).map((f) => f.label));
-  const unchecked = got((d) => d.readUnchecked ?? []);
+  const unchecked = got((d) => (d.readUnconfirmed ?? []).map((f) => f.label));
   if (JSON.stringify(failures) !== JSON.stringify(failed))
     recorded.push(`readFailures ${failures.join()}, want ${failed.join()}`);
   if (JSON.stringify(unchecked) !== JSON.stringify(missing))
-    recorded.push(`readUnchecked ${unchecked.join()}, want ${missing.join()}`);
+    recorded.push(`readUnconfirmed ${unchecked.join()}, want ${missing.join()}`);
   expectNone("readingRecorded", recorded);
+  expectNone("nonceOfTheCall", wrongNonces(calls, run.args.nonce ?? ""));
 }
 
 /** The units writer, the skip flags and the warnings of units.json. */

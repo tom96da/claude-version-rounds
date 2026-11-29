@@ -43,6 +43,7 @@ export interface ImplementArgs {
   flowDir: string;
   toolsDir: string;
   goal: string;
+  nonce?: string;
   ledger?: string;
   maxAgents?: number;
   maxExec?: number;
@@ -90,7 +91,7 @@ export interface ImplementResult {
   planWarnings: Array<{ warning: string }>;
   planChanges?: Array<{ change: string[] }>;
   refusedRewinds?: Array<{ range: string[] }>;
-  readUnchecked?: string[];
+  readUnconfirmed?: Array<{ label: string; reason: string }>;
   readFailures: Array<{ label: string; reasons: string[] }>;
   failures: Array<{ stage: string; what: string; test?: string }>;
   consultations: Array<{ unit: string; what: string }>;
@@ -603,6 +604,7 @@ export async function runImplement(scenario: ImplementScenario = {}): Promise<Im
     ...merged,
     ...places,
     ...(scenario.places ? {} : { ledger: "/tmp/none.md" }),
+    nonce: "run nonce",
     designs: designPaths.map((p) => ({ file: designFile(p), chapter: chapters[p] ?? "" })),
     ...scenario.args,
   };

@@ -26,12 +26,25 @@ describe("the reading check of the implementer of A-1", () => {
     expect(labels(run)).toContain("commit A-1");
   });
 
-  test("that is missing is recorded as unchecked", async () => {
+  test.each([
+    ["no reading check", undefined],
+    ["no token", { ok: true, errors: [] }],
+    ["wrong token", { ok: true, errors: [], token: "00000000" }],
+  ])("with %s is recorded as unconfirmed", async (reason, readCheck) => {
     const run = await runImplement({
-      rules: [{ on: /^impl A-1/, reply: { ...implReads(read("a line")), readCheck: undefined } }],
+      rules: [{ on: /^impl A-1/, reply: { ...implReads(read("a line")), readCheck } }],
     });
-    expectEveryImplementCheck(run, { except: ["noReadUnchecked"] });
-    expect(run.out?.readUnchecked).toEqual(["impl A-1"]);
+    expectEveryImplementCheck(run, { except: ["noReadUnconfirmed"] });
+    expect(run.out?.readUnconfirmed).toEqual([{ label: "impl A-1", reason }]);
+  });
+
+  test("with the token of its nonce and reading list is confirmed", async () => {
+    const run = await runImplement({
+      rules: [{ on: /^impl A-1/, reply: implReads(read("a line")) }],
+    });
+    expectEveryImplementCheck(run);
+    expect(run.calls.find((c) => c.label === "impl A-1")?.reply?.readCheck?.token).toBeString();
+    expect(run.out?.readUnconfirmed).toEqual([]);
   });
 
   test("of a reply that asks is recorded only from the reply after the advice", async () => {

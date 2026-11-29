@@ -61,6 +61,10 @@ describe("an input that misses a place or a value stops the run before any agent
     stops((a) => {
       delete (a as Partial<ImplementArgs>).toolsDir;
     }, /args\.toolsDir is required/));
+  test("without a nonce", () =>
+    stops((a) => {
+      delete a.nonce;
+    }, /args\.nonce is required/));
   test("with a design without its chapter", () =>
     stops((a) => {
       const last = a.designs.at(-1);

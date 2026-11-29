@@ -4,13 +4,16 @@
  */
 
 /**
- * Checks that an agent read the files it was told to read, from what it reports of each.
+ * Checks that an agent read the files it was told to read, from what it reports of each. A pass
+ * prints a token that only a pass can produce, which the agent hands back with its reply.
  *
  * usage: node check-reads.mjs [repo root, default: the working directory] < {@link Input}
  * Prints one JSON line {@link Output}.
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+
+import { readToken } from "../core/token.ts";
 
 /** A file the agent was told to read. */
 interface Expected {
@@ -34,6 +37,8 @@ interface Read extends Expected {
 
 /** The input on stdin. */
 interface Input {
+  /** The nonce of the call, which the token is computed from. */
+  nonce?: string;
   expected?: Expected[];
   reads?: Read[];
 }
@@ -54,6 +59,8 @@ interface Output {
   /** Whether the reads cover every expected file and every read holds, with at least one item. */
   ok: boolean;
   items: Item[];
+  /** The token of the nonce and the expected files, only when `ok` holds and a nonce is given. */
+  token?: string;
 }
 
 const root = process.argv[2] ?? process.cwd();
@@ -252,4 +259,5 @@ const items: Item[] = [];
 for (const e of data.expected ?? []) await checkExpected(e, reads, covered, items);
 items.push(...readItems);
 const ok = items.length > 0 && items.every((x) => x.ok);
-console.log(JSON.stringify({ ok, items } satisfies Output));
+const token = ok && data.nonce ? readToken(String(data.nonce), data.expected ?? []) : undefined;
+console.log(JSON.stringify({ ok, items, ...(token ? { token } : {}) } satisfies Output));

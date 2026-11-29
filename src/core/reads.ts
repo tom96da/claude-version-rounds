@@ -115,6 +115,7 @@ export const CHECK_READS = toolSchema({
       required: ["file", "ok"],
     },
   },
+  token: { type: "string", description: "printed only when the check passes" },
 });
 
 /**
@@ -140,13 +141,14 @@ export function readResult(v: CheckReadsOutput): ReadResult {
  *
  * @param checker - the path of check-reads.mjs
  * @param repo - the repository the checker reads
+ * @param nonce - the nonce of the call
  * @param expected - the reading list of the prompt
  * @returns the text, starting with a line break
  */
-export function selfCheckText(checker: string, repo: string, expected: ReadEntry[]) {
+export function selfCheckText(checker: string, repo: string, nonce: string, expected: ReadEntry[]) {
   return `
-Before you start the task, read the listed files and check your reading: run this command with your "reads" in place of READS. When it names lines not read, read them, add them to "reads" as a part of their own and run it again until it passes. Only then start the task, and return the last JSON it printed, unchanged, as "readCheck".
+Before you start the task, read the listed files and check your reading: run this command with your "reads" in place of READS. When it names lines not read, read them, add them to "reads" as a part of their own and run it again until it passes. Only then start the task. A pass prints a token, which the script compares with the one it expects. Return the last JSON it printed, unchanged and with its token, as "readCheck".
 node ${checker} ${repo} <<'READS_JSON'
-{"expected": ${JSON.stringify(expected)}, "reads": READS}
+{"nonce": ${JSON.stringify(nonce)}, "expected": ${JSON.stringify(expected)}, "reads": READS}
 READS_JSON`;
 }

@@ -4,7 +4,7 @@
 export { ADVICE_SCHEMA, advise } from "./advice.ts";
 export type { Advice } from "./advice.ts";
 export { askLoop } from "./asks.ts";
-export { READS, call, readFailures, readUnchecked, setReadCheck } from "./call.ts";
+export { READS, call, readFailures, readUnconfirmed, setReadCheck } from "./call.ts";
 export type { CallOptions } from "./call.ts";
 export { NO_ANSWER, createDecider } from "./decide.ts";
 export { DECIDE_FIELDS, decideLast, qKey, reportReasons } from "./decision.ts";
