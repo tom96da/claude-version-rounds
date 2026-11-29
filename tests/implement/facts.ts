@@ -154,6 +154,10 @@ export const unitJson = (c: Call | undefined): Record<string, unknown> =>
 /** A heavy job: an implementer, a fixer, the checks, a measurement or a bench. */
 export const isHeavy = (c: Call): boolean =>
   /^(impl|fix|checks|measure|bench) /.test(c.label) || c.label.startsWith("measure");
+/** The agents that run code, by their role, with the auditor and the check and worktree runners. */
+export const isExec = (c: Call): boolean =>
+  ["implementer", "fixer", "measurer"].includes(c.opts.role ?? "") ||
+  /^(audit|checks|worktree) /.test(c.label);
 
 /**
  * After two failures of one agent the recovery role is called, and the run records the event.

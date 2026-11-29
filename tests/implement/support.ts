@@ -44,6 +44,8 @@ export interface ImplementArgs {
   toolsDir: string;
   goal: string;
   ledger?: string;
+  maxAgents?: number;
+  maxExec?: number;
   maxOpus?: number;
   designs: Array<{ file: string; chapter: string }>;
   rules: { common: string[]; roles: Record<string, string[]> };

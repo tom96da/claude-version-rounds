@@ -115,6 +115,8 @@ export interface AgentOptions {
   schema?: Schema;
   model?: string;
   effort?: string;
+  /** The role of the agent, which the scripts pass on. */
+  role?: string;
 }
 
 /** One agent call as the fake runtime records it. */

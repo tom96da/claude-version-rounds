@@ -3,9 +3,10 @@
 
 import { afterAll, describe, expect, test } from "bun:test";
 
+import { mostAtOnce } from "../support/checks.ts";
 import type { Reply } from "../support/runtime.ts";
 import { cleanupCommands, expectEveryImplementCheck } from "./checks.ts";
-import { asking, built, C3DEPS, dead, labels, reviewed, way } from "./facts.ts";
+import { asking, built, C3DEPS, dead, isExec, labels, reviewed, way } from "./facts.ts";
 import { DECIDED, consultAnswer, removeTemps, runImplement } from "./support.ts";
 
 afterAll(removeTemps);
@@ -149,6 +150,18 @@ describe("a no-change claim", () => {
     });
     expectEveryImplementCheck(run);
     expect(labels(run).filter((x) => x === "impl A-1")).toHaveLength(1);
+  });
+
+  test("has its audit counted against maxExec", async () => {
+    const run = await runImplement({
+      args: { maxExec: 1 },
+      // a long audit, so that the other lanes would start their work beside it
+      delay: (c) => (c.label.startsWith("audit ") ? 60 : 1),
+      rules: [{ on: /^impl A-1$/, nth: 1, reply: noChange("not reproduced") }],
+    });
+    expectEveryImplementCheck(run);
+    expect(labels(run).some((l) => l.startsWith("audit "))).toBe(true);
+    expect(mostAtOnce(run.calls, isExec)).toBe(1);
   });
 
   test("that the audit denies is built after all", async () => {

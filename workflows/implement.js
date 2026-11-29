@@ -113,19 +113,55 @@ function limit(n) {
 		}
 	};
 }
-const slots = {
-	opus: limit(2),
-	fable: limit(1),
-	sonnet: (fn) => fn(),
-	haiku: (fn) => fn(),
-	measure: limit(2)
-};
 const DEFAULTS = {
+	maxAgents: 4,
+	maxExec: 2,
 	maxOpus: 2,
 	maxFable: 1,
 	maxMeasure: 3,
 	maxAskRounds: 1e400
 };
+const caps = {
+	agents: DEFAULTS.maxAgents,
+	exec: DEFAULTS.maxExec,
+	opus: DEFAULTS.maxOpus,
+	fable: DEFAULTS.maxFable,
+	measure: DEFAULTS.maxMeasure
+};
+const used = {};
+const waiting = [];
+function pump() {
+	for (let i = 0; i < waiting.length;) {
+		const w = waiting[i];
+		if (!w.needs.every((k) => (used[k] ?? 0) < caps[k])) {
+			i++;
+			continue;
+		}
+		waiting.splice(i, 1);
+		for (const k of w.needs) used[k] = (used[k] ?? 0) + 1;
+		w.go();
+	}
+}
+async function admit(model, exec, fn) {
+	const needs = [
+		"agents",
+		...exec ? ["exec"] : [],
+		...model in caps ? [model] : []
+	];
+	await new Promise((go) => {
+		waiting.push({
+			needs,
+			go
+		});
+		pump();
+	});
+	try {
+		return await fn();
+	} finally {
+		for (const k of needs) used[k]--;
+		pump();
+	}
+}
 function readLimits(input, project) {
 	const out = { ...DEFAULTS };
 	for (const k of Object.keys(DEFAULTS)) {
@@ -133,12 +169,16 @@ function readLimits(input, project) {
 		if (v !== 1e400 && (!Number.isInteger(v) || v < 1)) throw new Error(`${k} is a whole number of at least 1 (the input or the project file sets it)`);
 		out[k] = v;
 	}
+	if (!((field(input, "maxExec") ?? field(project, "maxExec")) !== void 0)) out.maxExec = Math.min(out.maxExec, out.maxAgents);
+	else if (out.maxExec > out.maxAgents) throw new Error(`maxExec (${out.maxExec}) is above maxAgents (${out.maxAgents})`);
 	return out;
 }
 function setLimits(l) {
-	slots.opus = limit(l.maxOpus);
-	slots.fable = limit(l.maxFable);
-	slots.measure = limit(l.maxMeasure);
+	caps.agents = l.maxAgents;
+	caps.exec = l.maxExec;
+	caps.opus = l.maxOpus;
+	caps.fable = l.maxFable;
+	caps.measure = l.maxMeasure;
 }
 const oneFile = limit(1);
 
@@ -159,12 +199,17 @@ const ROLE_PHASES = {
 	diagnoser: "Check",
 	recovery: "Recover"
 };
+let execRoles = /* @__PURE__ */ new Set();
+function setExecRoles(roles) {
+	execRoles = new Set(roles);
+}
 function phaseOf(opts) {
 	return opts.role === "runner" ? opts.phase : ROLE_PHASES[opts.role];
 }
 function once(model, prompt, opts) {
-	return slots[model](() => agent(prompt, {
-		...opts,
+	const { exec = execRoles.has(opts.role), ...rest } = opts;
+	return admit(model, exec, () => agent(prompt, {
+		...rest,
 		phase: phaseOf(opts),
 		model: model === "measure" ? "sonnet" : model
 	}));
@@ -741,6 +786,11 @@ for (const k of [
 if (!Array.isArray(P.askKinds?.impl) || !P.askKinds.impl.length) throw new Error("args.project.askKinds.impl needs the kinds of fact an implementer or a fixer may ask the adviser for");
 const LIMITS = readLimits(input, P);
 setLimits(LIMITS);
+setExecRoles([
+	"implementer",
+	"fixer",
+	"measurer"
+]);
 const ASK_KINDS = P.askKinds.impl;
 const MAX_RESTARTS = LIMITS.maxAskRounds;
 const ROLES = [
@@ -3078,6 +3128,7 @@ async function checkSteps(label, only, site) {
 	const r = await heavy(() => run("haiku", prompt, {
 		label: `checks ${label}`,
 		role: "runner",
+		exec: true,
 		phase: "Check",
 		schema: STEPS_SCHEMA
 	}));
@@ -4010,6 +4061,7 @@ function auditNoChange(u, lane, impl, n) {
 	return heavy(() => call("opus", auditPrompt(u, lane, impl, n), {
 		label: `audit ${u.id} ${n}`,
 		role: "reviewer",
+		exec: true,
 		schema: AUDIT_SCHEMA,
 		reads: readList("reviewer", u.id),
 		scope: u.id
@@ -4644,6 +4696,7 @@ function makeWorktree(lane, base = BASE) {
 	return run("haiku", `Work in ${REPO}. When the directory ${wtOf(lane)} exists already as a worktree of the branch lane/${input.version}/${lane}, return ok true at once and run nothing. Otherwise run \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${input.version} ${lane} ${base}\` and return ok true when the last line it prints is "worktree ${wtOf(lane)}". It makes a worktree outside the project and runs the worktree setup of the project. Run no other command that changes the repository.`, {
 		label: `worktree ${lane}`,
 		role: "runner",
+		exec: true,
 		phase: "Setup",
 		schema: GIT_SCHEMA
 	});

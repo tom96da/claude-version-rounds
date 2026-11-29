@@ -204,6 +204,7 @@ export function auditNoChange(u: Unit, lane: string, impl: ImplReply, n: number)
     call("opus", auditPrompt(u, lane, impl, n), {
       label: `audit ${u.id} ${n}`,
       role: "reviewer",
+      exec: true,
       schema: AUDIT_SCHEMA,
       reads: readList("reviewer", u.id),
       scope: u.id,

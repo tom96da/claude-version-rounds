@@ -28,6 +28,8 @@ export interface DesignArgs {
   goal: string;
   skipWrite: boolean;
   skipMeasure: boolean;
+  maxAgents?: number;
+  maxExec?: number;
   maxOpus?: number;
   maxFable?: number;
   maxAskRounds?: number;
@@ -91,9 +93,16 @@ export interface DesignRun {
   superseded: Set<string>;
 }
 
+/** What the rules of a scenario can reach during the run. */
+export interface DesignContext {
+  calls: Call[];
+  /** Holds a reply until a condition of the run holds. */
+  until: (holds: () => boolean) => Promise<void>;
+}
+
 /** A scenario: its fake replies and what it sets on the input. */
 export interface DesignScenario {
-  rules?: Rule[];
+  rules?: Rule[] | ((ctx: DesignContext) => Rule[]);
   args?: Partial<DesignArgs>;
 }
 
@@ -247,8 +256,12 @@ export async function runDesign(scenario: DesignScenario = {}): Promise<DesignRu
     // any other call answers with the defaults of its schema
     { on: /(?:)/, reply: {} },
   ];
-  const rt = new Runtime({
-    rules: [...(scenario.rules ?? []), ...defaults],
+  const calls: Call[] = [];
+  const ctx: DesignContext = { calls, until: (holds) => rt.until(holds) };
+  const own = typeof scenario.rules === "function" ? scenario.rules(ctx) : (scenario.rules ?? []);
+  const rt: Runtime = new Runtime({
+    calls,
+    rules: [...own, ...defaults],
     delay: (c) => (c.model === "opus" || c.model === "fable" ? 3 : 1),
     finish: (r, c) => {
       const reply = withOwnCheck(c.prompt, r && { ...(fromSchema(c.opts.schema) as Reply), ...r });

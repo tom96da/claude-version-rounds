@@ -5,8 +5,9 @@ import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
 import { mostAtOnce } from "../support/checks.ts";
+import type { Call } from "../support/runtime.ts";
 import { expectEveryDesignCheck } from "./checks.ts";
-import { runDesign } from "./support.ts";
+import { heavy, idsIn, runDesign } from "./support.ts";
 
 const REPO = path.resolve(import.meta.dir, "../..");
 
@@ -60,6 +61,59 @@ describe("the Opus limit", () => {
     });
     expectEveryDesignCheck(run);
     expect(mostAtOnce(run.calls, (c) => c.model === "opus")).toBe(1);
+  });
+});
+
+describe("the agent limits", () => {
+  const role = (r: string) => (c: Call) => c.opts.role === r;
+
+  test("maxAgents holds the agents of every role at once", async () => {
+    const run = await runDesign({ args: { maxAgents: 2, maxExec: 2 } });
+    expectEveryDesignCheck(run);
+    expect(mostAtOnce(run.calls, () => true)).toBe(2);
+  });
+
+  test("maxExec holds the measurers at once", async () => {
+    const run = await runDesign({ args: { maxExec: 1 } });
+    expectEveryDesignCheck(run);
+    expect(mostAtOnce(run.calls, role("measurer"))).toBe(1);
+  });
+
+  // each fixer replies only once a measurer has started after it, which a fixer that took the one
+  // place of maxExec would never let happen
+  test("a fixer runs beside a measurer under maxExec 1", async () => {
+    const run = await runDesign({
+      args: { maxExec: 1 },
+      rules: ({ calls, until }) => {
+        const measurerAfter = (c: Call) =>
+          until(() => calls.some((m) => role("measurer")(m) && m.start > c.start));
+        return [
+          { on: /^review [AC] r1 /, reply: { production: [heavy(7, "the order is open")] } },
+          {
+            on: /^fix C r1$/,
+            reply: async (c) => {
+              await measurerAfter(c);
+              return {
+                resolutions: idsIn(c.prompt).map((id) => ({
+                  id,
+                  resolution: "fixed",
+                  evidence: "section 1",
+                })),
+              };
+            },
+          },
+          {
+            on: /^apply measure A g1$/,
+            reply: async (c) => {
+              await measurerAfter(c);
+              return {};
+            },
+          },
+        ];
+      },
+    });
+    expectEveryDesignCheck(run);
+    expect(run.error).toBeNull();
   });
 });
 

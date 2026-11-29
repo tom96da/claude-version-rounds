@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { Model } from "./limit.ts";
-import { slots } from "./limit.ts";
+import { admit } from "./limit.ts";
 import type { FromSchema } from "./schema.ts";
 
 /** The role of an agent, as its role file names it; a runner only runs a command. */
@@ -33,6 +33,8 @@ export interface RunOptions extends AgentOptions {
   phase?: string;
   /** The JSON Schema the reply must satisfy. */
   schema: object;
+  /** Whether the agent runs code, counted against `maxExec`; by default whether its role does. */
+  exec?: boolean;
 }
 
 /** The options of a call whose reply takes the form of `S`. */
@@ -56,6 +58,18 @@ const ROLE_PHASES: Record<Exclude<Role, "runner">, string> = {
   recovery: "Recover",
 };
 
+/** The roles that run code (builds, tests, measurements, checks, bench), set by `setExecRoles`. */
+let execRoles: ReadonlySet<Role> = new Set();
+
+/**
+ * Sets the roles of the round that run code. Call it before the first agent.
+ *
+ * @param roles - the roles that count against maxExec
+ */
+export function setExecRoles(roles: Role[]) {
+  execRoles = new Set(roles);
+}
+
 /**
  * The progress group of a call.
  *
@@ -67,7 +81,8 @@ export function phaseOf(opts: Pick<RunOptions, "role" | "phase">) {
 }
 
 /**
- * Calls one agent under the limit of its model, in the phase of its role.
+ * Calls one agent under the limits of all agents, of those that run code and of its model, in the
+ * phase of its role.
  *
  * @param model - the model, where `measure` runs Sonnet under the measurement limit
  * @param prompt - the prompt of the agent
@@ -79,8 +94,9 @@ function once<const S extends object>(
   prompt: string,
   opts: WithSchema<RunOptions, S>,
 ): Promise<FromSchema<S> | null> {
-  return slots[model](() =>
-    agent(prompt, { ...opts, phase: phaseOf(opts), model: model === "measure" ? "sonnet" : model }),
+  const { exec = execRoles.has(opts.role), ...rest } = opts;
+  return admit(model, exec, () =>
+    agent(prompt, { ...rest, phase: phaseOf(opts), model: model === "measure" ? "sonnet" : model }),
   );
 }
 

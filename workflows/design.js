@@ -109,19 +109,55 @@ function limit(n) {
 		}
 	};
 }
-const slots = {
-	opus: limit(2),
-	fable: limit(1),
-	sonnet: (fn) => fn(),
-	haiku: (fn) => fn(),
-	measure: limit(2)
-};
 const DEFAULTS = {
+	maxAgents: 4,
+	maxExec: 2,
 	maxOpus: 2,
 	maxFable: 1,
 	maxMeasure: 3,
 	maxAskRounds: 1e400
 };
+const caps = {
+	agents: DEFAULTS.maxAgents,
+	exec: DEFAULTS.maxExec,
+	opus: DEFAULTS.maxOpus,
+	fable: DEFAULTS.maxFable,
+	measure: DEFAULTS.maxMeasure
+};
+const used = {};
+const waiting = [];
+function pump() {
+	for (let i = 0; i < waiting.length;) {
+		const w = waiting[i];
+		if (!w.needs.every((k) => (used[k] ?? 0) < caps[k])) {
+			i++;
+			continue;
+		}
+		waiting.splice(i, 1);
+		for (const k of w.needs) used[k] = (used[k] ?? 0) + 1;
+		w.go();
+	}
+}
+async function admit(model, exec, fn) {
+	const needs = [
+		"agents",
+		...exec ? ["exec"] : [],
+		...model in caps ? [model] : []
+	];
+	await new Promise((go) => {
+		waiting.push({
+			needs,
+			go
+		});
+		pump();
+	});
+	try {
+		return await fn();
+	} finally {
+		for (const k of needs) used[k]--;
+		pump();
+	}
+}
 function readLimits(input, project) {
 	const out = { ...DEFAULTS };
 	for (const k of Object.keys(DEFAULTS)) {
@@ -129,12 +165,16 @@ function readLimits(input, project) {
 		if (v !== 1e400 && (!Number.isInteger(v) || v < 1)) throw new Error(`${k} is a whole number of at least 1 (the input or the project file sets it)`);
 		out[k] = v;
 	}
+	if (!((field(input, "maxExec") ?? field(project, "maxExec")) !== void 0)) out.maxExec = Math.min(out.maxExec, out.maxAgents);
+	else if (out.maxExec > out.maxAgents) throw new Error(`maxExec (${out.maxExec}) is above maxAgents (${out.maxAgents})`);
 	return out;
 }
 function setLimits(l) {
-	slots.opus = limit(l.maxOpus);
-	slots.fable = limit(l.maxFable);
-	slots.measure = limit(l.maxMeasure);
+	caps.agents = l.maxAgents;
+	caps.exec = l.maxExec;
+	caps.opus = l.maxOpus;
+	caps.fable = l.maxFable;
+	caps.measure = l.maxMeasure;
 }
 const oneFile = limit(1);
 
@@ -155,12 +195,17 @@ const ROLE_PHASES = {
 	diagnoser: "Check",
 	recovery: "Recover"
 };
+let execRoles = /* @__PURE__ */ new Set();
+function setExecRoles(roles) {
+	execRoles = new Set(roles);
+}
 function phaseOf(opts) {
 	return opts.role === "runner" ? opts.phase : ROLE_PHASES[opts.role];
 }
 function once(model, prompt, opts) {
-	return slots[model](() => agent(prompt, {
-		...opts,
+	const { exec = execRoles.has(opts.role), ...rest } = opts;
+	return admit(model, exec, () => agent(prompt, {
+		...rest,
 		phase: phaseOf(opts),
 		model: model === "measure" ? "sonnet" : model
 	}));
@@ -716,6 +761,7 @@ function chapterText(letter) {
 if (!input.project || !Array.isArray(input.project.askKinds?.design) || !input.project.askKinds.design.length) throw new Error("args.project.askKinds.design needs the kinds of fact a designer may ask the adviser for: designs.json names the project file in projectFile");
 const LIMITS = readLimits(input, input.project);
 setLimits(LIMITS);
+setExecRoles(["measurer"]);
 const ASK_KINDS = input.project.askKinds.design;
 if (!input.rules || !input.rules.roles || !Array.isArray(input.rules.roles.decider) || !input.rules.roles.decider.length) throw new Error("args.rules.roles.decider needs the project rules of the decision agent (see roles/decider.md); designs.json carries it");
 if (!Array.isArray(input.rules.roles.writer) || !input.rules.roles.writer.length) throw new Error("args.rules.roles.writer needs the project rules of the writer (see roles/writer.md); designs.json carries it");

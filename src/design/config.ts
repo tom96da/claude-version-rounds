@@ -1,7 +1,15 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { inRoot, setFeedback, setReadCheck, readLimits, setLedger, setLimits } from "#core";
+import {
+  inRoot,
+  readLimits,
+  setExecRoles,
+  setFeedback,
+  setLedger,
+  setLimits,
+  setReadCheck,
+} from "#core";
 
 import { args } from "./input.ts";
 
@@ -55,10 +63,12 @@ if (
     "args.project.askKinds.design needs the kinds of fact a designer may ask the adviser for: designs.json names the project file in projectFile",
   );
 /**
- * The limits of Opus, Fable, the measurements and the asking, from the input or the project file.
+ * The limits of the agents, of those that run code, of Opus, Fable, the measurements and the
+ * asking, from the input or the project file.
  */
 export const LIMITS = readLimits(args, args.project);
 setLimits(LIMITS);
+setExecRoles(["measurer"]);
 /** The kinds of fact a designer may ask the adviser for. */
 export const ASK_KINDS = args.project.askKinds.design;
 

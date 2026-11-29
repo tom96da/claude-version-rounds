@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mostAtOnce } from "../support/checks.ts";
 import type { Call, Rule } from "../support/runtime.ts";
 import { cleanupCommands, expectEveryImplementCheck } from "./checks.ts";
-import { callOf, isHeavy, labels, promptOf, unitJson } from "./facts.ts";
+import { built, callOf, isExec, isHeavy, labels, promptOf, unitJson } from "./facts.ts";
 import { REPO, removeTemps, runImplement } from "./support.ts";
 import type { ImplementRun } from "./support.ts";
 import { forkTable, planTable, queueTable, startedTable, valveTable } from "./tables.ts";
@@ -48,7 +48,12 @@ const integrated = (run: ImplementRun) => run.out?.prs.map((p) => p.integrated);
 
 describe("the queues", () => {
   test("of lanes start the waited-for lanes first and hold four at once", async () => {
-    const run = await runImplement({ table: queueTable(), delay: slowHeavy });
+    // the agent limits are raised so that maxHeavy alone holds the heavy jobs
+    const run = await runImplement({
+      table: queueTable(),
+      delay: slowHeavy,
+      args: { maxAgents: 10, maxExec: 10 },
+    });
     expectEveryImplementCheck(run);
     const all = labels(run);
     expect(
@@ -276,6 +281,62 @@ test("a rebase onto a PR whose stage started replays none of its commits", async
   );
   expect(labels(run)).not.toContain("consult A-2");
   expect(integrated(run)).not.toContain(false);
+});
+
+describe("the agent limits", () => {
+  test("maxAgents holds the agents of every role at once", async () => {
+    const run = await runImplement({
+      table: queueTable(),
+      delay: slowHeavy,
+      args: { maxAgents: 3 },
+    });
+    expectEveryImplementCheck(run);
+    expect(mostAtOnce(run.calls, () => true)).toBe(3);
+  });
+
+  test("maxExec holds the agents that run code at once", async () => {
+    const run = await runImplement({ table: queueTable(), delay: slowHeavy, args: { maxExec: 1 } });
+    expectEveryImplementCheck(run);
+    expect(mostAtOnce(run.calls, isExec)).toBe(1);
+  });
+
+  test("maxAgents 1 alone lowers the default maxExec to 1", async () => {
+    const run = await runImplement({ args: { maxAgents: 1 } });
+    expectEveryImplementCheck(run);
+    expect(mostAtOnce(run.calls, () => true)).toBe(1);
+  });
+
+  test("a worktree runner counts against maxExec", async () => {
+    const run = await runImplement({
+      table: queueTable(),
+      // long worktree setups, so that the work of the started lanes would run beside them
+      delay: (c) => (c.label.startsWith("worktree ") ? 20 : slowHeavy(c)),
+      args: { maxExec: 1 },
+    });
+    expectEveryImplementCheck(run);
+    expect(mostAtOnce(run.calls, isExec)).toBe(1);
+  });
+
+  test("an agent that only reads starts while the agents that run code fill maxExec", async () => {
+    // the first implementer fills maxExec 1 and replies only once an agent that only reads has
+    // started after it
+    const run = await runImplement({
+      table: queueTable(),
+      args: { maxExec: 1 },
+      rules: ({ calls, until }) => [
+        {
+          on: /^impl /,
+          nth: 1,
+          reply: async (c) => {
+            await until(() => calls.some((k) => !isExec(k) && k.start > c.start));
+            return built();
+          },
+        },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(run.error).toBeNull();
+  });
 });
 
 test("maxOpus 1 runs one Opus agent at a time", async () => {

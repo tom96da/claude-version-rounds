@@ -27,6 +27,10 @@ export interface DesignRules {
 export interface DesignProject {
   /** The kinds of fact an agent may ask the adviser for, by round. */
   askKinds: { design: string[]; impl?: string[] };
+  /** The agents at once, of any role, unless the input sets it. */
+  maxAgents?: number;
+  /** The agents at once whose role runs code, unless the input sets it. */
+  maxExec?: number;
   /** The Opus agents at once, unless the input sets it. */
   maxOpus?: number;
   /** The Fable agents at once, unless the input sets it. */
@@ -65,6 +69,10 @@ export interface DesignArgs {
   rules: DesignRules;
   /** The project file, merged into the input by merge-args.mjs. */
   project: DesignProject;
+  /** The agents at once, of any role. */
+  maxAgents?: number;
+  /** The agents at once whose role runs code, at most maxAgents; 2 or maxAgents by default. */
+  maxExec?: number;
   /** The Opus agents at once. */
   maxOpus?: number;
   /** The Fable agents at once. */

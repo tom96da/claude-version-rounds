@@ -100,7 +100,7 @@ export function makeWorktree(lane: string, base = BASE) {
   return run(
     "haiku",
     `Work in ${REPO}. When the directory ${wtOf(lane)} exists already as a worktree of the branch lane/${args.version}/${lane}, return ok true at once and run nothing. Otherwise run \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} ${lane} ${base}\` and return ok true when the last line it prints is "worktree ${wtOf(lane)}". It makes a worktree outside the project and runs the worktree setup of the project. Run no other command that changes the repository.`,
-    { label: `worktree ${lane}`, role: "runner", phase: "Setup", schema: GIT_SCHEMA },
+    { label: `worktree ${lane}`, role: "runner", exec: true, phase: "Setup", schema: GIT_SCHEMA },
   );
 }
 /**

@@ -69,7 +69,13 @@ export async function fixCall(
     `${DIR}/${st.file}`,
     ...reports,
   ].map((file) => ({ file }));
-  const opts = { role: "fixer" as const, schema: FIX_SCHEMA, letter: st.letter, reads, asks: true };
+  const opts = {
+    role: "fixer" as const,
+    schema: FIX_SCHEMA,
+    letter: st.letter,
+    reads,
+    asks: true,
+  };
   const out = await call(st.model, prompt, { ...opts, label });
   if (!out) fail(st, label);
   absorb(st, out);

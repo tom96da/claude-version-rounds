@@ -68,6 +68,15 @@ describe("an input that misses a place or a value stops the run before any agent
     }, /has no chapter in args\.designs/));
   test("with maxUnits 0", () =>
     stops((a) => (a.maxUnits = 0), /args\.maxUnits is a whole number of at least 1/));
+  test("with maxAgents 0", () =>
+    stops((a) => (a.maxAgents = 0), /^maxAgents is a whole number of at least 1/));
+  test("with maxExec 1.5", () =>
+    stops((a) => (a.maxExec = 1.5), /^maxExec is a whole number of at least 1/));
+  test("with maxExec above maxAgents", () =>
+    stops((a) => {
+      a.maxAgents = 2;
+      a.maxExec = 3;
+    }, /^maxExec \(3\) is above maxAgents \(2\)$/));
 });
 
 test("a unit that only comes after a skipped unit still runs", async () => {

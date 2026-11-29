@@ -78,6 +78,7 @@ export async function checkSteps(label: string, only: string[] | null, site: Che
     run("haiku", prompt, {
       label: `checks ${label}`,
       role: "runner",
+      exec: true,
       phase: "Check",
       schema: STEPS_SCHEMA,
     }),
