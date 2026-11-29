@@ -7,76 +7,26 @@ import type { Read } from "../support/runtime.ts";
 import { expectEveryDesignCheck } from "./checks.ts";
 import { DECIDED, runDesign } from "./support.ts";
 
-const SHORT: Read[] = [{ file: "RULES.md", linesRead: 10, totalLines: 40, quote: "a line" }];
-const reads = (run: Awaited<ReturnType<typeof runDesign>>, letter: string) =>
+const FAILED: Read[] = [{ file: "RULES.md", quote: "FIRSTLINE" }];
+const design = (run: Awaited<ReturnType<typeof runDesign>>, letter: string) =>
   run.out?.designs?.find((d) => d.letter === letter);
 
 describe("the reading check of the writer of A", () => {
-  test("that gives no answer once is retried", async () => {
-    const run = await runDesign({ rules: [{ on: /^readcheck write A \S+$/, reply: null }] });
+  test("that failed is recorded and its reply used", async () => {
+    const run = await runDesign({ rules: [{ on: /^write A opus$/, reply: { reads: FAILED } }] });
     expectEveryDesignCheck(run);
-    expect(reads(run, "A")?.readUnchecked).toEqual([]);
+    expect(design(run, "A")?.readFailures?.map((f) => f.label)).toEqual(["write A opus"]);
   });
 
-  test("that gives no answer twice leaves the reply unchecked", async () => {
+  test("that is missing is recorded as unchecked", async () => {
     const run = await runDesign({
-      rules: [{ on: /^readcheck write A \S+( retry)?$/, reply: null }],
+      rules: [{ on: /^write A opus$/, reply: { readCheck: undefined } }],
     });
     expectEveryDesignCheck(run);
-    expect(reads(run, "A")?.readUnchecked).toEqual(["write A opus"]);
-  });
-});
-
-describe("the reads of the writer of A", () => {
-  test("that are whole need no reread", async () => {
-    const run = await runDesign({
-      rules: [
-        {
-          on: /^write A opus$/,
-          reply: {
-            reads: [
-              { file: "RULES.md", linesRead: 40, totalLines: 40, quote: "a line near the end" },
-            ],
-          },
-        },
-      ],
-    });
-    expectEveryDesignCheck(run);
-    expect(run.calls.some((c) => c.label === "write A opus reread")).toBe(false);
+    expect(design(run, "A")?.readUnchecked).toEqual(["write A opus"]);
   });
 
-  test("that are short are reread once", async () => {
-    const run = await runDesign({ rules: [{ on: /^write A opus$/, reply: { reads: SHORT } }] });
-    expectEveryDesignCheck(run);
-    expect(run.calls.filter((c) => c.label === "write A opus reread")).toHaveLength(1);
-  });
-
-  test("that fail twice are recorded", async () => {
-    const run = await runDesign({
-      rules: [
-        {
-          on: /^write A opus( reread)?$/,
-          reply: {
-            reads: [{ file: "RULES.md", linesRead: 40, totalLines: 40, quote: "FIRSTLINE" }],
-          },
-        },
-      ],
-    });
-    expectEveryDesignCheck(run);
-    expect(reads(run, "A")?.readFailures?.map((f) => f.label)).toEqual(["write A opus"]);
-  });
-
-  test("checked by the agent itself need no runner", async () => {
-    const run = await runDesign({
-      selfCheck: true,
-      rules: [{ on: /^write A opus$/, reply: { reads: SHORT } }],
-    });
-    expectEveryDesignCheck(run);
-    expect(run.calls.filter((c) => c.label.startsWith("readcheck "))).toEqual([]);
-    expect(run.calls.some((c) => c.label === "write A opus reread")).toBe(true);
-  });
-
-  test("in a reply that asks are checked after the ask is served", async () => {
+  test("of a reply that asks is not recorded", async () => {
     const run = await runDesign({
       rules: [
         {
@@ -89,28 +39,28 @@ describe("the reads of the writer of A", () => {
                 context: "the design of A",
               },
             ],
-            reads: SHORT,
+            reads: FAILED,
           },
         },
       ],
     });
     expectEveryDesignCheck(run);
-    expect(run.calls.some((c) => c.label === "readcheck write A opus")).toBe(false);
+    expect(design(run, "A")?.readFailures).toEqual([]);
   });
 });
 
-test("short reads of the decision agent are reread", async () => {
+test("a failed reading check of the decision agent is recorded for its design", async () => {
   const run = await runDesign({
     rules: [
       {
         on: /^write B /,
         reply: { openQuestions: [{ title: "Which module owns the reveal queue?" }] },
       },
-      { on: /^decide B 1$/, reply: { ...DECIDED, reads: SHORT } },
+      { on: /^decide B 1$/, reply: { ...DECIDED, reads: FAILED } },
     ],
   });
   expectEveryDesignCheck(run);
-  expect(run.calls.some((c) => c.label === "decide B 1 reread")).toBe(true);
+  expect(design(run, "B")?.readFailures?.map((f) => f.label)).toEqual(["decide B 1"]);
 });
 
 test("a feedback copy that cannot be made is reported", async () => {

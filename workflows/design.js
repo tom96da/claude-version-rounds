@@ -211,77 +211,6 @@ ${command}`, {
 	});
 }
 
-// src/core/ledger.ts
-const VERIFY_TOOL_SCHEMA = toolSchema({
-	entry: { type: "string" },
-	items: {
-		type: "array",
-		items: {
-			type: "object",
-			properties: {
-				ok: { type: "boolean" },
-				item: { type: "string" },
-				reason: { type: "string" }
-			},
-			required: [
-				"ok",
-				"item",
-				"reason"
-			]
-		}
-	}
-});
-const place$2 = {
-	tool: "",
-	root: "",
-	file: ""
-};
-function setLedger(p) {
-	Object.assign(place$2, p);
-}
-function ledgerResult(v) {
-	if (!v || !v.entry) return null;
-	return {
-		entry: v.entry,
-		basisVerified: v.ok,
-		unverified: (v.items || []).filter((x) => !x.ok).map((x) => `${x.item}: ${x.reason}`)
-	};
-}
-function appendText(from, question) {
-	return `
-When your outcome is "decided" or "impossible", your answer cites a passage or a measurement, it is not provisional and its form follows your role file, append it to the decision record as your last step: fill the JSON line below from your final reply (impossible is true for the outcome "impossible"), run the command, and return the JSON it prints, unchanged, as "ledger". Otherwise leave "ledger" out.
-node ${place$2.tool} ${place$2.root} --append ${place$2.file} <<'BASIS_JSON'
-{"citations": [...], "measurements": [...], "entry": {"from": ${JSON.stringify(from)}, "question": ${JSON.stringify(question)}, "decision": "...", "basis": "...", "provisional": false, "importantKind": "...", "approval": "...", "designChange": "...", "options": [...], "proposedStandard": "...", "impossible": false}}
-BASIS_JSON`;
-}
-async function appendLedger(label, phase, from, question, d, reasons = []) {
-	const input = {
-		citations: d.citations || [],
-		measurements: d.measurements || [],
-		entry: {
-			from,
-			question,
-			decision: d.decision,
-			basis: d.basis || "",
-			provisional: !!d.provisional,
-			reportAfterwards: reasons,
-			importantKind: d.importantKind || "",
-			approval: d.approval || "",
-			designChange: d.designChange || "",
-			options: d.options || [],
-			proposedStandard: d.proposedStandard || "",
-			impossible: d.outcome === "impossible",
-			recovery: !!d.recovery,
-			...d.supersedes ? { supersedes: d.supersedes } : {}
-		}
-	};
-	return ledgerResult(await runTool(label, `node ${place$2.tool} ${place$2.root} --append ${place$2.file}${stdin("BASIS_JSON", input)}`, VERIFY_TOOL_SCHEMA, phase));
-}
-function appendedText(out) {
-	const entry = field(field(out, "ledger"), "entry");
-	return typeof entry === "string" && entry ? ` Your reply appended ${entry} to the decision record: when your decision stays the same, do not append again and return that "ledger" unchanged; when it changes, append the new decision with "supersedes": "${entry}" in its entry.` : "";
-}
-
 // src/core/reads.ts
 function readsSchema(partDescription) {
 	return {
@@ -294,19 +223,12 @@ function readsSchema(partDescription) {
 					type: "string",
 					description: partDescription
 				},
-				linesRead: { type: "number" },
-				totalLines: { type: "number" },
 				quote: {
 					type: "string",
 					description: "one line from the second half of the file (or of the part)"
 				}
 			},
-			required: [
-				"file",
-				"linesRead",
-				"totalLines",
-				"quote"
-			]
+			required: ["file", "quote"]
 		}
 	};
 }
@@ -327,7 +249,7 @@ function append(t, x) {
 	return [...t, x];
 }
 function readsText(entries) {
-	return `\nIn "reads", list every file you read, each with linesRead, totalLines and a quote of one line from the second half of the file (for a file read in part, give "part" as "start-end" and quote from the second half of that part). It holds at least the reading list of this prompt: ${entries.map((f) => f.part ? `${f.file} lines ${f.part}` : f.file).join(", ")}. A script checks the counts and the quote against the files.`;
+	return `\nIn "reads", list every file you read, each with a quote of one line from the second half of the file (for a file read in part, give "part" as "start-end" or several such ranges joined by commas, and quote from the second half of those lines). It holds at least the reading list of this prompt: ${entries.map((f) => f.part ? `${f.file} lines ${f.part}` : f.file).join(", ")}. A script checks the quotes against the files.`;
 }
 const CHECK_READS = toolSchema({ items: {
 	type: "array",
@@ -356,36 +278,23 @@ function readResult(v) {
 }
 function selfCheckText(checker, repo, expected) {
 	return `
-Before you start the task, read the listed files and check your reading: run this command with your "reads" in place of READS. When it names lines not read, read them, correct "reads" and run it again until it passes. Only then start the task, and return the last JSON it printed, unchanged, as "readCheck".
+Before you start the task, read the listed files and check your reading: run this command with your "reads" in place of READS. When it names lines not read, read them, add them to "reads" as a part of their own and run it again until it passes. Only then start the task, and return the last JSON it printed, unchanged, as "readCheck".
 node ${checker} ${repo} <<'READS_JSON'
 {"expected": ${JSON.stringify(expected)}, "reads": READS}
 READS_JSON`;
-}
-async function readCheck(check) {
-	const input = {
-		expected: check.expected,
-		reads: check.reads || []
-	};
-	const v = await runTool(check.label, `node ${check.checker} ${check.repo}${stdin("READS_JSON", input)}`, CHECK_READS, check.phase);
-	if (v === null) return {
-		ran: false,
-		ok: false,
-		reasons: ["the reading check gave no answer"]
-	};
-	return readResult(v);
 }
 
 // src/core/call.ts
 const readFailures = [];
 const readUnchecked = [];
-const READS = readsSchema("\"start-end\" for a file read in part");
-const place$1 = {
+const READS = readsSchema("\"start-end\", or several joined by commas, for a file read in part");
+const place$2 = {
 	repo: "",
 	checker: ""
 };
 function setReadCheck(repo, checker) {
-	place$1.repo = repo;
-	place$1.checker = checker;
+	place$2.repo = repo;
+	place$2.checker = checker;
 }
 function asking(out) {
 	return count(out, "questions") > 0 || count(out, "adviceRequests") > 0 || count(out, "asks") > 0 || field(out, "outcome") === "advice";
@@ -405,58 +314,96 @@ async function call$1(model, prompt, opts, tail = "") {
 		schema
 	};
 	const owners = opts.owners || [opts.scope];
-	const full = prompt + readsText(reads) + selfCheckText(place$1.checker, place$1.repo, reads) + tail;
-	const check = async (out, again) => {
-		const own = field(out, "readCheck");
-		if (own && typeof own.ok === "boolean") return readResult({
-			...own,
-			errors: own.errors || []
-		});
-		return readCheck({
-			label: `readcheck ${opts.label}${again ? " reread" : ""}`,
-			phase: phaseOf(opts),
-			repo: place$1.repo,
-			checker: place$1.checker,
-			expected: reads,
-			reads: readsOf(out)
-		});
-	};
-	const failed = (reasons) => {
-		for (const s of owners) readFailures.push({
-			scope: s,
-			label: opts.label,
-			reasons
-		});
-	};
-	const unchecked = () => {
-		for (const s of owners) readUnchecked.push({
-			scope: s,
-			label: opts.label
-		});
-	};
+	const full = prompt + readsText(reads) + selfCheckText(place$2.checker, place$2.repo, reads) + tail;
 	const out = await run(model, full, agentOpts);
 	if (out === null) return null;
 	if (asking(out)) return out;
-	const first = await check(out, false);
-	if (!first.ran) unchecked();
-	if (first.ok || !first.ran) return out;
-	const again = await run(model, `${full}\nYour last reply failed the reading check: ${first.reasons.join("; ")}. Read those files whole now (the part named, for a file read in part), then do the task again and reply with the full schema.${appendedText(out)}`, {
-		...agentOpts,
-		label: `${opts.label} reread`
+	const own = field(out, "readCheck");
+	const result = own && typeof own.ok === "boolean" && readResult({
+		...own,
+		errors: own.errors || []
 	});
-	if (again === null) {
-		failed(first.reasons);
-		return out;
-	}
-	if (asking(again)) return again;
-	const second = await check(again, true);
-	if (!second.ran) unchecked();
-	else if (!second.ok) failed(second.reasons);
-	return again;
+	for (const s of owners) if (!result || !result.ran) readUnchecked.push({
+		scope: s,
+		label: opts.label
+	});
+	else if (!result.ok) readFailures.push({
+		scope: s,
+		label: opts.label,
+		reasons: result.reasons
+	});
+	return out;
 }
-function readsOf(out) {
-	const reads = field(out, "reads");
-	return Array.isArray(reads) ? reads : void 0;
+
+// src/core/ledger.ts
+const VERIFY_TOOL_SCHEMA = toolSchema({
+	entry: { type: "string" },
+	items: {
+		type: "array",
+		items: {
+			type: "object",
+			properties: {
+				ok: { type: "boolean" },
+				item: { type: "string" },
+				reason: { type: "string" }
+			},
+			required: [
+				"ok",
+				"item",
+				"reason"
+			]
+		}
+	}
+});
+const place$1 = {
+	tool: "",
+	root: "",
+	file: ""
+};
+function setLedger(p) {
+	Object.assign(place$1, p);
+}
+function ledgerResult(v) {
+	if (!v || !v.entry) return null;
+	return {
+		entry: v.entry,
+		basisVerified: v.ok,
+		unverified: (v.items || []).filter((x) => !x.ok).map((x) => `${x.item}: ${x.reason}`)
+	};
+}
+function appendText(from, question) {
+	return `
+When your outcome is "decided" or "impossible", your answer cites a passage or a measurement, it is not provisional and its form follows your role file, append it to the decision record as your last step: fill the JSON line below from your final reply (impossible is true for the outcome "impossible"), run the command, and return the JSON it prints, unchanged, as "ledger". Otherwise leave "ledger" out.
+node ${place$1.tool} ${place$1.root} --append ${place$1.file} <<'BASIS_JSON'
+{"citations": [...], "measurements": [...], "entry": {"from": ${JSON.stringify(from)}, "question": ${JSON.stringify(question)}, "decision": "...", "basis": "...", "provisional": false, "importantKind": "...", "approval": "...", "designChange": "...", "options": [...], "proposedStandard": "...", "impossible": false}}
+BASIS_JSON`;
+}
+async function appendLedger(label, phase, from, question, d, reasons = []) {
+	const input = {
+		citations: d.citations || [],
+		measurements: d.measurements || [],
+		entry: {
+			from,
+			question,
+			decision: d.decision,
+			basis: d.basis || "",
+			provisional: !!d.provisional,
+			reportAfterwards: reasons,
+			importantKind: d.importantKind || "",
+			approval: d.approval || "",
+			designChange: d.designChange || "",
+			options: d.options || [],
+			proposedStandard: d.proposedStandard || "",
+			impossible: d.outcome === "impossible",
+			recovery: !!d.recovery,
+			...d.supersedes ? { supersedes: d.supersedes } : {}
+		}
+	};
+	return ledgerResult(await runTool(label, `node ${place$1.tool} ${place$1.root} --append ${place$1.file}${stdin("BASIS_JSON", input)}`, VERIFY_TOOL_SCHEMA, phase));
+}
+function appendedText(out) {
+	const entry = field(field(out, "ledger"), "entry");
+	return typeof entry === "string" && entry ? ` Your reply appended ${entry} to the decision record: when your decision stays the same, do not append again and return that "ledger" unchanged; when it changes, append the new decision with "supersedes": "${entry}" in its entry.` : "";
 }
 
 // src/core/decision.ts

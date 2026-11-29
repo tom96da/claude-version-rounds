@@ -20,23 +20,18 @@ const ROLE_FILE: Record<string, string> = {
 
 /** The role whose files a call is told to read, from its label. */
 function roleOf(label: string, U: string): string | null {
-  if (new RegExp(`^(write ${U}|fix units\\.json \\d+)( retry| asked| reread)*$`).test(label))
+  if (new RegExp(`^(write ${U}|fix units\\.json \\d+)( retry| asked)*$`).test(label))
     return "unitsWriter";
   const w = /^write (\w+) /.exec(label);
   if (w && w[1] !== U) return "writer";
   if (/^decide \S+ \d+/.test(label)) return "decider";
-  if (/^review \w+ r\d+ (sonnet|opus)( retry| reread)?$/.test(label)) return "reviewer";
-  if (/^(whole review fable|review \w+ r\d+ fable)( retry| reread)?$/.test(label))
-    return "wholeReviewer";
-  if (
-    /^(fix [A-Z] r\d+( classify| decisions)?( asked)?|apply measure \w+ g\d+)( reread)?$/.test(
-      label,
-    )
-  )
+  if (/^review \w+ r\d+ (sonnet|opus)( retry)?$/.test(label)) return "reviewer";
+  if (/^(whole review fable|review \w+ r\d+ fable)( retry)?$/.test(label)) return "wholeReviewer";
+  if (/^(fix [A-Z] r\d+( classify| decisions)?( asked)?|apply measure \w+ g\d+)$/.test(label))
     return "fixer";
-  if (/^(measure [A-Z] (g\d+|decide\d+)|handout)( reread)?$/.test(label)) return "measurer";
-  if (/^ask [A-Z] \d+( reread)?$/.test(label)) return "adviser";
-  if (/^reconcile( reread)?$/.test(label)) return "reconciler";
+  if (/^(measure [A-Z] (g\d+|decide\d+)|handout)$/.test(label)) return "measurer";
+  if (/^ask [A-Z] \d+$/.test(label)) return "adviser";
+  if (/^reconcile$/.test(label)) return "reconciler";
   return null;
 }
 
@@ -132,7 +127,7 @@ function expectTold(run: DesignRun): void {
     calls
       .filter(
         (c) =>
-          c.label.startsWith("readcheck ") &&
+          c.prompt.includes("<<'READS_JSON'") &&
           !c.prompt.includes(`node ${at(args.toolsDir)}/check-reads.mjs ${args.root} <<`),
       )
       .map((c) => c.label),
@@ -142,61 +137,30 @@ function expectTold(run: DesignRun): void {
   const rulesFile = `${at(args.outDir)}/RULES.md`;
   const version: string[] = [];
   for (const c of calls) {
-    // a reread prompt quotes the reasons of the failed check, which name what the reply listed
-    const own = c.prompt.split("\nYour last reply failed the reading check")[0] ?? "";
-    if (/rules file of the (round|version)/.test(own))
+    if (/rules file of the (round|version)/.test(c.prompt))
       version.push(`${c.label}: names a rules file of the round`);
-    const expected = c.label.startsWith("readcheck ") ? readsExpected(c.prompt) : [];
-    if (
-      expected.some((e) => e.file === rulesFile) ||
-      (!/^(readcheck|ledger) /.test(c.label) && own.includes(rulesFile))
-    )
+    if (!c.label.startsWith("ledger ") && c.prompt.includes(rulesFile))
       version.push(`${c.label}: names ${rulesFile}`);
   }
   expectNone("noVersionRulesFile", version);
 }
 
-/** Each reply is read-checked once, and a failed check is reread once. */
+/** Each reply carries its own reading check, and the script records it without checking again. */
 function expectChecked(run: DesignRun): void {
   const { calls, out } = run;
-  const { letter } = facts(run);
 
-  // a reply that fails the reading check gets one "<label> reread"; a second failure is recorded
-  const reread: string[] = [];
-  for (const rc of calls.filter((c) => c.label.startsWith("readcheck ") && c.reply?.ok === false)) {
-    const src = calls
-      .filter(
-        (k) =>
-          k.reply?.reads?.length &&
-          k.end < rc.start &&
-          rc.prompt.includes(JSON.stringify(k.reply.reads)),
-      )
-      .at(-1);
-    if (!src) continue;
-    const base = src.label.replace(/ reread$/, "");
-    const rr = calls.filter((k) => k.label === `${base} reread`);
-    if (rr.length !== 1) reread.push(`${base}: ${rr.length} reread calls`);
-    if (
-      src.label.endsWith(" reread") &&
-      !out?.designs
-        ?.find((d) => d.letter === letter(base))
-        ?.readFailures?.some((f) => f.label === base)
-    )
-      reread.push(`${base}: second failure not recorded`);
-  }
-  if (calls.some((c) => c.label.endsWith(" reread reread"))) reread.push("a second reread");
-  expectNone("rereadOnce", reread);
+  expectNone(
+    "noReadingAfterTheReply",
+    calls.filter((c) => /^readcheck |reread$/.test(c.label)).map((c) => c.label),
+  );
 
-  // each reply of a writer, fixer, reviewer, decision agent and the like is followed by a reading
-  // check; a reply that asks the adviser is not, the reply that continues with the advice is
+  // a reply of a writer, fixer, reviewer, decision agent and the like is recorded when its check
+  // failed or is missing; a reply that asks the adviser is not, the reply that continues is
   const designerCall = (c: Call) =>
     /^(write|fix|apply measure) /.test(c.label) && !c.label.startsWith("fix units.json");
   const asksAdviser = (c: Call) =>
     (c.reply?.asks?.length && /^(write|fix|apply measure) /.test(c.label)) ||
     c.reply?.outcome === "advice";
-  const checks =
-    calls.filter((c) => c.label.startsWith("readcheck ") && !c.label.endsWith(" retry")).length +
-    calls.filter((c) => c.reply?.readCheck).length;
   const replies = calls.filter(
     (c) =>
       c.reply &&
@@ -204,34 +168,27 @@ function expectChecked(run: DesignRun): void {
       (designerCall(c) ||
         /^(review|whole review) /.test(c.label) ||
         c.label.startsWith("fix units.json") ||
-        /^decide \S+ \d+( round\d)?( fable| form)?( reread)?( retry)?$/.test(c.label) ||
-        /^(measure [A-Z] (g\d+|decide\d+)|handout)( reread)?( retry)?$/.test(c.label) ||
-        /^ask [A-Z] \d+( reread)?( retry)?$/.test(c.label) ||
-        /^reconcile( reread)?( retry)?$/.test(c.label)),
-  ).length;
-  expectNone(
-    "everyReplyReadChecked",
-    checks === replies ? [] : [`${checks} checks for ${replies} replies`],
+        /^decide \S+ \d+( round\d)?( fable| form)?( retry)?$/.test(c.label) ||
+        /^(measure [A-Z] (g\d+|decide\d+)|handout)( retry)?$/.test(c.label) ||
+        /^ask [A-Z] \d+( retry)?$/.test(c.label) ||
+        /^reconcile( retry)?$/.test(c.label)),
   );
-
-  // a reading check whose retry gives no answer goes to readUnchecked, and its reply is not reread
-  const unchecked: string[] = [];
-  const dead: Record<string, number> = {};
-  for (const c of calls.filter(
-    (k) => k.label.startsWith("readcheck ") && !k.label.endsWith(" retry") && k.reply === null,
-  ))
-    if (calls.find((k) => k.label === `${c.label} retry`)?.reply === null) {
-      const x = letter(c.label.slice("readcheck ".length)) ?? "";
-      dead[x] = (dead[x] ?? 0) + 1;
-    }
-  for (const d of out?.designs ?? []) {
-    const n = (d.readUnchecked ?? []).length;
-    if (n !== (dead[d.letter] ?? 0))
-      unchecked.push(`${d.letter}: ${n} unchecked for ${dead[d.letter] ?? 0} dead checks`);
-    for (const l of d.readUnchecked ?? [])
-      if (calls.some((k) => k.label === `${l} reread`)) unchecked.push(`${l} reread`);
-  }
-  expectNone("uncheckedReadsReported", unchecked);
+  const base = (l: string) => l.replace(/ retry$/, "");
+  const want = (f: (c: Call) => boolean) =>
+    [...new Set(replies.filter(f).map((c) => base(c.label)))].sort();
+  const designs = out?.designs ?? [];
+  const got = (f: (d: (typeof designs)[number]) => string[]) =>
+    [...new Set(designs.flatMap(f))].sort();
+  const recorded: string[] = [];
+  const failed = want((c) => c.reply?.readCheck?.ok === false);
+  const missing = want((c) => !c.reply?.readCheck);
+  const failures = got((d) => (d.readFailures ?? []).map((f) => f.label));
+  const unchecked = got((d) => d.readUnchecked ?? []);
+  if (JSON.stringify(failures) !== JSON.stringify(failed))
+    recorded.push(`readFailures ${failures.join()}, want ${failed.join()}`);
+  if (JSON.stringify(unchecked) !== JSON.stringify(missing))
+    recorded.push(`readUnchecked ${unchecked.join()}, want ${missing.join()}`);
+  expectNone("readingRecorded", recorded);
 }
 
 /** The units writer, the skip flags and the warnings of units.json. */
@@ -250,10 +207,7 @@ function expectUnits(run: DesignRun): void {
     for (const rule of ["PR cut (owner rule)", "100 distinct paths", "Follow RULES.md"])
       if (c.prompt.includes(rule)) units.push(`${c.label}: carries "${rule}"`);
     if (!c.reply) continue;
-    const rc = calls.find((k) => k.label === `readcheck ${c.label}` && k.start > c.end);
-    const exp = (
-      rc ? readsExpected(rc.prompt) : c.reply.readCheck ? readsExpected(c.prompt) : []
-    ).map((e) => e.file);
+    const exp = readsExpected(c.prompt).map((e) => e.file);
     for (const f of [
       `${at(args.flowDir)}/roles/units-writer.md`,
       ...(args.rules.roles["unitsWriter"] ?? []).map(at),

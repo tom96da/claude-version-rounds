@@ -84,7 +84,7 @@ export function events(run: DesignRun) {
   };
   const ev: Record<string, Ev[]> = {};
   const push = (x: string, e: Ev) => (ev[x] ??= []).push(e);
-  const base = (l: string) => l.replace(/( retry| reread)+$/, "");
+  const base = (l: string) => l.replace(/( retry)+$/, "");
   for (const d of out?.designs ?? [])
     for (const h of d.history) {
       const own = `review ${d.letter} r${h.round} ${h.model}`;

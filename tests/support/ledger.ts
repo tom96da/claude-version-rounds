@@ -51,7 +51,8 @@ export function verifyOutput(
 
 /**
  * The decision agent appends its own decision when its prompt tells it to, its outcome ends the
- * question, it cites a passage or a measurement, it is not provisional and its form holds.
+ * question, it cites a passage or a measurement, it is not provisional (unless the scenario says it
+ * appends a provisional one all the same) and its form holds.
  *
  * @param prompt - the prompt of the call
  * @param reply - the answer of the scenario
@@ -74,7 +75,7 @@ export function deciderAppends(
     !reply ||
     !ENDED.includes(reply.outcome ?? "") ||
     (reply.citations ?? []).length + (reply.measurements ?? []).length === 0 ||
-    reply.provisional ||
+    (reply.provisional && !reply.appendsProvisional) ||
     !formHolds(reply, prompt)
   )
     return { reply, input: null };
@@ -100,7 +101,7 @@ export function deciderAppends(
     /Your reply appended (D\d+) to the decision record: when your decision stays the same/.exec(
       prompt,
     )?.[1];
-  const { changedDecision, ...rest } = reply;
+  const { changedDecision, appendsProvisional: _a, ...rest } = reply;
   if (kept && !changedDecision)
     return { reply: { ...rest, ledger: verifyOutput(input, kept) }, input: null };
   if (kept) input.entry.supersedes = kept;

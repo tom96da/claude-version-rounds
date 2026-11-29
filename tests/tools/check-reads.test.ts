@@ -1,144 +1,138 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-/// <reference types="vite/client" />
-
-// The checker reads its own source as the file under test.
+// Each test checks reads of a made-up file of 20 lines in a temporary directory.
 
 import { execFileSync } from "node:child_process";
+import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 import { expect, test } from "vitest";
 
-import source from "../../tools/check-reads.mjs?raw";
+const tool = path.resolve(import.meta.dirname, "../../tools/check-reads.mjs");
+const here = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "check-reads-")));
+const file = "fixture.txt";
+/** The text of line n of the fixture. */
+const line = (n: number) => `line ${n} ends here`;
+await fs.writeFile(
+  path.join(here, file),
+  `${Array.from({ length: 20 }, (_, i) => line(i + 1)).join("\n")}\n`,
+);
 
-const here = path.resolve(import.meta.dirname, "../../tools");
-const file = "check-reads.mjs";
-const tool = path.join(here, file);
-const lines = source.replace(/\n$/, "").split("\n");
-const check = (input: unknown) =>
+/** The JSON that the tool prints. */
+interface Report {
+  ok: boolean;
+  items: { file: string; ok: boolean; reason: string; unread?: string }[];
+}
+const check = (input: unknown): Report =>
   JSON.parse(execFileSync("node", [tool, here], { input: JSON.stringify(input) }).toString());
-const last = lines.at(-1);
+/** A read of the fixture with a quote of line `quote`. */
+const read = (quote: number, part?: string) => ({
+  file,
+  ...(part ? { part } : {}),
+  quote: line(quote),
+});
 
-test("a whole read with a quote from the end holds", () => {
-  const r = check({
-    expected: [{ file }],
-    reads: [{ file, linesRead: lines.length, totalLines: lines.length, quote: last }],
-  });
+test("a whole read with a quote from its second half holds", () => {
+  const r = check({ expected: [{ file }], reads: [read(20)] });
   expect(r.ok, JSON.stringify(r)).toBe(true);
 });
 
-test("short linesRead fails", () => {
-  const r = check({
-    expected: [{ file }],
-    reads: [{ file, linesRead: 10, totalLines: lines.length, quote: last }],
-  });
+test("a quote from the first half names the whole file as unread", () => {
+  const r = check({ expected: [{ file }], reads: [read(10)] });
   expect(r.ok).toBe(false);
-  expect(r.items[0].reason).toMatch(/linesRead 10/);
-});
-
-test("a quote from the first line fails", () => {
-  const r = check({
-    expected: [{ file }],
-    reads: [{ file, linesRead: lines.length, totalLines: lines.length, quote: lines[0] }],
+  expect(r.items[0]).toMatchObject({
+    unread: "1-20",
+    reason: "lines 1-20 not read (no read of it holds)",
   });
-  expect(r.ok).toBe(false);
-  expect(r.items[0].reason).toMatch(/first half/);
+  expect(r.items[1]?.reason).toBe("the quote is on line 10, in the first half of 1-20");
 });
 
-test("a missing expected file fails, and a part is checked against its range", () => {
-  expect(check({ expected: [{ file }], reads: [] }).ok).toBe(false);
-  const part = `1-${lines.length}`;
+test("a read with an empty quote fails", () => {
+  const r = check({ expected: [], reads: [{ ...read(20), quote: " \n " }] });
+  expect(r.items[0]?.reason).toBe("the quote is empty");
+});
+
+test("a quote outside the part fails", () => {
+  const r = check({ expected: [], reads: [read(15, "1-10")] });
+  expect(r.items[0]?.reason).toBe("the quote is not in the range");
+});
+
+test("a read of a file that does not exist fails", () => {
+  const r = check({ expected: [], reads: [{ ...read(20), file: "missing.txt" }] });
+  expect(r.items[0]?.reason).toBe("the file does not exist");
+});
+
+test("a file missing from reads names all its lines as unread", () => {
+  const r = check({ expected: [{ file }], reads: [] });
+  expect(r.items[0]).toMatchObject({
+    unread: "1-20",
+    reason: "lines 1-20 not read (not in reads)",
+  });
+});
+
+test("a part missing from reads names the part as unread", () => {
+  const r = check({ expected: [{ file, part: "5-9" }], reads: [] });
+  expect(r.items[0]?.reason).toBe("lines 5-9 not read (not in reads (part 5-9))");
+});
+
+test("reads of parts of one file together cover it", () => {
+  const r = check({ expected: [{ file }], reads: [read(9, "1-10"), read(20, "11-20")] });
+  expect(r.ok, JSON.stringify(r)).toBe(true);
+});
+
+test("lines that no read covers are named with what the reads cover", () => {
+  const r = check({ expected: [{ file }], reads: [read(9, "1-10")] });
+  expect(r.items[0]).toMatchObject({
+    unread: "11-20",
+    reason: "lines 11-20 not read (the reads cover 1-10 of the file)",
+  });
+});
+
+test("a part of several ranges is read as their lines", () => {
   const r = check({
-    expected: [{ file, part }],
-    reads: [{ file, part, linesRead: lines.length, totalLines: lines.length, quote: last }],
+    expected: [{ file, part: "1-5,11-20" }],
+    reads: [read(20, "1-5, 11-20")],
   });
   expect(r.ok, JSON.stringify(r)).toBe(true);
 });
 
-test("a total that differs by one line from the file does not fail a whole read", () => {
-  const r = check({
-    expected: [{ file }],
-    reads: [{ file, linesRead: lines.length + 1, totalLines: lines.length + 1, quote: last }],
-  });
-  expect(r.ok, JSON.stringify(r)).toBe(true);
+test("the gap between the ranges of a read is named as unread", () => {
+  const r = check({ expected: [{ file }], reads: [read(20, "1-5,11-20")] });
+  expect(r.items[0]?.unread).toBe("6-10");
 });
 
-test("a wrong reported total is not compared", () => {
-  const r = check({
-    expected: [{ file }],
-    reads: [{ file, linesRead: lines.length, totalLines: 7, quote: last }],
-  });
-  expect(r.ok, JSON.stringify(r)).toBe(true);
+test("the unread lines of several ranges are joined by commas", () => {
+  const r = check({ expected: [{ file }], reads: [read(13, "8-14")] });
+  expect(r.items[0]?.unread).toBe("1-7,15-20");
 });
 
-test("linesRead that is 3 lines short fails", () => {
-  const r = check({
-    expected: [{ file }],
-    reads: [{ file, linesRead: lines.length - 3, totalLines: lines.length, quote: last }],
-  });
-  expect(r.ok).toBe(false);
+test("a quote is placed by its position among the lines of a part of several ranges", () => {
+  const r = check({ expected: [], reads: [read(12, "1-5,11-20")] });
+  expect(r.items[0]?.reason).toBe("the quote is on line 12, in the first half of 1-5,11-20");
 });
 
-test("a file name with a trailing (start-end) is read as that part", () => {
-  const start = Math.floor(lines.length / 2);
-  const part = `${start}-${lines.length}`;
-  const r = check({
-    expected: [{ file, part }],
-    reads: [
-      {
-        file: `${file} (${part})`,
-        linesRead: lines.length - start + 1,
-        totalLines: 0,
-        quote: last,
-      },
-    ],
-  });
-  expect(r.ok, JSON.stringify(r)).toBe(true);
+test.each(["0-3", "5-3", "1-23", "1-5,9"])("a part %s is no range of the file", (part) => {
+  const r = check({ expected: [], reads: [read(3, part)] });
+  expect(r.items[0]?.reason).toBe(`part ${part} is not a range of the file`);
+});
+
+test.each([
+  ["fixture.txt (11-20)", "11-20"],
+  ["fixture.txt (lines 11 - 20)", "11-20"],
+  ["fixture.txt (1-5, 11-20)", "1-5,11-20"],
+])("a file name %s is read as the part %s", (name, part) => {
+  const r = check({ expected: [{ file, part }], reads: [{ ...read(20), file: name }] });
+  expect(r.items[0]?.file).toBe(`${file} (${part})`);
 });
 
 test("without a root the files are read from the working directory", () => {
   const r = JSON.parse(
     execFileSync("node", [tool], {
       cwd: here,
-      input: JSON.stringify({
-        expected: [{ file }],
-        reads: [{ file, linesRead: lines.length, totalLines: lines.length, quote: last }],
-      }),
+      input: JSON.stringify({ expected: [{ file }], reads: [read(20)] }),
     }).toString(),
   );
   expect(r.ok, JSON.stringify(r)).toBe(true);
-});
-
-test("a short read names the lines after it as unread", () => {
-  const r = check({
-    expected: [{ file }],
-    reads: [{ file, linesRead: 10, totalLines: lines.length, quote: last }],
-  });
-  expect(r.items[0].unread).toBe(`11-${lines.length}`);
-  expect(r.items[0].reason).toMatch(new RegExp(`^lines 11-${lines.length} not read`));
-});
-
-test("a quote in the first half names the whole part as unread", () => {
-  const part = `1-${lines.length}`;
-  const r = check({
-    expected: [{ file, part }],
-    reads: [{ file, part, linesRead: lines.length, totalLines: lines.length, quote: lines[0] }],
-  });
-  expect(r.items[0].unread).toBe(part);
-});
-
-test("a file missing from reads names all its lines as unread", () => {
-  const r = check({ expected: [{ file }], reads: [] });
-  expect(r.items[0].unread).toBe(`1-${lines.length}`);
-  expect(r.items[0].reason).toMatch(/not in reads/);
-});
-
-test("a read that counts more lines than the file has names nothing unread", () => {
-  const r = check({
-    expected: [{ file }],
-    reads: [{ file, linesRead: lines.length + 10, totalLines: lines.length, quote: last }],
-  });
-  expect(r.ok).toBe(false);
-  expect(r.items[0].unread).toBeUndefined();
 });

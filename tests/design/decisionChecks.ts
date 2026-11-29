@@ -301,7 +301,7 @@ function expectAdvised(run: DesignRun): void {
     ),
   );
 
-  // a reply that asks is followed by the adviser call, and not by a reading check or a reread of it
+  // a reply that asks is followed by the adviser call
   const first: string[] = [];
   for (const c of calls.filter(
     (k) =>
@@ -312,8 +312,6 @@ function expectAdvised(run: DesignRun): void {
     const x = /^(?:write|fix|apply measure) (\w+)/.exec(c.label)?.[1];
     if (!calls.some((k) => new RegExp(`^ask ${x} \\d+$`).test(k.label) && k.start > c.end))
       first.push(`${c.label}: the ask was not served`);
-    if (calls.some((k) => k.label === `${c.label} reread`))
-      first.push(`${c.label}: reread before the ask was served`);
   }
   expectNone("askServedFirst", first);
 

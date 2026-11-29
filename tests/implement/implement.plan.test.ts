@@ -113,7 +113,6 @@ describe("a skip whose edits other units need", () => {
     expect(np).toMatch(/How to go on: the helper of C-2/);
     expect(all.indexOf("notice B-2")).toBeLessThan(all.indexOf("impl B-2"));
     expect(promptOf(run, "impl B-2")).toContain(notice);
-    expect(promptOf(run, "readcheck impl B-2")).toContain(notice);
     expect(promptOf(run, "impl C-1")).not.toContain("notice.md");
     expect(
       run.ledgerInputs.some((x) =>

@@ -8,74 +8,104 @@ import path from "node:path";
 // src/tools/check-reads.ts
 const root = process.argv[2] ?? process.cwd();
 const flat = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
-const key = (f, part) => `${path.resolve(root, String(f ?? ""))}|${part ?? ""}`;
-const items = [];
-const bad = (file, reason, unread) => items.push({
+const where = (f) => path.resolve(root, String(f ?? ""));
+const nameOf = (e) => `${e.file}${e.part ? ` (${e.part})` : ""}`;
+const bad = (items, file, reason, unread) => items.push({
 	file,
 	ok: false,
 	reason: unread ? `lines ${unread} not read (${reason})` : reason,
 	...unread ? { unread } : {}
 });
 const linesOf = async (f) => {
-	const text = await readFile(path.resolve(root, String(f ?? "")), "utf8");
+	const text = await readFile(where(f), "utf8");
 	const lines = text.split("\n");
 	if (text.endsWith("\n")) lines.pop();
 	return lines;
 };
+function numbersOf(part, size) {
+	if (!part) return Array.from({ length: size }, (_, i) => i + 1);
+	const out = /* @__PURE__ */ new Set();
+	for (const range of String(part).split(/\s*,\s*/)) {
+		const m = /^(\d+)-(\d+)$/.exec(range);
+		const start = Number(m?.[1]);
+		const end = Number(m?.[2]);
+		if (!m || start < 1 || end > size + 2 || start > end) return null;
+		for (let i = start; i <= Math.min(end, size); i++) out.add(i);
+	}
+	return [...out].sort((a, b) => a - b);
+}
+function partOf(numbers) {
+	const ranges = [];
+	for (let i = 0; i < numbers.length; i++) {
+		const start = numbers[i];
+		while (numbers[i + 1] === numbers[i] + 1) i++;
+		ranges.push(`${start}-${numbers[i]}`);
+	}
+	return ranges.join(",");
+}
 function withPart(r) {
-	const m = /^(.*?)\s*\((?:lines?\s*)?(\d+)\s*-\s*(\d+)\)$/.exec(String(r.file ?? ""));
+	const m = /^(.*?)\s*\((?:lines?\s*)?(\d+\s*-\s*\d+(?:\s*,\s*\d+\s*-\s*\d+)*)\)$/.exec(String(r.file ?? ""));
 	return m && !r.part ? {
 		...r,
 		file: m[1] ?? "",
-		part: `${m[2]}-${m[3]}`
+		part: (m[2] ?? "").replace(/\s+/g, "")
 	} : r;
 }
-async function checkExpected(e, reads) {
-	if (reads.some((r) => key(r.file, r.part) === key(e.file, e.part))) return;
-	const n = await linesOf(e.file).then((l) => l.length, () => 0);
-	bad(e.file, `not in reads${e.part ? ` (part ${e.part})` : ""}`, e.part || (n ? `1-${n}` : void 0));
-}
-async function checkRead(r) {
-	const name = `${r.file}${r.part ? ` (${r.part})` : ""}`;
+async function checkRead(r, items) {
+	const name = nameOf(r);
 	let lines;
 	try {
 		lines = await linesOf(r.file);
 	} catch {
-		bad(name, "the file does not exist");
-		return;
+		bad(items, name, "the file does not exist");
+		return [];
 	}
-	let start = 1;
-	let end = lines.length;
-	if (r.part) {
-		const m = /^(\d+)-(\d+)$/.exec(String(r.part));
-		if (!m || Number(m[1]) < 1 || Number(m[2]) > lines.length + 2 || Number(m[1]) > Number(m[2])) {
-			bad(name, `part ${r.part} is not a range of the file`);
-			return;
-		}
-		start = Number(m[1]);
-		end = Math.min(Number(m[2]), lines.length);
-	}
-	const size = end - start + 1;
-	const whole = `${start}-${end}`;
-	if (!(Math.abs(r.linesRead - size) <= 2)) {
-		const from = start + Math.max(0, Number(r.linesRead) || 0);
-		bad(name, `linesRead ${r.linesRead}, the ${r.part ? "part" : "file"} has ${size}`, from <= end ? `${from}-${end}` : void 0);
-		return;
+	const numbers = numbersOf(r.part, lines.length);
+	if (!numbers) {
+		bad(items, name, `part ${r.part} is not a range of the file`);
+		return [];
 	}
 	const first = flat(String(r.quote ?? "").split("\n").find((l) => l.trim()) ?? "");
 	if (!first) {
-		bad(name, "the quote is empty", whole);
-		return;
+		bad(items, name, "the quote is empty");
+		return [];
 	}
-	let at = 0;
-	for (let i = start; i <= end; i++) if (flat(lines[i - 1]).includes(first)) at = i;
-	if (!at) bad(name, "the quote is not in the range", whole);
-	else if (at - start + 1 <= size / 2) bad(name, `the quote is on line ${at}, in the first half of ${whole}`, whole);
-	else items.push({
+	let at = -1;
+	numbers.forEach((n, i) => {
+		if (flat(lines[n - 1]).includes(first)) at = i;
+	});
+	if (at < 0) {
+		bad(items, name, "the quote is not in the range");
+		return [];
+	}
+	if (at + 1 <= numbers.length / 2) {
+		bad(items, name, `the quote is on line ${numbers[at]}, in the first half of ${partOf(numbers)}`);
+		return [];
+	}
+	items.push({
 		file: name,
 		ok: true,
 		reason: ""
 	});
+	return numbers;
+}
+async function checkExpected(e, reads, covered, items) {
+	const size = await linesOf(e.file).then((l) => l.length, () => 0);
+	if (!reads.some((r) => where(r.file) === where(e.file))) {
+		bad(items, e.file, `not in reads${e.part ? ` (part ${e.part})` : ""}`, e.part || (size ? `1-${size}` : void 0));
+		return;
+	}
+	const numbers = numbersOf(e.part, size);
+	if (!numbers) {
+		bad(items, nameOf(e), `part ${e.part} is not a range of the file`);
+		return;
+	}
+	const have = covered.get(where(e.file)) ?? /* @__PURE__ */ new Set();
+	const unread = numbers.filter((n) => !have.has(n));
+	if (!unread.length) return;
+	const read = numbers.filter((n) => have.has(n));
+	const what = e.part ? `part ${e.part}` : "the file";
+	bad(items, nameOf(e), read.length ? `the reads cover ${partOf(read)} of ${what}` : "no read of it holds", partOf(unread));
 }
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
@@ -94,8 +124,16 @@ try {
 	process.exit(1);
 }
 const reads = (Array.isArray(data.reads) ? data.reads : []).map((r) => withPart(r));
-for (const e of data.expected ?? []) await checkExpected(e, reads);
-for (const r of reads) await checkRead(r);
+const readItems = [];
+const covered = /* @__PURE__ */ new Map();
+for (const r of reads) {
+	const have = covered.get(where(r.file)) ?? /* @__PURE__ */ new Set();
+	for (const n of await checkRead(r, readItems)) have.add(n);
+	covered.set(where(r.file), have);
+}
+const items = [];
+for (const e of data.expected ?? []) await checkExpected(e, reads, covered, items);
+items.push(...readItems);
 const ok = items.length > 0 && items.every((x) => x.ok);
 console.log(JSON.stringify({
 	ok,

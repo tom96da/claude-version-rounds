@@ -270,7 +270,7 @@ function expectFindings(run: DesignRun): void {
             (y) =>
               y === k ||
               (y.label.startsWith(`${k.label} `) &&
-                /^( (asked|retry|reread))+$/.test(y.label.slice(k.label.length))),
+                /^( (asked|retry))+$/.test(y.label.slice(k.label.length))),
           )
         : [];
     const answered = (k: Call | undefined) =>

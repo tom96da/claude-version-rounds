@@ -32,7 +32,7 @@ test("two open questions of one reply are decided at once", async () => {
   expect(b?.start ?? Infinity).toBeLessThan(a?.end ?? 0);
 });
 
-test("a reread that changes the decision supersedes the first entry", async () => {
+test("a Fable decision that changes an appended Opus one supersedes its entry", async () => {
   const run = await runDesign({
     rules: [
       asks(/^write B /, "Which module owns the reveal queue?"),
@@ -41,11 +41,12 @@ test("a reread that changes the decision supersedes the first entry", async () =
         reply: {
           ...DECIDED,
           decision: "the document module",
-          reads: [{ file: "RULES.md", linesRead: 10, totalLines: 40, quote: "a line" }],
+          provisional: true,
+          appendsProvisional: true,
         },
       },
       {
-        on: /^decide B 1 reread$/,
+        on: /^decide B 1 fable$/,
         reply: { ...DECIDED, decision: "the window module", changedDecision: true },
       },
     ],
@@ -53,7 +54,7 @@ test("a reread that changes the decision supersedes the first entry", async () =
   expectEveryDesignCheck(run);
   const entry = (label: string) => run.calls.find((c) => c.label === label)?.reply?.ledger?.entry;
   const first = entry("decide B 1");
-  const again = entry("decide B 1 reread");
+  const again = entry("decide B 1 fable");
   expect(first).toBeString();
   expect(again).toBeString();
   expect(again).not.toBe(first);

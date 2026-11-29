@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 
 import { deciderAppends, verifyOutput } from "../support/ledger.ts";
 import type { LedgerInput } from "../support/ledger.ts";
-import { Runtime } from "../support/runtime.ts";
+import { Runtime, withOwnCheck } from "../support/runtime.ts";
 import type { Call, Reply, Rule } from "../support/runtime.ts";
 
 /** A unit of the units table. */
@@ -178,8 +178,6 @@ export interface ImplementScenario {
   edit?: (args: ImplementArgs) => void;
   /** Every basis that verify-basis.mjs checks fails. */
   unverified?: boolean;
-  /** The agents run check-reads themselves and return its JSON, as their prompt tells them. */
-  selfCheck?: boolean;
   delay?: (call: Call) => number;
   /** Runs before the first run. */
   before?: (ctx: ImplementContext) => Promise<void>;
@@ -339,17 +337,6 @@ function defaults(run: {
   return [
     { on: /^check units\.json$/, reply: { ok: true, errors: [], warnings: [] } },
     { on: /^(feedback|notice|advicelog|baseline check|worktree)/, reply: { ok: true, note: "" } },
-    {
-      on: /^readcheck /,
-      reply: (c) => {
-        const items = ((heredoc(c.prompt, "READS_JSON") as Reply).reads ?? []).map((x) => ({
-          file: x.file,
-          ok: x.linesRead === x.totalLines,
-          reason: x.linesRead === x.totalLines ? "" : `linesRead ${x.linesRead}`,
-        }));
-        return { ok: items.every((x) => x.ok), errors: [], items };
-      },
-    },
     { on: /^head /, reply: { ok: true, note: "head0" } },
     {
       on: /^guard start$/,
@@ -648,19 +635,7 @@ export async function runImplement(scenario: ImplementScenario = {}): Promise<Im
     calls,
     delay: scenario.delay,
     finish: (r, c) => {
-      let reply = r;
-      if (
-        scenario.selfCheck &&
-        reply &&
-        /\n\{"expected": \[.*\], "reads": READS\}\n/.test(c.prompt)
-      ) {
-        const items = (reply.reads ?? []).map((x) => ({
-          file: x.file,
-          ok: x.linesRead === x.totalLines,
-          reason: x.linesRead === x.totalLines ? "" : `linesRead ${x.linesRead}`,
-        }));
-        reply = { ...reply, readCheck: { ok: items.every((x) => x.ok), errors: [], items } };
-      }
+      const reply = withOwnCheck(c.prompt, r);
       // the decision agent appends its own decision when its prompt tells it to
       if (!c.label.startsWith("decide ")) return reply;
       const a = deciderAppends(c.prompt, reply, nextEntry);

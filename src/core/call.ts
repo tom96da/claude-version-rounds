@@ -1,12 +1,10 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { appendedText } from "./ledger.ts";
 import type { Model } from "./limit.ts";
 import type { CheckReadsOutput, ObjectSchema, ReadEntry, WithReads } from "./reads.ts";
 import {
   CHECK_READS,
-  readCheck,
   readResult,
   readsSchema,
   readsText,
@@ -14,7 +12,7 @@ import {
   withReads,
 } from "./reads.ts";
 import type { RunOptions, WithSchema } from "./run.ts";
-import { phaseOf, run } from "./run.ts";
+import { run } from "./run.ts";
 import type { FromSchema } from "./schema.ts";
 import { count, field } from "./schema.ts";
 
@@ -22,13 +20,13 @@ import { count, field } from "./schema.ts";
 export interface CallOptions extends RunOptions {
   /** The reading list of the prompt. */
   reads: ReadEntry[];
-  /** The design letter or the unit whose record a failed reading check goes to. */
+  /** The design letter or the unit whose record a failed or missing reading check goes to. */
   scope: string;
-  /** The scopes whose record a failed reading check goes to, by default the scope. */
+  /** The scopes whose record a failed or missing reading check goes to, by default the scope. */
   owners?: string[];
 }
 
-/** A reply whose reading check failed twice; the reply was used as it was. */
+/** A reply whose own reading check failed. The reply is used as it is. */
 export interface ReadFailure {
   /** The design letter or the unit. */
   scope: string;
@@ -38,22 +36,24 @@ export interface ReadFailure {
   reasons: string[];
 }
 
-/** The calls whose reply failed the reading check twice. */
+/** The calls whose reply returned a failed reading check. */
 export const readFailures: ReadFailure[] = [];
 
-/** The calls whose reading check gave no answer; their replies were used unchecked. */
+/** The calls whose reply returned no reading check. Their replies are used unchecked. */
 export const readUnchecked: { scope: string; label: string }[] = [];
 
 /** The `reads` field of a reply. */
-export const READS = readsSchema('"start-end" for a file read in part');
+export const READS = readsSchema(
+  '"start-end", or several joined by commas, for a file read in part',
+);
 
-/** Where the reading check runs. */
+/** Where the agent runs its reading check. */
 const place = { repo: "", checker: "" };
 
 /**
- * Sets where the reading check runs. Call it before the first agent.
+ * Sets where the agent runs its reading check. Call it before the first agent.
  *
- * @param repo - the repository the runner works in and the checker reads
+ * @param repo - the repository the checker reads
  * @param checker - the path of check-reads.mjs
  */
 export function setReadCheck(repo: string, checker: string) {
@@ -77,11 +77,10 @@ export function asking(out: unknown) {
 }
 
 /**
- * Calls one agent and checks the files its reply says it read. The agent runs check-reads.mjs
- * before it starts the task and returns its output as `readCheck`; a runner checks a reply without
- * one. A reply that asks is returned unchecked, and the reply that continues is checked. A failed
- * check gets one "<label> reread" call; a second failure is recorded and the reply is used as it
- * is. A check that gave no answer is recorded, and the reply it was to check is used.
+ * Calls one agent, which checks its own reading with check-reads.mjs before it starts the task and
+ * returns the output as `readCheck`. A failed check goes to `readFailures` and a missing one to
+ * `readUnchecked`, and the reply is used in both cases. A reply that asks is returned unrecorded,
+ * and the reply that continues is recorded.
  *
  * @param model - the model of the call
  * @param prompt - the prompt of the agent
@@ -101,53 +100,15 @@ export async function call<const S extends ObjectSchema>(
   const agentOpts = { ...rest, schema };
   const owners = opts.owners || [opts.scope];
   const full = prompt + readsText(reads) + selfCheckText(place.checker, place.repo, reads) + tail;
-  const check = async (out: unknown, again: boolean) => {
-    const own = field(out, "readCheck") as CheckReadsOutput | undefined;
-    if (own && typeof own.ok === "boolean") return readResult({ ...own, errors: own.errors || [] });
-    return readCheck({
-      label: `readcheck ${opts.label}${again ? " reread" : ""}`,
-      phase: phaseOf(opts),
-      repo: place.repo,
-      checker: place.checker,
-      expected: reads,
-      reads: readsOf(out),
-    });
-  };
-  const failed = (reasons: string[]) => {
-    for (const s of owners) readFailures.push({ scope: s, label: opts.label, reasons });
-  };
-  const unchecked = () => {
-    for (const s of owners) readUnchecked.push({ scope: s, label: opts.label });
-  };
   const out = await run(model, full, agentOpts);
   if (out === null) return null;
   if (asking(out)) return out;
-  const first = await check(out, false);
-  if (!first.ran) unchecked();
-  if (first.ok || !first.ran) return out;
-  const again = await run(
-    model,
-    `${full}\nYour last reply failed the reading check: ${first.reasons.join("; ")}. Read those files whole now (the part named, for a file read in part), then do the task again and reply with the full schema.${appendedText(out)}`,
-    { ...agentOpts, label: `${opts.label} reread` },
-  );
-  if (again === null) {
-    failed(first.reasons);
-    return out;
-  }
-  if (asking(again)) return again;
-  const second = await check(again, true);
-  if (!second.ran) unchecked();
-  else if (!second.ok) failed(second.reasons);
-  return again;
-}
-
-/**
- * The `reads` field of a reply.
- *
- * @param out - the reply
- * @returns the list of files read, or undefined when the reply has none
- */
-function readsOf(out: unknown) {
-  const reads = field(out, "reads");
-  return Array.isArray(reads) ? (reads as unknown[]) : undefined;
+  const own = field(out, "readCheck") as CheckReadsOutput | undefined;
+  const result =
+    own && typeof own.ok === "boolean" && readResult({ ...own, errors: own.errors || [] });
+  for (const s of owners)
+    if (!result || !result.ran) readUnchecked.push({ scope: s, label: opts.label });
+    else if (!result.ok)
+      readFailures.push({ scope: s, label: opts.label, reasons: result.reasons });
+  return out;
 }

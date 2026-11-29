@@ -29,10 +29,8 @@ test("every prompt takes its places from the input", async () => {
   });
   expectEveryImplementCheck(run);
   expect(
-    run.calls.some(
-      (c) =>
-        c.label.startsWith("readcheck ") &&
-        c.prompt.includes("node /r/oot/tools/check-reads.mjs /r/oot <<'READS_JSON'"),
+    run.calls.some((c) =>
+      c.prompt.includes("node /r/oot/tools/check-reads.mjs /r/oot <<'READS_JSON'"),
     ),
   ).toBe(true);
   expect(run.calls.filter((c) => c.prompt.includes(REPO)).map((c) => c.label)).toEqual([]);

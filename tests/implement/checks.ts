@@ -300,7 +300,7 @@ function expectReport(run: ImplementRun, none: None): void {
 
 /** What each agent is told to read, and where its reading is checked. */
 function expectReading(run: ImplementRun, none: None): void {
-  const { calls, args, table, dir } = run;
+  const { calls, args, table, dir, out } = run;
   const rules = path.dirname(path.resolve(args.root, args.rules.common[0] ?? ""));
   const keys = new Set([...table.units.map((u) => u.id), ...table.prs.map((p) => p.id), "whole"]);
   const keyOf = (w: string) => {
@@ -311,19 +311,15 @@ function expectReading(run: ImplementRun, none: None): void {
     }
     return keys.has(k) ? k : null;
   };
-  // the reading checks that a runner ran, by the label of the call it checked
-  const readChecks = calls
-    .filter((c) => c.label.startsWith("readcheck ") && c.reply)
-    .map((c) => ({
-      target: c.label.slice(10).replace(/ retry$/, ""),
-      expected: (
-        (
-          JSON.parse(/<<'READS_JSON'\n(.*)\nREADS_JSON/s.exec(c.prompt)?.[1] ?? "{}") as {
-            expected?: Array<{ file: string }>;
-          }
-        ).expected ?? []
-      ).map((e) => e.file),
-    }));
+  // the files that the reading check in a prompt expects
+  const expectedOf = (prompt: string) =>
+    (
+      JSON.parse(
+        /\n\{"expected": (\[.*?\]), "reads": READS\}\n/.exec(prompt)?.[1] ?? "[]",
+      ) as Array<{
+        file: string;
+      }>
+    ).map((e) => e.file);
   const bad: string[] = [];
   for (const [i, c] of calls.entries()) {
     const [w0 = "", w1 = ""] = c.label.split(" ");
@@ -361,9 +357,7 @@ function expectReading(run: ImplementRun, none: None): void {
     const lists: Array<[string, string]> = [
       ["told", told],
       ["held", held],
-      ...readChecks
-        .filter((x) => x.target === c.label)
-        .map((x): [string, string] => ["expected", x.expected.join(", ")]),
+      ["expected", expectedOf(c.prompt).join(", ")],
     ];
     for (const [what, list] of lists) {
       const missing = need.filter((x) => !list.includes(x));
@@ -398,24 +392,36 @@ function expectReading(run: ImplementRun, none: None): void {
   }
   none("readingOfEveryAgent", bad);
 
-  // a reply that asks is served first, so a reading check follows only the reply that continues
+  // a reply that asks is served first, so only the reply that continues has its reading recorded
   const asked = (r: Reply | null) =>
     !!r &&
     ((r.questions ?? []).length > 0 ||
       (r.adviceRequests ?? []).length > 0 ||
       r.outcome === "advice");
+  const recorded = calls.filter(
+    (c) => c.opts.schema?.properties?.["reads"] && c.reply && !asked(c.reply),
+  );
+  const labelsOf = (cs: Call[]) =>
+    [...new Set(cs.map((c) => c.label.replace(/ retry$/, "")))].sort();
+  const differs = (what: string, got: string[], want: string[]) =>
+    JSON.stringify([...new Set(got)].sort()) === JSON.stringify(want)
+      ? []
+      : [`${what} ${got.join()}, want ${want.join()}`];
+  none("readingRecorded", [
+    ...differs(
+      "readFailures",
+      out?.readFailures.map((x) => x.label) ?? [],
+      labelsOf(recorded.filter((c) => c.reply?.readCheck?.ok === false)),
+    ),
+    ...differs(
+      "readUnchecked",
+      out?.readUnchecked ?? [],
+      labelsOf(recorded.filter((c) => !c.reply?.readCheck)),
+    ),
+  ]);
   none(
-    "askServedFirst",
-    calls
-      .filter((c) => c.label.startsWith("readcheck "))
-      .flatMap((c) => {
-        const target = c.label.slice(10).replace(/ retry$/, "");
-        const last = calls
-          .filter((k) => k.label === target && k.end < c.start)
-          .sort((a, b) => a.end - b.end)
-          .at(-1);
-        return !last || asked(last.reply) ? [target] : [];
-      }),
+    "noReadingAfterTheReply",
+    calls.filter((c) => /^readcheck |reread$/.test(c.label)).map((c) => c.label),
   );
   none(
     "noRuleTextInAPrompt",
@@ -493,7 +499,7 @@ function expectDecisions(run: ImplementRun, none: None, opts: Options): void {
 function expectRunners(run: ImplementRun, none: None): void {
   const { calls, out, args } = run;
   const labels = calls.map((c) => c.label);
-  const base = (x: string) => x.replace(/ (retry|reread)$/, "");
+  const base = (x: string) => x.replace(/ retry$/, "");
   const guarded = [
     ...new Set(
       labels.filter((x) => /^(recover|discard|leaveout|sync|integrate) /.test(x)).map(base),
@@ -504,7 +510,7 @@ function expectRunners(run: ImplementRun, none: None): void {
     guarded.filter((x) => !labels.some((y, i) => y === `guard ${x}` && i > labels.indexOf(x))),
   );
   const recCalls = labels.filter(
-    (x) => /^(recover|discard|leaveout) /.test(x) && !/ (retry|reread)$/.test(x),
+    (x) => /^(recover|discard|leaveout) /.test(x) && !x.endsWith(" retry"),
   );
   expect({
     recovery: out?.recovery.length,

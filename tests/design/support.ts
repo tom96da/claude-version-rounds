@@ -6,8 +6,8 @@ import path from "node:path";
 
 import { deciderAppends, verifyOutput } from "../support/ledger.ts";
 import type { LedgerInput } from "../support/ledger.ts";
-import { Runtime } from "../support/runtime.ts";
-import type { Call, Finding, Read, Reply, Rule, Schema, ToolOutput } from "../support/runtime.ts";
+import { Runtime, withOwnCheck } from "../support/runtime.ts";
+import type { Call, Finding, Reply, Rule, Schema } from "../support/runtime.ts";
 
 /** A design of the input. */
 export interface DesignInput {
@@ -95,8 +95,6 @@ export interface DesignRun {
 export interface DesignScenario {
   rules?: Rule[];
   args?: Partial<DesignArgs>;
-  /** The agents run check-reads themselves and return its JSON, as their prompt tells them. */
-  selfCheck?: boolean;
 }
 
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -160,16 +158,6 @@ export const letterOf = (label: string, U: string): string | undefined =>
 const heredoc = (prompt: string, tag: string): unknown =>
   JSON.parse(new RegExp(`<<'${tag}'\\n(.*)\\n${tag}`, "s").exec(prompt)?.[1] ?? "{}");
 
-/** The fake check-reads.mjs fails a read whose linesRead is short or whose quote says FIRSTLINE. */
-const checkReads = (inp: { reads?: Read[] }): Reply => {
-  const items = (inp.reads ?? []).map((r) => ({
-    file: r.file,
-    ok: r.linesRead === r.totalLines && !r.quote.includes("FIRSTLINE"),
-    reason: r.linesRead === r.totalLines ? "the quote is on line 1" : `linesRead ${r.linesRead}`,
-  }));
-  return { ok: items.every((x) => x.ok), errors: [], items };
-};
-
 /** The reply that the schema of a call asks for, with every required field at its default. */
 const fromSchema = (s: Schema | undefined): unknown => {
   if (!s) return null;
@@ -229,7 +217,6 @@ export async function runDesign(scenario: DesignScenario = {}): Promise<DesignRu
   // the designs whose first measurement pass answered
   const measured = new Set<string>();
   const defaults: Rule[] = [
-    { on: /^readcheck /, reply: (c) => checkReads(heredoc(c.prompt, "READS_JSON") as never) },
     {
       on: /^measure /,
       reply: (c) => {
@@ -248,7 +235,7 @@ export async function runDesign(scenario: DesignScenario = {}): Promise<DesignRu
       reply: (c) => verifyOutput(heredoc(c.prompt, "BASIS_JSON") as LedgerInput, `D${++entries}`),
     },
     {
-      on: /^fix [A-Z]+ r\d+( decisions)?( classify| retry| asked)?( reread)?$/,
+      on: /^fix [A-Z]+ r\d+( decisions)?( classify| retry| asked)?$/,
       reply: (c) => ({
         resolutions: idsIn(c.prompt).map((id) => ({
           id,
@@ -264,16 +251,7 @@ export async function runDesign(scenario: DesignScenario = {}): Promise<DesignRu
     rules: [...(scenario.rules ?? []), ...defaults],
     delay: (c) => (c.model === "opus" || c.model === "fable" ? 3 : 1),
     finish: (r, c) => {
-      let reply = r && { ...(fromSchema(c.opts.schema) as Reply), ...r };
-      const expected = /\n\{"expected": (\[.*?\]), "reads": READS\}\n/.exec(c.prompt)?.[1];
-      if (scenario.selfCheck && reply?.reads && expected)
-        reply = {
-          ...reply,
-          readCheck: checkReads({
-            expected: JSON.parse(expected),
-            reads: reply.reads,
-          } as never) as ToolOutput,
-        };
+      const reply = withOwnCheck(c.prompt, r && { ...(fromSchema(c.opts.schema) as Reply), ...r });
       if (!c.label.startsWith("decide ")) return reply;
       const a = deciderAppends(c.prompt, reply, () => `D${++entries}`);
       if (a.input?.entry.supersedes) superseded.add(a.input.entry.supersedes);

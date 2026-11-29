@@ -14,8 +14,6 @@ export interface Finding {
 /** A read that an agent reports. */
 export interface Read {
   file: string;
-  linesRead: number;
-  totalLines: number;
   quote: string;
 }
 
@@ -59,6 +57,8 @@ export interface Reply {
   designChange?: string;
   proposedStandard?: string;
   changedDecision?: boolean;
+  /** The decision agent appends its provisional decision all the same. */
+  appendsProvisional?: boolean;
   changed?: string[];
   answered?: number;
   notMeasured?: Array<{ id: string; why: string; handout: boolean }>;
@@ -78,6 +78,26 @@ export interface Reply {
   questions?: Array<{ question: string; context: string }>;
   adviceRequests?: Array<{ kind: string; question: string; context: string }>;
   [key: string]: unknown;
+}
+
+/**
+ * The reply of an agent told to check its own reading, with the output of that check as
+ * `readCheck`. A read whose quote says FIRSTLINE fails. A reply that sets `readCheck`, even to
+ * undefined, keeps it, and a prompt without the check leaves the reply as it is.
+ *
+ * @param prompt - the prompt of the call
+ * @param reply - the reply of the agent
+ * @returns the reply with its reading check
+ */
+export function withOwnCheck(prompt: string, reply: Reply | null): Reply | null {
+  if (!reply || "readCheck" in reply || !/\n\{"expected": \[.*?\], "reads": READS\}\n/.test(prompt))
+    return reply;
+  const items = (reply.reads ?? []).map((r) => ({
+    file: r.file,
+    ok: !r.quote.includes("FIRSTLINE"),
+    reason: r.quote.includes("FIRSTLINE") ? "the quote is on line 1" : "",
+  }));
+  return { ...reply, readCheck: { ok: items.every((x) => x.ok), errors: [], items } };
 }
 
 /** A JSON Schema as the scripts pass it to an agent. */
