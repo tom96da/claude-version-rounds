@@ -4,7 +4,7 @@
 import { runTool, stdin } from "#core";
 import type { FromSchema } from "#core";
 
-import { FLOW } from "./config.ts";
+import { TOOLS } from "./config.ts";
 import { CLEAN_TOOL_SCHEMA, UNIT_TOOL_SCHEMA } from "./schemas.ts";
 
 /** What unit-commit.mjs prints. */
@@ -29,7 +29,7 @@ export async function unitCommit(
 ): Promise<UnitToolOutput> {
   const v = await runTool(
     label,
-    `node ${FLOW}/unit-commit.mjs ${cmd}${stdin("UNIT_JSON", input)}`,
+    `node ${TOOLS}/unit-commit.mjs ${cmd}${stdin("UNIT_JSON", input)}`,
     UNIT_TOOL_SCHEMA,
     phase,
   );
@@ -46,7 +46,7 @@ export async function unitCommit(
 export async function cleanUnit(label: string, input: unknown): Promise<CleanOutput> {
   const v = await runTool(
     label,
-    `node ${FLOW}/clean-unit.mjs${stdin("UNIT_JSON", input)}`,
+    `node ${TOOLS}/clean-unit.mjs${stdin("UNIT_JSON", input)}`,
     CLEAN_TOOL_SCHEMA,
     "Implement",
   );

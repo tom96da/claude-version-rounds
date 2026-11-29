@@ -282,7 +282,7 @@ describe("the clean of a lane target", () => {
     (await exists(`${lane.outside}/keep`)) && (await exists(`${lane.outside}/inc`));
   /** Runs clean-unit.mjs straight on an input. */
   const clean = async (input: object) => {
-    const p = Bun.spawn(["node", path.join(ROOT, "skills/implement/clean-unit.mjs")], {
+    const p = Bun.spawn(["node", path.join(ROOT, "tools/clean-unit.mjs")], {
       stdin: new Blob([JSON.stringify(input)]),
       stdout: "pipe",
     });

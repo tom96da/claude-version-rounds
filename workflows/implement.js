@@ -18,6 +18,10 @@ export const meta = {
     { title: "Cleanup" },
   ],
 };
+/*!
+ * Copyright (c) 2026 tom96da
+ * SPDX-License-Identifier: MIT OR Apache-2.0
+ */
 // src/core/advice.ts
 const ADVICE_SCHEMA = {
 	type: "object",
@@ -2432,14 +2436,14 @@ const decide = createDecider({
 
 // src/implement/runner.ts
 async function unitCommit(label, phase, cmd, input) {
-	return await runTool(label, `node ${FLOW}/unit-commit.mjs ${cmd}${stdin("UNIT_JSON", input)}`, UNIT_TOOL_SCHEMA, phase) ?? {
+	return await runTool(label, `node ${TOOLS}/unit-commit.mjs ${cmd}${stdin("UNIT_JSON", input)}`, UNIT_TOOL_SCHEMA, phase) ?? {
 		ok: false,
 		notRun: true,
 		errors: ["the runner of unit-commit.mjs gave no answer"]
 	};
 }
 async function cleanUnit(label, input) {
-	return await runTool(label, `node ${FLOW}/clean-unit.mjs${stdin("UNIT_JSON", input)}`, CLEAN_TOOL_SCHEMA, "Implement") ?? {
+	return await runTool(label, `node ${TOOLS}/clean-unit.mjs${stdin("UNIT_JSON", input)}`, CLEAN_TOOL_SCHEMA, "Implement") ?? {
 		ok: false,
 		notRun: true,
 		errors: ["the runner of clean-unit.mjs gave no answer"]

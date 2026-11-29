@@ -4,6 +4,6 @@
 import { defineConfig } from "oxfmt";
 
 export default defineConfig({
-  ignorePatterns: ["**.md", "rounds/**", "workflows/**", "src/*/meta.ts"],
+  ignorePatterns: ["**.md", "rounds/**", "workflows/**", "tools/*.mjs", "src/*/meta.ts"],
   sortImports: { order: "asc", ignoreCase: true },
 });

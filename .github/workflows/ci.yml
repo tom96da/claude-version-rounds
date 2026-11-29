@@ -54,8 +54,8 @@ jobs:
               - 'tsdown.config.ts'
               - '.github/workflows/ci.yml'
             tools:
+              - 'src/tools/**'
               - 'tools/**'
-              - 'skills/implement/*.mjs'
               - 'tests/tools/**'
               - 'vitest.config.ts'
               - 'package.json'
@@ -65,6 +65,7 @@ jobs:
               - 'src/**'
               - 'build/**'
               - 'workflows/**'
+              - 'tools/*.mjs'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'tsconfig*.json'
@@ -139,7 +140,7 @@ jobs:
         run: pnpm exec tsdown && node build/check.ts
 
       - name: Diff
-        run: git diff --exit-code -- workflows/
+        run: git diff --exit-code -- workflows/ 'tools/*.mjs'
 
   # The tools run under Node when an agent runs them.
   tools:

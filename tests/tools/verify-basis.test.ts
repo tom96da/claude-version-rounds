@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-// The checker cites its own source.
+// Each citation quotes a made-up file in a temporary directory.
 
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
@@ -10,9 +10,10 @@ import path from "node:path";
 
 import { expect, test } from "vitest";
 
-const here = path.resolve(import.meta.dirname, "../../tools");
-const tool = path.join(here, "verify-basis.mjs");
-const holds = { file: "verify-basis.mjs", line: 1, quote: "// usage: node verify-basis.mjs" };
+const tool = path.resolve(import.meta.dirname, "../../tools/verify-basis.mjs");
+const here = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "vb-cited-")));
+await fs.writeFile(path.join(here, "cited.md"), "The lamp stays lit.\nThe door stays shut.\n");
+const holds = { file: "cited.md", line: 1, quote: "The lamp stays lit." };
 
 const ledgerIn = async () =>
   path.join(await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "vb-"))), "DECISIONS.md");

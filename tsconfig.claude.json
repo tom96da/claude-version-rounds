@@ -6,5 +6,6 @@
     "lib": ["es2024"],
     "types": []
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/tools"]
 }

@@ -1,6 +1,8 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+/// <reference types="vite/client" />
+
 // The checker reads its own source as the file under test.
 
 import { execFileSync } from "node:child_process";

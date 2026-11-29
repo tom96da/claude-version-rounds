@@ -12,7 +12,7 @@ if (!args || !args.version || !Array.isArray(args.prs) || !Array.isArray(args.un
 }
 
 // Where things are comes from the input: root (the project, absolute), outDir (the artifacts of
-// the version), flowDir (this workflow), toolsDir (the tools both rounds share) and goal (the goal
+// the version), flowDir (this workflow), toolsDir (the tools of both rounds) and goal (the goal
 // file of the version), each relative to root or absolute.
 for (const k of ["root", "outDir", "flowDir", "toolsDir", "goal"] as const)
   if (typeof args[k] !== "string" || !args[k])
