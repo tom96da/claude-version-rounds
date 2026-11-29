@@ -18,7 +18,7 @@ const round = (name: string): UserConfig => ({
   minify: false,
   outExtensions: () => ({ js: ".js" }),
   outputOptions: { comments: { legal: true, annotation: false, jsdoc: false } },
-  plugins: [workflowScript()],
+  plugins: [licenseFirst(), workflowScript()],
 });
 
 export default defineConfig([
