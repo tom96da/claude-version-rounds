@@ -1,0 +1,207 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import { afterAll, describe, expect, test } from "bun:test";
+
+import type { Reply, Rule } from "../support/runtime.ts";
+import { expectEveryImplementCheck } from "./checks.ts";
+import { built, labels, reported, reviewed } from "./facts.ts";
+import { DECIDED, consultAnswer, removeTemps, runImplement } from "./support.ts";
+
+afterAll(removeTemps);
+
+describe("a fixer that asks past maxAskRounds", () => {
+  const rules = (choice?: string): Rule[] => [
+    {
+      on: /^review D-1 sonnet 1$/,
+      reply: reviewed({
+        id: "F1",
+        content: "bug",
+        evidence: "e",
+        commit: "x",
+        score: 7,
+        scoreReason: "r",
+      }),
+    },
+    {
+      on: /^fix D-1/,
+      reply: {
+        resolutions: [],
+        changesByCommit: [],
+        outsideFiles: [],
+        questions: [{ question: "fq", context: "c" }],
+      },
+    },
+    ...(choice
+      ? [
+          {
+            on: /^consult /,
+            reply: (c: Parameters<typeof consultAnswer>[0]) => consultAnswer(c, { choice }),
+          },
+        ]
+      : []),
+  ];
+
+  test("is stopped and its edits saved", async () => {
+    const run = await runImplement({ args: { maxAskRounds: 4 }, rules: rules() });
+    expectEveryImplementCheck(run);
+    expect(labels(run).some((l) => l.startsWith("discard "))).toBe(true);
+    expect(run.out?.unresolved.some((u) => /fixer stopped/.test(u.reason))).toBe(true);
+    expect(run.out?.stoppedLanes).toEqual([]);
+  });
+
+  test("stops its lane when the decision agent says stop", async () => {
+    const run = await runImplement({ args: { maxAskRounds: 4 }, rules: rules("stop") });
+    expectEveryImplementCheck(run);
+    expect(run.out?.stoppedLanes.some((x) => x.lane === "WD")).toBe(true);
+    expect(run.out?.blockedUnits.map((b) => b.unit)).not.toContain("C-1");
+  });
+
+  test("keeps its edits when the decision agent continues", async () => {
+    const run = await runImplement({ args: { maxAskRounds: 4 }, rules: rules("continue") });
+    expectEveryImplementCheck(run);
+    expect(labels(run).some((l) => l.startsWith("discard "))).toBe(false);
+    expect(labels(run).some((l) => l.startsWith("settle "))).toBe(true);
+    expect(run.out?.unresolved.some((u) => /fixer stopped \(/.test(u.reason))).toBe(false);
+  });
+});
+
+describe("a suggestion of score 9", () => {
+  const rules = (adopt: boolean): Rule[] => [
+    {
+      on: /^review D-1 sonnet 1$/,
+      reply: reviewed({
+        id: "S1",
+        kind: "suggestion",
+        effect: "faster create",
+        content: "batch it",
+        evidence: "bench",
+        commit: "x",
+        score: 9,
+        scoreReason: "r",
+      }),
+    },
+    {
+      on: /^fix D-1/,
+      reply: (c) => ({
+        resolutions: [
+          ...new Set([...c.prompt.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1] ?? "")),
+        ].map((id) => ({
+          id,
+          resolution: adopt ? "fixed" : "declined",
+          productionChanged: adopt,
+          evidence: "measured",
+        })),
+        changesByCommit: adopt ? [{ commit: "x", paths: ["p"] }] : [],
+        outsideFiles: [],
+        questions: [],
+      }),
+    },
+  ];
+
+  test("that is declined leaves nothing unresolved and starts no round", async () => {
+    const run = await runImplement({ rules: rules(false) });
+    expectEveryImplementCheck(run);
+    expect(run.out?.unresolved).toEqual([]);
+    expect(run.out?.rejectedWithEvidence).toEqual([]);
+    expect(run.out?.suggestions.map((x) => x.state)).toEqual(["declined"]);
+    expect(labels(run)).not.toContain("review D-1 sonnet 2");
+  });
+
+  test("that is adopted starts no round", async () => {
+    const run = await runImplement({ rules: rules(true) });
+    expectEveryImplementCheck(run);
+    expect(run.out?.suggestions.map((x) => x.state)).toEqual(["adopted"]);
+    expect(labels(run)).not.toContain("review D-1 sonnet 2");
+  });
+});
+
+describe("a departure from the design", () => {
+  const departs: Rule = {
+    on: /^impl A-1$/,
+    reply: built({
+      designDeviations: [
+        { what: "one native instead of two", section: "4", reason: "simpler", evidence: "test t1" },
+      ],
+    }),
+  };
+  const approval = (yes: boolean, decision: string): Reply => ({
+    ...DECIDED,
+    questionKind: "approval",
+    approval: yes ? "yes" : "no",
+    decision,
+  });
+  const accepted = (run: Awaited<ReturnType<typeof runImplement>>) =>
+    run.out?.designDeviations.map((d) => d.accepted) ?? [];
+
+  test("that the decision agent accepts reaches the reviewer as accepted", async () => {
+    let noDeparture = false;
+    const run = await runImplement({
+      rules: [
+        departs,
+        { on: /^decide/, reply: approval(true, "kept: same behaviour") },
+        {
+          on: /^review A-1 sonnet 1$/,
+          when: (c) => !c.prompt.includes('accepted (never ask to undo them): [{"unit":"A-1"'),
+          reply: () => {
+            noDeparture = true;
+            return reviewed({
+              id: "X",
+              kind: "finding",
+              content: "no deviation",
+              evidence: "e",
+              commit: "x",
+              score: 1,
+              scoreReason: "r",
+            });
+          },
+        },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(accepted(run)).toEqual([true]);
+    expect(noDeparture).toBe(false);
+    expect(run.out?.judgments.some((j) => j.kind === "deviation")).toBe(true);
+    expect(run.out?.reportAfterwards).toEqual([]);
+  });
+
+  test("that the decision agent rejects is reported once", async () => {
+    const run = await runImplement({
+      args: { maxAskRounds: 4 },
+      rules: [departs, { on: /^decide/, reply: approval(false, "the specification needs two") }],
+    });
+    expectEveryImplementCheck(run);
+    expect(accepted(run)).toEqual([false]);
+    expect(labels(run).some((l) => l.startsWith("consult "))).toBe(true);
+    expect(reported(run, "deviation")).toBe("approval no");
+  });
+
+  test("answered without yes or no is asked again for its form", async () => {
+    const run = await runImplement({
+      rules: [
+        departs,
+        { on: /^decide A-1 0$/, reply: { ...DECIDED, decision: "kept: same behaviour" } },
+        { on: /^decide A-1 0 form$/, reply: approval(true, "kept: same behaviour") },
+        { on: /^decide/, reply: approval(false, "d") },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(labels(run)).toContain("decide A-1 0 form");
+    expect(accepted(run)).toEqual([true]);
+  });
+
+  test("answered twice without yes or no is not accepted", async () => {
+    const run = await runImplement({
+      args: { maxAskRounds: 4 },
+      rules: [
+        departs,
+        { on: /^decide A-1 0( form)?$/, reply: { ...DECIDED, decision: "kept: same behaviour" } },
+        { on: /^decide/, reply: approval(false, "d") },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(labels(run)).toContain("decide A-1 0 form");
+    expect(accepted(run).length).toBeGreaterThan(0);
+    expect(accepted(run)).not.toContain(true);
+  });
+});

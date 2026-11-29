@@ -1,0 +1,285 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import { afterAll, describe, expect, test } from "bun:test";
+
+import { mostAtOnce } from "../support/checks.ts";
+import type { Call, Rule } from "../support/runtime.ts";
+import { cleanupCommands, expectEveryImplementCheck } from "./checks.ts";
+import { callOf, isHeavy, labels, promptOf, unitJson } from "./facts.ts";
+import { REPO, removeTemps, runImplement } from "./support.ts";
+import type { ImplementRun } from "./support.ts";
+import { forkTable, planTable, queueTable, startedTable, valveTable } from "./tables.ts";
+
+afterAll(removeTemps);
+
+/** The starts and replies of a run in the order of their ticks. */
+const events = (run: ImplementRun) =>
+  run.calls
+    .flatMap((c) => [
+      { at: c.start, start: c.label },
+      { at: c.end, reply: c.label },
+    ])
+    .sort((a, b) => a.at - b.at);
+/** The most lanes in progress, from the start of their worktree to the start of their end clean. */
+const lanesAtOnce = (run: ImplementRun) => {
+  let n = 0;
+  let most = 0;
+  for (const e of events(run)) {
+    if (e.start && /^worktree [LW]/.test(e.start)) most = Math.max(most, ++n);
+    if (e.start?.startsWith("clean ") && e.start.endsWith(" end")) n--;
+  }
+  return most;
+};
+/** The most units at once, from their feedback copy to their record. */
+const unitsAtOnce = (run: ImplementRun) => {
+  let n = 0;
+  let most = 0;
+  for (const e of events(run)) {
+    if (e.start && /^feedback [A-Z]/.test(e.start) && !e.start.startsWith("feedback PR"))
+      most = Math.max(most, ++n);
+    if (e.reply && /^record \S+$/.test(e.reply)) n--;
+  }
+  return most;
+};
+/** The queue scenarios give a heavy job time, so that the jobs of the lanes overlap. */
+const slowHeavy = (c: Call) => (isHeavy(c) ? 20 : 1);
+const integrated = (run: ImplementRun) => run.out?.prs.map((p) => p.integrated);
+
+describe("the queues", () => {
+  test("of lanes start the waited-for lanes first and hold four at once", async () => {
+    const run = await runImplement({ table: queueTable(), delay: slowHeavy });
+    expectEveryImplementCheck(run);
+    const all = labels(run);
+    expect(
+      all
+        .filter((x) => x.startsWith("worktree L"))
+        .map((x) => x.split(" ")[1])
+        .join(),
+    ).toBe("L3,L2,L1,L5,L6,L4");
+    expect(lanesAtOnce(run)).toBe(4);
+    expect(all.indexOf("worktree L6")).toBeGreaterThan(all.findIndex((x) => x.endsWith(" end")));
+    expect(mostAtOnce(run.calls, isHeavy)).toBe(4);
+    expect(unitsAtOnce(run)).toBe(4);
+    for (const lane of ["L1", "L2", "L3", "L4", "L5", "L6"])
+      expect(unitJson(callOf(run, `clean ${lane} end`)).mode).toBe("all");
+    expect(integrated(run)).not.toContain(false);
+  });
+
+  test("of units hold maxUnits at once", async () => {
+    const run = await runImplement({
+      table: queueTable(),
+      delay: slowHeavy,
+      args: { maxUnits: 2 },
+    });
+    expectEveryImplementCheck(run);
+    expect(unitsAtOnce(run)).toBe(2);
+    expect(integrated(run)).not.toContain(false);
+  });
+
+  test("of one unit at once still start every lane", async () => {
+    const run = await runImplement({
+      table: queueTable(),
+      delay: slowHeavy,
+      args: { maxLanes: 6, maxUnits: 1 },
+    });
+    expectEveryImplementCheck(run);
+    expect(unitsAtOnce(run)).toBe(1);
+    expect(lanesAtOnce(run)).toBe(6);
+    expect(integrated(run)).not.toContain(false);
+  });
+
+  test("of heavy jobs hold maxHeavy at once", async () => {
+    const run = await runImplement({
+      table: queueTable(),
+      delay: slowHeavy,
+      args: { maxHeavy: 2 },
+    });
+    expectEveryImplementCheck(run);
+    expect(mostAtOnce(run.calls, isHeavy)).toBe(2);
+    expect(integrated(run)).not.toContain(false);
+  });
+});
+
+test("a lane that waits for a lane not started opens the limit once and warns", async () => {
+  const run = await runImplement({ table: valveTable(), args: { maxLanes: 1 } });
+  expectEveryImplementCheck(run, { except: ["noValveWithoutANeed"] });
+  expect(
+    run.out?.planWarnings.some((w) =>
+      /waited for the lane W1, which had not started, so it started over the limit of 1 lanes/.test(
+        w.warning,
+      ),
+    ),
+  ).toBe(true);
+  expect(labels(run).filter((x) => x.startsWith("worktree W"))).toEqual([
+    "worktree W2",
+    "worktree W1",
+    "worktree W3",
+  ]);
+  expect(run.out?.prs[0]?.integrated).toBe(true);
+});
+
+test("low disk on a lane brings the recovery role before the clean runs again", async () => {
+  const run = await runImplement({
+    table: planTable(),
+    rules: [
+      {
+        on: /^clean Q-1$/,
+        reply: {
+          ok: true,
+          stop: true,
+          message: "free 1 GB is below minFreeGB 5",
+          freeBefore: 1,
+          freeAfter: 1,
+          removedBytes: 0,
+          removed: [],
+          kept: [],
+          errors: [],
+        },
+      },
+    ],
+  });
+  expectEveryImplementCheck(run);
+  const all = labels(run);
+  expect(all.indexOf("clean Q-1")).toBeLessThan(all.indexOf("recover Q-1 low-disk"));
+  expect(all.indexOf("recover Q-1 low-disk")).toBeLessThan(all.indexOf("clean Q-1 again"));
+});
+
+describe("a fork branch", () => {
+  /** The branch runs in its child worktree beside the lane, and its join merges it in order. */
+  function expectJoined(run: ImplementRun): void {
+    const all = labels(run);
+    const at = (x: string) => all.indexOf(x);
+    expect(promptOf(run, "worktree W+x")).toContain(
+      `mkwt.sh ${REPO} ${run.runDir} ${REPO}/tools/setup.sh vmockfork W+x sha-F-1\``,
+    );
+    expect(at("worktree W+x")).toBeGreaterThan(at("record F-1"));
+    for (const x of ["impl F-2", "impl F-3"])
+      expect(promptOf(run, x)).toContain(`${run.runDir}/wt/W+x `);
+    expect(promptOf(run, "impl F-4")).toContain(`${run.runDir}/wt/W `);
+    expect(at("impl F-4")).toBeLessThan(at("record F-2"));
+    expect(promptOf(run, "integrate F-5 join")).toContain(
+      '[{"unit":"F-2","sha":"sha-F-2"},{"unit":"F-3","sha":"sha-F-3"}]',
+    );
+    expect(at("integrate F-5 join")).toBeGreaterThan(Math.max(at("record F-4"), at("record F-3")));
+    const order = [
+      "integrate F-5 join",
+      "remap F-5 join",
+      "checks F-5-join-c1",
+      "remap F-5-join read",
+      "clean W+x join",
+      "impl F-5",
+    ].map(at);
+    expect(order.every((x, i) => x >= 0 && (i === 0 || x > (order[i - 1] ?? 0)))).toBe(true);
+    expect(unitJson(callOf(run, "clean W+x join")).mode).toBe("all");
+    const remap = unitJson(callOf(run, "remap F-5 join")) as { units: Array<{ new: string }> };
+    expect(remap.units.map((u) => u.new).join()).toBe("sha-F-2',sha-F-3'");
+    // the PR order is the order of the commits after the join, and the dependent lane is rebased
+    const before = unitJson(callOf(run, "point PR1 before")) as { units: Array<{ unit: string }> };
+    expect(before.units.map((u) => u.unit).join()).toBe("F-1,F-4,F-2,F-3,F-5");
+    expect(promptOf(run, "integrate V-1 rebase")).toMatch(
+      /The new base: the commit of F-5, sha-F-5'*\. The old base: m0\./,
+    );
+    expect(all).not.toContain("integrate V-2 rebase");
+    expect(promptOf(run, "integrate PR2")).toMatch(
+      /onto the final tip of the PR below, feature\/f-1\./,
+    );
+    expect(integrated(run)).not.toContain(false);
+    expect(cleanupCommands(run)).toContain(`rm -rf ${run.runDir}/target-W+x`);
+    expect(promptOf(run, "integrate PR1")).toContain(
+      `"commits":[{"unit":"F-1","sha":"sha-F-1"},{"unit":"F-4","sha":"sha-F-4"},{"unit":"F-2","sha":"sha-F-2'"},{"unit":"F-3","sha":"sha-F-3'"},{"unit":"F-5","sha":"sha-F-5"}]`,
+    );
+  }
+
+  test("joins without Opus and without a review when nothing conflicts", async () => {
+    const run = await runImplement({ table: forkTable() });
+    expectEveryImplementCheck(run);
+    expectJoined(run);
+    expect(labels(run)).not.toContain("integrate F-5 join opus");
+    expect(labels(run).filter((x) => x.startsWith("review F-5-join "))).toEqual([]);
+  });
+
+  test("with a conflict Sonnet cannot solve brings Opus and a review of the join", async () => {
+    const conflict: Rule[] = [
+      {
+        on: /^integrate F-5 join$/,
+        reply: {
+          ok: false,
+          commits: [],
+          conflicts: [],
+          unsolved: "F-2 and F-4 both change the reveal queue",
+          note: "",
+        },
+      },
+      {
+        on: /^integrate F-5 join opus$/,
+        reply: (c) => ({
+          ok: true,
+          commits: [...c.prompt.matchAll(/\{"unit":"([^"]+)","sha":"([^"]+)"\}/g)].map((m) => ({
+            unit: m[1],
+            old: m[2],
+            new: `${m[2]}'`,
+          })),
+          conflicts: [
+            {
+              file: "mods/F-4/src/lib.rs",
+              resolution: "kept both queues",
+              beyondMarkers: true,
+              paths: ["mods/F-4/src/mod.rs"],
+            },
+          ],
+          unsolved: "",
+          note: "",
+        }),
+      },
+    ];
+    const run = await runImplement({ table: forkTable(), rules: conflict });
+    expectEveryImplementCheck(run);
+    expectJoined(run);
+    const all = labels(run);
+    expect(all.indexOf("integrate F-5 join opus")).toBeGreaterThan(
+      all.indexOf("guard integrate F-5 join"),
+    );
+    expect(
+      run.out?.judgments.some(
+        (j) =>
+          j.kind === "integration" &&
+          /kept both queues \(beyond the conflict markers: mods\/F-4\/src\/mod\.rs\)/.test(
+            j.decision,
+          ),
+      ),
+    ).toBe(true);
+    expect(all.indexOf("review F-5-join sonnet 1")).toBeGreaterThan(all.indexOf("remap F-5 join"));
+    expect(all).not.toContain("consult F-5");
+  });
+});
+
+test("a rebase onto a PR whose stage started replays none of its commits", async () => {
+  const run = await runImplement({
+    table: startedTable(),
+    rules: ({ calls, until }) => [
+      {
+        on: /^impl B-1$/,
+        reply: async () => {
+          await until(() => calls.some((c) => c.label === "integrate PR1"));
+          return { report: "", changedPaths: ["a"], outsideFiles: [], questions: [], commands: [] };
+        },
+      },
+    ],
+  });
+  expectEveryImplementCheck(run);
+  expect(promptOf(run, "integrate A-2 rebase")).toMatch(
+    /The new base: the PR branch feature\/s-2, feature\/s-2\. The old base: sha-A-1'*\. The commits of the line that are already there, in their order: \[\]\./,
+  );
+  expect(labels(run).indexOf("integrate A-2 rebase")).toBeGreaterThan(
+    labels(run).indexOf("point PR2 after"),
+  );
+  expect(labels(run)).not.toContain("consult A-2");
+  expect(integrated(run)).not.toContain(false);
+});
+
+test("maxOpus 1 runs one Opus agent at a time", async () => {
+  const run = await runImplement({ args: { maxOpus: 1 } });
+  expectEveryImplementCheck(run);
+  expect(mostAtOnce(run.calls, (c) => c.model === "opus")).toBe(1);
+});

@@ -1,0 +1,186 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import { afterAll, describe, expect, test } from "bun:test";
+
+import type { Reply, Rule } from "../support/runtime.ts";
+import { expectEveryImplementCheck } from "./checks.ts";
+import { built, dead, expectRecoveredAfterTwoFailures, labels, nth, reviewed } from "./facts.ts";
+import { REPO, consultAnswer, removeTemps, runImplement } from "./support.ts";
+
+afterAll(removeTemps);
+
+const STEPS = JSON.parse(await Bun.file(`${REPO}/project.json`).text()).checkSteps as string[];
+/** The checks of D-1 fail at step 6, a test. */
+const red: Rule = {
+  on: /^checks D-1-c/,
+  reply: {
+    summary: `${STEPS.map((s) => `step ${s} exit=${s === "6" ? 1 : 0} warnings=0 : c`).join("\n")}\nDONE`,
+  },
+};
+const recovered = (consult: string): Reply => ({
+  ok: true,
+  actions: [
+    {
+      what: "checked the worktree and the head",
+      why: "the event",
+      check: "clean, at the recorded sha",
+    },
+  ],
+  consult,
+  note: "",
+});
+const cannot = (note: string): Reply => ({ ok: false, actions: [], consult: "", note });
+
+describe("an agent that gives no answer twice brings the recovery role", () => {
+  test("which asks for a plan change of the decision agent", async () => {
+    const run = await runImplement({
+      rules: [
+        ...dead("review D-1 sonnet 1"),
+        { on: /^recover /, reply: recovered("defer D-2 behind D-3") },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expectRecoveredAfterTwoFailures(run, /^review D-1 sonnet 1( retry)?$/);
+    expect(
+      run.out?.consultations.some(
+        (c) =>
+          c.unit === "D-1" &&
+          /asks for a plan change after the event "two failures of one agent": defer D-2 behind D-3/.test(
+            c.what,
+          ),
+      ),
+    ).toBe(true);
+    expect(run.out?.stoppedLanes).toEqual([]);
+    const choices = run.calls.find((c) => c.label === "consult D-1")?.opts.schema?.properties?.[
+      "choice"
+    ]?.enum;
+    expect(choices).toEqual(expect.arrayContaining(["defer", "move", "split", "rewind"]));
+  });
+
+  test("which stops the lane when the work cannot go on", async () => {
+    const run = await runImplement({
+      rules: [
+        ...dead("review D-1 sonnet 1"),
+        { on: /^recover D-1 /, reply: cannot("the lane cannot go on") },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expectRecoveredAfterTwoFailures(run, /^review D-1 sonnet 1( retry)?$/);
+    expect(run.out?.stoppedLanes.some((x) => x.lane === "WD" && x.unit === "D-1")).toBe(true);
+    expect(labels(run)).not.toContain("impl D-2");
+    expect(labels(run)).toContain("impl C-1");
+  });
+
+  const cases: Array<[string, string, Rule[]]> = [
+    ["the committer of a settle", "settle D-1", []],
+    [
+      "the committer of a fixup",
+      "fixup D-1 sonnet1",
+      [
+        {
+          on: /^review D-1 sonnet 1$/,
+          reply: reviewed({
+            id: "F1",
+            kind: "finding",
+            content: "bug",
+            evidence: "e",
+            commit: "x",
+            score: 3,
+            scoreReason: "r",
+          }),
+        },
+      ],
+    ],
+    [
+      "the committer of the specs",
+      "specs D-1",
+      [
+        {
+          on: /^impl D-1$/,
+          reply: built({ neededSpecs: [{ path: "std/x", url: "u", reason: "r" }] }),
+        },
+      ],
+    ],
+    ["the recovery role that leaves a test out", "leaveout D-1 tests", [red]],
+    ["the diagnoser of red checks", "diagnose D-1-c1", [red]],
+    [
+      "the auditor of a no-change claim",
+      "audit A-1 0",
+      [
+        {
+          on: /^impl A-1$/,
+          nth: 1,
+          reply: built({ changedPaths: [], noChange: true, noChangeReason: "r" }),
+        },
+      ],
+    ],
+  ];
+  for (const [who, label, rules] of cases)
+    test(`after ${who}`, async () => {
+      const run = await runImplement({ rules: [...dead(label), ...rules] });
+      expectEveryImplementCheck(run);
+      expectRecoveredAfterTwoFailures(run, new RegExp(`^${label}( retry)?$`));
+    });
+
+  test("which goes back to an earlier unit with a rewind", async () => {
+    let rewound = false;
+    const run = await runImplement({
+      rules: [
+        { on: /^review E-3 sonnet 1( retry)?$/, when: () => !rewound, reply: null },
+        {
+          on: /^recover E-3 rewind$/,
+          reply: () => {
+            rewound = true;
+            return recovered("");
+          },
+        },
+        { on: /^recover E-3 two-failures-of-one-agent$/, reply: recovered("go back to E-2") },
+        {
+          on: /^consult E-3$/,
+          reply: (c) => consultAnswer(c, { choice: "rewind", target: "E-2" }),
+        },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expectRecoveredAfterTwoFailures(run, /^review E-3 sonnet 1( retry)?$/);
+    expect(labels(run)).toContain("recover E-3 rewind");
+    expect(nth(run, "impl E-2", 1)).toBeGreaterThan(labels(run).indexOf("recover E-3 rewind"));
+    expect(run.calls[nth(run, "impl E-2", 1)]?.prompt).toContain("done again after a rewind");
+    expect(run.out?.stoppedLanes).toEqual([]);
+  });
+});
+
+describe("an error of the script inside a unit", () => {
+  const throws: Rule = {
+    on: /^tip C-4$/,
+    reply: () => {
+      throw new Error("a script error");
+    },
+  };
+
+  test("is repaired by the recovery role and the lane goes on", async () => {
+    const run = await runImplement({ rules: [throws] });
+    expectEveryImplementCheck(run);
+    const all = labels(run);
+    expect(all.indexOf("recover C-4 stopped-lane")).toBeGreaterThanOrEqual(0);
+    expect(all.indexOf("impl A-1")).toBeGreaterThan(all.indexOf("recover C-4 stopped-lane"));
+    expect(run.out?.stoppedLanes).toEqual([]);
+    expect(
+      run.out?.failures.some((f) => f.stage === "C-4" && /recovery agent repaired it/.test(f.what)),
+    ).toBe(true);
+  });
+
+  test("stops the lane when the recovery role cannot repair it", async () => {
+    const run = await runImplement({
+      rules: [
+        throws,
+        { on: /^recover C-4 stopped-lane$/, reply: cannot("the worktree is broken") },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(run.out?.stoppedLanes.some((x) => x.lane === "WC" && x.unit === "C-4")).toBe(true);
+    expect(labels(run)).not.toContain("impl A-1");
+    expect(run.out?.blockedUnits.map((b) => b.unit)).toContain("A-1");
+  });
+});

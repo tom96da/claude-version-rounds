@@ -13,9 +13,11 @@
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "test:tools": "vitest run",
+    "test:rounds": "bun test ./tests/design ./tests/implement",
     "typecheck": "tsc -b"
   },
   "devDependencies": {
+    "@types/bun": "1.4.5",
     "@types/node": "^26.6.11",
     "oxfmt": "0.80.0",
     "oxlint": "1.95.0",

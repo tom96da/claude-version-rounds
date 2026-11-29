@@ -1,0 +1,191 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import { afterAll, describe, expect, test } from "bun:test";
+
+import type { Reply } from "../support/runtime.ts";
+import { cleanupCommands, expectEveryImplementCheck } from "./checks.ts";
+import { asking, built, C3DEPS, dead, labels, reviewed, way } from "./facts.ts";
+import { DECIDED, consultAnswer, removeTemps, runImplement } from "./support.ts";
+
+afterAll(removeTemps);
+
+const failed = (run: Awaited<ReturnType<typeof runImplement>>) =>
+  run.out?.failedUnits.map((f) => f.unit) ?? [];
+const blocked = (run: Awaited<ReturnType<typeof runImplement>>) =>
+  run.out?.blockedUnits.map((b) => b.unit) ?? [];
+const noChange = (report: string, reason = "r"): Reply =>
+  built({ report, changedPaths: [], noChange: true, noChangeReason: reason });
+
+test("a run without findings removes every lane and fixes nothing", async () => {
+  const run = await runImplement();
+  expectEveryImplementCheck(run);
+  expect(labels(run).filter((l) => l.startsWith("fix "))).toEqual([]);
+  const cmds = cleanupCommands(run);
+  for (const lane of ["WD", "WC", "WB", "WA", "WE"])
+    expect(cmds).toContain(`git worktree remove --force ${run.runDir}/wt/${lane}`);
+});
+
+describe("an implementer that asks past maxAskRounds", () => {
+  const rules = (choice: string) => {
+    let n = 0;
+    return [
+      {
+        on: /^impl A-1$/,
+        reply: () =>
+          built({
+            report: "r",
+            changedPaths: [],
+            questions: [{ question: `q ${++n}`, context: "c" }],
+          }),
+      },
+      {
+        on: /^consult /,
+        reply: (c: Parameters<typeof consultAnswer>[0]) =>
+          consultAnswer(c, { choice, leaveOut: choice === "partial" ? "a.rs" : "" }),
+      },
+    ];
+  };
+
+  test("keeps its edits when the decision agent continues", async () => {
+    const run = await runImplement({ args: { maxAskRounds: 4 }, rules: rules("continue") });
+    expectEveryImplementCheck(run);
+    expect(failed(run)).not.toContain("A-1");
+    expect(labels(run).some((l) => l.startsWith("consult "))).toBe(true);
+    expect(run.out?.failures.some((f) => f.stage === "A-1")).toBe(true);
+  });
+
+  test("leaves a part out when the decision agent says partial", async () => {
+    const run = await runImplement({ args: { maxAskRounds: 4 }, rules: rules("partial") });
+    expectEveryImplementCheck(run);
+    expect(failed(run)).not.toContain("A-1");
+    expect(run.out?.leftOutParts).toHaveLength(1);
+  });
+});
+
+describe("an implementer that gives no answer twice", () => {
+  test("stops only its lane when the decision agent says stop", async () => {
+    const run = await runImplement({
+      rules: [
+        ...dead("impl C-3"),
+        { on: /^consult /, reply: (c) => consultAnswer(c, { choice: "stop" }) },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(blocked(run)).toContain("A-1");
+    expect(run.out?.stoppedLanes.some((x) => x.lane === "WC")).toBe(true);
+    expect(blocked(run).filter((b) => b.startsWith("E-"))).toEqual([]);
+  });
+
+  test("goes to the decision agent after one retry", async () => {
+    const run = await runImplement({ rules: dead("impl A-1") });
+    expectEveryImplementCheck(run);
+    const all = labels(run);
+    expect(all.indexOf("impl A-1 retry")).toBeGreaterThan(all.indexOf("impl A-1"));
+    expect(all.indexOf("consult A-1")).toBeGreaterThan(all.indexOf("impl A-1 retry"));
+    expect(
+      run.out?.consultations.some(
+        (c) => c.unit === "A-1" && /no answer after one retry/.test(c.what),
+      ),
+    ).toBe(true);
+  });
+
+  test("skips its dependents and lets its lane go on when the decision agent skips it", async () => {
+    const run = await runImplement({ rules: dead("impl C-3") });
+    expectEveryImplementCheck(run);
+    expect(C3DEPS.map((u) => way(run, u))).toEqual(C3DEPS.map(() => "skip"));
+    expect(run.out?.cascade).toHaveLength(C3DEPS.length);
+    expect(labels(run).filter((x) => /^impl (C-4|B-[1-4]|A-[234])/.test(x))).toEqual([]);
+    expect(blocked(run)).not.toContain("A-1");
+    expect(run.out?.stoppedLanes).toEqual([]);
+    expect(labels(run).some((l) => l.startsWith("discard "))).toBe(true);
+    expect(run.out?.skippedByDecision).toHaveLength(1);
+    expect(run.out?.judgments.some((j) => j.kind === "consultation")).toBe(true);
+  });
+});
+
+test("an implementer that answers on its retry builds the unit", async () => {
+  const run = await runImplement({ rules: [{ on: /^impl A-1$/, reply: null }] });
+  expectEveryImplementCheck(run);
+  expect(labels(run)).toContain("impl A-1 retry");
+  expect(labels(run)).not.toContain("consult A-1");
+  expect(failed(run)).not.toContain("A-1");
+  expect(labels(run)).toContain("commit A-1");
+});
+
+test("an implementer without a limit on asking is restarted after every answer", async () => {
+  let n = 0;
+  const run = await runImplement({
+    rules: [
+      { on: /^impl A-1$/, nth: [1, 2, 3, 4, 5, 6], reply: () => asking(`Question ${++n} of A-1?`) },
+    ],
+  });
+  expectEveryImplementCheck(run);
+  expect(labels(run).filter((x) => x === "impl A-1")).toHaveLength(7);
+  expect(labels(run)).toContain("record A-1");
+  expect(failed(run)).not.toContain("A-1");
+});
+
+describe("a no-change claim", () => {
+  test("that the audit confirms needs no commit", async () => {
+    const run = await runImplement({
+      rules: [
+        {
+          on: /^impl A-1$/,
+          nth: 1,
+          reply: noChange("not reproduced", "test passes before the fix"),
+        },
+        {
+          on: /^audit /,
+          reply: {
+            confirmed: true,
+            summary: "audit summary",
+            evidence: "e",
+            change: "add request_animation_frame",
+            resultFile: "f",
+          },
+        },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(labels(run).filter((x) => x === "impl A-1")).toHaveLength(1);
+  });
+
+  test("that the audit denies is built after all", async () => {
+    const run = await runImplement({
+      rules: [
+        {
+          on: /^impl A-1$/,
+          nth: 1,
+          reply: noChange("not reproduced", "test passes before the fix"),
+        },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(labels(run).filter((x) => x === "impl A-1")).toHaveLength(2);
+  });
+
+  test("made again and again ends in a consultation", async () => {
+    const run = await runImplement({
+      args: { maxAskRounds: 4 },
+      rules: [{ on: /^impl A-1$/, reply: noChange("not reproduced") }],
+    });
+    expectEveryImplementCheck(run);
+    expect(labels(run).filter((l) => l.startsWith("audit ")).length).toBeLessThanOrEqual(5);
+    expect(labels(run).some((l) => l.startsWith("consult "))).toBe(true);
+  });
+});
+
+test("a claim the reviewer could not measure is decided", async () => {
+  const run = await runImplement({
+    rules: [
+      {
+        on: /^review D-1 sonnet 1$/,
+        reply: { ...reviewed(), unmeasured: ["the reference does X"] },
+      },
+      { on: /^decide/, reply: { ...DECIDED, codeChange: "change the code" } },
+    ],
+  });
+  expectEveryImplementCheck(run);
+  expect(labels(run).some((l) => l.startsWith("decide D-1"))).toBe(true);
+});

@@ -68,7 +68,7 @@ jobs:
               - 'skills/**'
               - 'tests/design/**'
               - 'tests/implement/**'
-              - 'tests/ledger-mock.mjs'
+              - 'tests/support/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'tsdown.config.ts'
@@ -192,11 +192,8 @@ jobs:
       - name: Build
         run: pnpm exec tsdown
 
-      - name: Run the design mocks
-        run: RUNTIME=bun bash tests/design/run-all.sh
-
-      - name: Run the implement mocks
-        run: RUNTIME=bun bash tests/implement/run-all.sh
+      - name: Run the round tests
+        run: bun test ./tests/design ./tests/implement
 
   passed:
     name: CI Passed
