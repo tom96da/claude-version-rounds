@@ -13,7 +13,7 @@ Read `roles/reviewer.md` first, then those rules.
 - Beyond the design: whether each module owns the right things, the dependencies point the right way, each value has one
   owner and one place for its state, and nothing becomes a debt that the next step has to undo (a type or seam to rework,
   state kept twice, a name that says another thing). Report each point with file and line, what is wrong and a better shape.
-  A departure that the decision agent accepted is not asked to be undone; name it for the owner when it fails this check.
+  A departure that the decision agent accepted is not asked to be undone; name it for the user when it fails this check.
 
 ## Findings
 

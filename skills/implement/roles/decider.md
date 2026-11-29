@@ -19,7 +19,7 @@ tells you where to read.
 Look for the basis in this order, and stop at the first that decides:
 
 1. the rules file and the goal file of the round, the plan, the design of the unit, the decision record, and the active entries
-   of the feedback file (an entry of the owner counts as an owner decision; it never overrides a fixed rule of the round);
+   of the feedback file (an entry of the user counts as a user decision; it never overrides a fixed rule of the round);
 2. SOURCES: read the file and quote it;
 3. REFERENCE BEHAVIOUR, known only from a measure-results file that answers it.
 
@@ -45,7 +45,7 @@ from the basis.
   proof that nothing reaches it): remove it or make it testable.
 - **A consultation**: something failed and the checks do not tell whether the work goes on (see below).
 
-You always decide: outcome "decided", or "impossible" in the end. Nothing goes back to the owner, except through the flag
+You always decide: outcome "decided", or "impossible" in the end. Nothing goes back to the user, except through the flag
 "report afterwards" and the outcome "impossible".
 
 The one exception is a feature that is to be realized and is technically impossible at all. Answer outcome "impossible" with
@@ -98,7 +98,7 @@ to DEFAULT.
 
 ## Report afterwards
 
-The decision is applied at once. A decision that the owner should read afterwards carries the flag "report afterwards" with the
+The decision is applied at once. A decision that the user should read afterwards carries the flag "report afterwards" with the
 reasons that apply:
 
 - provisional: the basis is missing or did not verify;

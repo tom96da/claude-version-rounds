@@ -78,7 +78,7 @@ Read ${FLOW}/roles/common.md and ${FLOW}/roles/adviser.md whole, then the projec
 The goal of the round is in ${GOAL}: read it whole.${chapterText(letter)} ${args.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
 Kind: ${kind}. Who asks: ${who}. Question: ${question}
 Context: ${context || ""}
-Follow the active entries of the owner's feedback in ${feedbackOf(letter)}.
+Follow the active entries of the user's feedback in ${feedbackOf(letter)}.
 Final reply: the schema.`,
         {
           label: `ask ${letter} ${n}`,

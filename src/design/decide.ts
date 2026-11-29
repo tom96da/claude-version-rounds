@@ -99,7 +99,7 @@ export interface DesignDecision {
   proposedStandard: string;
   /** The entry of the decision record. */
   ledger: string | null;
-  /** Why the owner reads the decision afterwards. */
+  /** Why the user reads the decision afterwards. */
   reportAfterwards: string[];
   /** The resolution of each design's fixer. */
   applied?: Record<string, string>;
@@ -109,7 +109,7 @@ export interface DesignDecision {
 export const decisions: DesignDecision[] = [];
 /** The decisions that found a feature impossible on a verified basis. */
 export const impossible: DesignDecision[] = [];
-/** The decisions that the owner reads afterwards, with their reasons. */
+/** The decisions that the user reads afterwards, with their reasons. */
 export const reportAfterwards: DesignDecision[] = [];
 /** The requests of each question that were not measured, with measuring off. */
 const unmeasured = new Map<string, NonNullable<DecideReply["measureRequests"]>>();
@@ -265,7 +265,7 @@ export const decide = createDecider<DesignQuestion, DecideAnswer, DesignDecision
       ledger: lg ? `${LEDGER} ${lg.entry}` : null,
       reportAfterwards: [],
     };
-    // the decision is applied and the owner reads it at the end with the reasons ("report
+    // the decision is applied and the user reads it at the end with the reasons ("report
     // afterwards", roles/decider.md)
     entry.reportAfterwards = reportReasons(entry.provisional, entry);
     decisions.push(entry);

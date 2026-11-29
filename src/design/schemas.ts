@@ -179,7 +179,7 @@ export const RECONCILE_SCHEMA = {
 } as const;
 /**
  * The decision agent always decides. Outcome "impossible" (a feature to realize is technically
- * impossible at all) is the only answer that reaches the owner, and only on a verified basis.
+ * impossible at all) is the only answer that reaches the user, and only on a verified basis.
  */
 export const DECIDE_SCHEMA = {
   type: "object",

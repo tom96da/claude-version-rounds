@@ -25,9 +25,9 @@ function expectDecided(run: DesignRun): void {
   const qOf = (c: Call) => /Question from design (\S+) \((\w+)\): (.*)/.exec(c.prompt) ?? [];
   const decisions = out?.decisions ?? [];
 
-  // nothing but "impossible" asks the owner to act, and it is the first key after the version
-  expectNone("noOwnerQuestions", [
-    ...(out && "ownerQuestions" in out ? ["the result has ownerQuestions"] : []),
+  // nothing but "impossible" asks the user to act, and it is the first key after the version
+  expectNone("noUserQuestions", [
+    ...(out && "userQuestions" in out ? ["the result has userQuestions"] : []),
     ...(out && Object.keys(out)[1] !== "impossible"
       ? [`second key is ${Object.keys(out)[1]}`]
       : []),

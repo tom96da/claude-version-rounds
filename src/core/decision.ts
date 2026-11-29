@@ -83,7 +83,7 @@ export function formProblem(d: Answer | null, needsApproval: boolean) {
  *
  * @param provisional - whether the decision is provisional
  * @param d - the answer
- * @returns the reasons, empty when the owner need not read the decision
+ * @returns the reasons, empty when the user need not read the decision
  */
 export function reportReasons(provisional: boolean, d: Answer) {
   return [

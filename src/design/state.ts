@@ -125,7 +125,7 @@ export interface DesignState {
 
 /** The state of every design, the units included once they are written. */
 export const states: DesignState[] = [];
-/** Requests that the project hands out to the owner, since they could not be measured here. */
+/** Requests that the project hands out to the user, since they could not be measured here. */
 export const handout: { design: string; id: string; why: string }[] = [];
 /**
  * The requests that could not be measured here, waiting to become questions of kind "unmeasurable".

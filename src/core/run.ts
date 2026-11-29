@@ -102,7 +102,7 @@ function once<const S extends object>(
 
 /**
  * Calls one agent, and once more with " retry" at the end of its label when it gave no answer.
- * Workflow returns null both for an API error and for an agent the owner skipped, so a skip is
+ * Workflow returns null both for an API error and for an agent the user skipped, so a skip is
  * retried too and a skip of the retry ends the call.
  *
  * @param model - the model, where `measure` runs Sonnet under the measurement limit

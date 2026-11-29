@@ -92,7 +92,7 @@ export async function main() {
   await runLanes();
   // 3. the end
   // What is left at the end (findings and decisions for a design past its cap, findings at the cap,
-  // questions, failures) is fixed or decided, not handed to the owner.
+  // questions, failures) is fixed or decided, not handed to the user.
   await Promise.all(live().map((st) => fixInbox(st)));
   await decideFor(states, true, false);
   await Promise.all(live().map((st) => applyDecisions(st, [])));
@@ -104,7 +104,7 @@ export async function main() {
   const settled = (s: DesignState) => !s.unsettled && !leftOf(s).length;
   return {
     version: args.version,
-    // the only list for the owner to act on, features found technically impossible, with the basis
+    // the only list for the user to act on, features found technically impossible, with the basis
     impossible: impossible.map((d) => ({
       design: d.design,
       feature: d.question,
@@ -116,7 +116,7 @@ export async function main() {
       ledger: d.ledger,
     })),
     decisions,
-    // every decision the owner reads afterwards, with its reasons (provisional, important kind,
+    // every decision the user reads afterwards, with its reasons (provisional, important kind,
     // approval no)
     reportAfterwards,
     // every call of the adviser: who asked, the kind, the model, the question, the advice and its

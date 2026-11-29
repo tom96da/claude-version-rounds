@@ -205,7 +205,7 @@ function expectUnits(run: DesignRun): void {
   )) {
     if (!c.prompt.includes('"branch": "<name>'))
       units.push(`${c.label}: the shape has no unit field "branch"`);
-    for (const rule of ["PR cut (owner rule)", "100 distinct paths", "Follow RULES.md"])
+    for (const rule of ["PR cut (user rule)", "100 distinct paths", "Follow RULES.md"])
       if (c.prompt.includes(rule)) units.push(`${c.label}: carries "${rule}"`);
     if (!c.reply) continue;
     const exp = readsExpected(c.prompt).map((e) => e.file);

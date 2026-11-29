@@ -129,7 +129,7 @@ export const report: Report & WrittenLists = {
   finalCommits: [],
   bench: [],
   skipped: [],
-  // decisions that the owner reads afterwards, with their reasons, and features found
+  // decisions that the user reads afterwards, with their reasons, and features found
   // technically impossible
   reportAfterwards: [],
   impossible: [],

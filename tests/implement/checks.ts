@@ -236,8 +236,8 @@ function expectReport(run: ImplementRun, none: None): void {
       .map((c) => c.label),
   );
   none(
-    "noOwnerInAPrompt",
-    calls.filter((c) => /\bthe owner\b/.test(c.prompt)).map((c) => c.label),
+    "noUserInAPrompt",
+    calls.filter((c) => /\bthe user\b/.test(c.prompt)).map((c) => c.label),
   );
   none(
     "noBindingInAPrompt",

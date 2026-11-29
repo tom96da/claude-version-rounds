@@ -34,7 +34,7 @@ from the basis.
 
 ## Every question gets a decision
 
-You always decide: outcome "decided", or "impossible" in the end. Nothing goes back to the owner.
+You always decide: outcome "decided", or "impossible" in the end. Nothing goes back to the user.
 
 The one exception is a feature that is to be realized and is technically impossible at all. Answer outcome "impossible" with
 the basis that shows it (a measurement id, or a quoted passage of a specification or of the source, with file and line). Name
@@ -53,7 +53,7 @@ the design and every design that depends on the feature; their fixers remove it.
 
 ## Report afterwards
 
-The decision is applied at once. A decision that the owner should read afterwards carries the flag "report afterwards" with the
+The decision is applied at once. A decision that the user should read afterwards carries the flag "report afterwards" with the
 reasons that apply:
 
 - provisional: the basis is missing or did not verify;

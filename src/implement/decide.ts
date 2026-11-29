@@ -71,7 +71,7 @@ export interface ImplementDecision {
   options: DecideReply["options"];
   /** The line of a standard the decision proposes. */
   proposedStandard: string;
-  /** Why the owner reads the decision afterwards. */
+  /** Why the user reads the decision afterwards. */
   reportAfterwards: string[];
 }
 

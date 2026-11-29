@@ -293,7 +293,7 @@ for (const pr of t.prs) {
     for (const f of byId.get(id)!.files) files.add(f);
   }
   if (files.size > 100) {
-    // a PR over the limit carries the reason in `overLimit`, and the owner decides each time
+    // a PR over the limit carries the reason in `overLimit`, and the user decides each time
     // whether to give up the review that has the limit
     if (isStr(pr.overLimit) && pr.overLimit.trim())
       warnings.push(

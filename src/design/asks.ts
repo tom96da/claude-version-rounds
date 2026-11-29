@@ -39,7 +39,7 @@ export async function call<const S extends ObjectSchema>(
   const once = (text: string, label: string) =>
     checkedCall(
       model,
-      `${text}\nFollow the active entries of the owner's feedback in ${fb}.`,
+      `${text}\nFollow the active entries of the user's feedback in ${fb}.`,
       { ...opts, reads, label, scope: opts.letter },
       opts.asks ? ASK_TEXT : "",
     );

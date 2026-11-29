@@ -1,7 +1,7 @@
 export const meta = {
   name: "design",
   description:
-    "Design round of one version: write designs, measure their claims, review each design on its own schedule (Sonnet, Sonnet, Opus, Sonnet, Fable whole review, then Sonnet) that repeats only for accepted and fixed production findings, cap of 8 rounds per design; a decision agent decides every question and only an impossible feature reaches the owner",
+    "Design round of one version: write designs, measure their claims, review each design on its own schedule (Sonnet, Sonnet, Opus, Sonnet, Fable whole review, then Sonnet) that repeats only for accepted and fixed production findings, cap of 8 rounds per design; a decision agent decides every question and only an impossible feature reaches the user",
   phases: [
     { title: "Write" },
     { title: "Measure" },
@@ -842,7 +842,7 @@ Read ${FLOW}/roles/common.md and ${FLOW}/roles/adviser.md whole, then the projec
 The goal of the round is in ${GOAL}: read it whole.${chapterText(letter)} ${input.decisions || "The decisions of " + DIR + "/00-PLAN.md"} are FINAL.
 Kind: ${kind}. Who asks: ${who}. Question: ${question}
 Context: ${context || ""}
-Follow the active entries of the owner's feedback in ${feedbackOf(letter)}.
+Follow the active entries of the user's feedback in ${feedbackOf(letter)}.
 Final reply: the schema.`, {
 			label: `ask ${letter} ${n}`,
 			role: "adviser",
@@ -882,7 +882,7 @@ async function call(model, prompt, opts) {
 	const base = /^(write \S+|fix \S+ r\d+)/.exec(opts.label)?.[1] ?? opts.label;
 	const fb = feedbackOf(opts.letter);
 	const reads = [...opts.reads, { file: fb }];
-	const once = (text, label) => call$1(model, `${text}\nFollow the active entries of the owner's feedback in ${fb}.`, {
+	const once = (text, label) => call$1(model, `${text}\nFollow the active entries of the user's feedback in ${fb}.`, {
 		...opts,
 		reads,
 		label,

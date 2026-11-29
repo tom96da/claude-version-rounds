@@ -41,7 +41,7 @@ test("a writer that fails twice is decided as a failure", async () => {
   expect(failures(run, "write B opus")).toHaveLength(1);
 });
 
-test("a plan finding, an open question and a dead reviewer reach no owner question", async () => {
+test("a plan finding, an open question and a dead reviewer reach no user question", async () => {
   const run = await runDesign({
     rules: [
       { on: /^review A /, reply: { production: [heavy(7)] } },
@@ -69,5 +69,5 @@ test("a plan finding, an open question and a dead reviewer reach no owner questi
     ],
   });
   expectEveryDesignCheck(run);
-  expect(run.out && "ownerQuestions" in run.out).toBe(false);
+  expect(run.out && "userQuestions" in run.out).toBe(false);
 });

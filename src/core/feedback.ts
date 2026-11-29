@@ -41,8 +41,8 @@ const COPY_SCHEMA = {
 } as const;
 
 /**
- * Has a runner copy the owner's FEEDBACK.md to the feedback copy of a key, at the start of the
- * key's work. The agents of that work read the copy, so their reading check holds while the owner
+ * Has a runner copy the user's FEEDBACK.md to the feedback copy of a key, at the start of the
+ * key's work. The agents of that work read the copy, so their reading check holds while the user
  * writes, and a running work keeps what it read. A copy that was not made goes to
  * `feedbackFailures`.
  *

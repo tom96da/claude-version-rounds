@@ -314,7 +314,7 @@ export async function main() {
     commits: report.finalCommits.length ? report.finalCommits : report.commits,
     // decisions
     judgments: report.judgments,
-    // every decision the owner reads afterwards, with its reasons (provisional, important kind,
+    // every decision the user reads afterwards, with its reasons (provisional, important kind,
     // approval no)
     reportAfterwards: report.reportAfterwards,
     proposedStandards: report.proposedStandards,
