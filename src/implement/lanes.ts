@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { fan, limit, run } from "#core";
+import { limit, run } from "#core";
 
 import { cleanStep } from "./cleanup.ts";
 import { BASE, DIR, MAX_LANES, MAX_UNITS, REPO, ROOT, FLOW, TOOL } from "./config.ts";
@@ -314,7 +314,21 @@ export async function runLane(lane: string) {
         unit: st.broken,
         reason: "the worktree of the lane could not be made",
       });
-    await fan(st.lines.map((line) => () => runLine(lane, line, st)));
+    // A unit's own errors are caught in runLine. One that gets out of it (a failed clean, a PR stage,
+    // a rewind that cannot be done) stops the lane and goes to the report, and the other lanes go on.
+    await parallel(
+      st.lines.map((line) => async () => {
+        try {
+          await runLine(lane, line, st);
+        } catch (e) {
+          const at = unitsOf(lane).find((x) => lineOf(x) === line && !records[x.id])?.id ?? line;
+          report.stoppedLanes.push({ lane, unit: at, reason: errText(e) });
+          // the lines of a lane wait for each other's units, so the others stop too
+          st.broken ||= at;
+          bump();
+        }
+      }),
+    );
     // the lane has ended and no unit moves into it any more, so its build output goes, except with
     // one lane, whose worktree the whole stage uses next
     laneState[lane] = "ended";

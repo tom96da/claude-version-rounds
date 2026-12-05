@@ -354,6 +354,27 @@ test("a unit that needs two lanes is rebased onto one and picks the other, witho
   expect(integrated(run)).not.toContain(false);
 });
 
+test("an error that gets out of a line stops its lane in the report and the other lanes go on", async () => {
+  const run = await runImplement({
+    table: twoLinesTable(),
+    rules: [
+      {
+        on: /^clean B-1$/,
+        reply: () => {
+          throw new Error("the clean broke");
+        },
+      },
+    ],
+  });
+  expect(run.out).toBeDefined();
+  expect(
+    run.out?.stoppedLanes.some((x) => x.lane === "WB" && /the clean broke/.test(x.reason)),
+  ).toBe(true);
+  expect(labels(run)).toContain("record C-1");
+  // B-1 was recorded before its clean broke, so the lanes that need it go on
+  expect(labels(run)).toContain("record A-1");
+});
+
 describe("the agent limits", () => {
   test("maxAgents holds the agents of every role at once", async () => {
     const run = await runImplement({
