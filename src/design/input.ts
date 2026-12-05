@@ -94,6 +94,8 @@ export interface DesignArgs {
   maxMeasure?: number;
   /** The rounds of asking the adviser for one call; no limit when absent. */
   maxAskRounds?: number;
+  /** The percent of the 5-hour session at which no new agent starts (90 by default, 0 for no watch). */
+  usageThreshold?: number;
   /** The environments a measurer runs in. */
   environments?: string[];
   /** The designs exist, so no writer runs. */

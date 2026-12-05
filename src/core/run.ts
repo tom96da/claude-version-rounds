@@ -4,6 +4,7 @@
 import type { Model } from "./limit.ts";
 import { admit } from "./limit.ts";
 import type { FromSchema } from "./schema.ts";
+import { usageOpen } from "./usage.ts";
 
 /** The role of an agent, as its role file names it; a runner only runs a command. */
 export type Role =
@@ -95,8 +96,15 @@ function once<const S extends object>(
   opts: WithSchema<RunOptions, S>,
 ): Promise<FromSchema<S> | null> {
   const { exec = execRoles.has(opts.role), ...rest } = opts;
-  return admit(model, exec, () =>
-    agent(prompt, { ...rest, phase: phaseOf(opts), model: model === "measure" ? "sonnet" : model }),
+  // the gate of the usage watch comes before the places, so a call that waits holds none
+  return usageOpen().then(() =>
+    admit(model, exec, () =>
+      agent(prompt, {
+        ...rest,
+        phase: phaseOf(opts),
+        model: model === "measure" ? "sonnet" : model,
+      }),
+    ),
   );
 }
 

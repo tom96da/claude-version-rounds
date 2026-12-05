@@ -607,6 +607,8 @@ export async function runImplement(scenario: ImplementScenario = {}): Promise<Im
     ...places,
     ...(scenario.places ? {} : { ledger: "/tmp/none.md" }),
     nonce: "run nonce",
+    // the usage watch runs in the tests of its own
+    usageThreshold: 0,
     designs: designPaths.map((p) => ({ file: designFile(p), chapter: chapters[p] ?? "" })),
     ...scenario.args,
   };

@@ -227,6 +227,8 @@ export async function runDesign(scenario: DesignScenario = {}): Promise<DesignRu
   };
   args.goal ??= `${args.outDir}/purpose.md`;
   args.nonce ??= "run nonce";
+  // the usage watch runs in the tests of its own
+  args["usageThreshold"] ??= 0;
   for (const d of args.designs) d.chapter ||= `Chapter ${d.letter}`;
 
   let entries = 0;

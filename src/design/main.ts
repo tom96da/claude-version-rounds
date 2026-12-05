@@ -3,7 +3,14 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-import { copyFor, fan, feedbackFailures, readFailures, readUnconfirmed } from "#core";
+import {
+  copyFor,
+  fan,
+  feedbackFailures,
+  readFailures,
+  readUnconfirmed,
+  startUsageWatch,
+} from "#core";
 
 import { adviceLog } from "./advice.ts";
 import { call } from "./asks.ts";
@@ -46,6 +53,7 @@ Final reply: the schema.`;
 
 /** Runs the round and returns its report. */
 export async function main() {
+  startUsageWatch();
   // 1. write the designs
   phase("Write");
   states.push(

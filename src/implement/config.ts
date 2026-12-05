@@ -9,6 +9,8 @@ import {
   setLedger,
   setLimits,
   setReadCheck,
+  readUsageThreshold,
+  setUsageWatch,
 } from "#core";
 
 import { args } from "./input.ts";
@@ -95,6 +97,7 @@ if (!Array.isArray(P.askKinds?.impl) || !P.askKinds.impl.length)
  */
 export const LIMITS = readLimits(args, P);
 setLimits(LIMITS);
+setUsageWatch(`${TOOLS}/usage-watch.mjs`, readUsageThreshold(args, P));
 setExecRoles(["implementer", "fixer", "measurer"]);
 /** The kinds of fact an implementer or a fixer may ask the adviser for. */
 export const ASK_KINDS = P.askKinds.impl;

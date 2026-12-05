@@ -168,6 +168,8 @@ export interface ImplementArgs {
   maxMeasure?: number;
   /** The rounds of asking the adviser for one call; no limit when absent. */
   maxAskRounds?: number;
+  /** The percent of the 5-hour session at which no new agent starts (90 by default, 0 for no watch). */
+  usageThreshold?: number;
   /** The free disk below which a lane stops, in GB. */
   minFreeGB?: number;
   /** What a clean removes from a lane target. */

@@ -15,5 +15,6 @@ export const meta = {
     { title: "Whole review" },
     { title: "Advise" },
     { title: "Decide" },
+    { title: "Monitor" },
   ],
 };

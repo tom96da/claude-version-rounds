@@ -19,5 +19,6 @@ export const meta = {
     { title: "Recover" },
     { title: "Whole review" },
     { title: "Cleanup" },
+    { title: "Monitor" },
   ],
 };

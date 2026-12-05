@@ -12,6 +12,7 @@ export const meta = {
     { title: "Whole review" },
     { title: "Advise" },
     { title: "Decide" },
+    { title: "Monitor" },
   ],
 };
 /*!
@@ -178,6 +179,84 @@ function setLimits(l) {
 }
 const oneFile = limit(1);
 
+// src/core/usage.ts
+const USAGE_SCHEMA = {
+	type: "object",
+	properties: {
+		state: {
+			type: "string",
+			enum: [
+				"ok",
+				"limit",
+				"error",
+				"reached",
+				"waiting"
+			]
+		},
+		used: { type: "integer" },
+		resetAt: STR,
+		note: STR
+	},
+	required: ["state"]
+};
+const PHASE = "Monitor";
+const GIVE_UP = 3;
+let tool = null;
+let threshold = 0;
+let closed = null;
+function readUsageThreshold(input, project) {
+	const v = field(input, "usageThreshold") ?? field(project, "usageThreshold") ?? 90;
+	if (typeof v !== "number" || v < 0 || v > 100) throw new Error("usageThreshold is a number from 0 to 100 (0 turns the watch off)");
+	return v;
+}
+function setUsageWatch(path, percent) {
+	tool = path;
+	threshold = percent;
+}
+async function usageOpen() {
+	while (closed) await closed;
+}
+function ask(label, command) {
+	return agent(`Run this command with a Bash timeout of 600000 ms, exactly as written, and run no other command. Its last line is one JSON object: reply with that object. When it prints none, reply with state "error" and its output as "note".
+${command}`, {
+		label,
+		phase: PHASE,
+		model: "haiku",
+		schema: USAGE_SCHEMA
+	});
+}
+async function pause(resetAt) {
+	let open = () => {};
+	closed = new Promise((r) => open = r);
+	let bad = 0;
+	while (resetAt && bad < GIVE_UP) {
+		const w = await ask("usage wait", `node ${tool} wait ${resetAt}`);
+		if (w && w.state === "reached") break;
+		bad = !w || w.state === "error" ? bad + 1 : 0;
+	}
+	closed = null;
+	open();
+}
+function startUsageWatch() {
+	if (!tool || threshold <= 0) return;
+	(async () => {
+		let bad = 0;
+		while (bad < GIVE_UP) {
+			const r = await ask("usage", `node ${tool} watch ${threshold}`);
+			if (!r || r.state === "error") {
+				bad++;
+				continue;
+			}
+			bad = 0;
+			if (r.state !== "limit") continue;
+			log(`usage at ${r.used}% of the session: no agent starts until it resets at ${r.resetAt}`);
+			await pause(r.resetAt);
+			log("the session has reset: agents start again");
+		}
+		log(`the usage watch stopped after ${GIVE_UP} failed calls in a row`);
+	})();
+}
+
 // src/core/run.ts
 const ROLE_PHASES = {
 	writer: "Write",
@@ -204,11 +283,11 @@ function phaseOf(opts) {
 }
 function once(model, prompt, opts) {
 	const { exec = execRoles.has(opts.role), ...rest } = opts;
-	return admit(model, exec, () => agent(prompt, {
+	return usageOpen().then(() => admit(model, exec, () => agent(prompt, {
 		...rest,
 		phase: phaseOf(opts),
 		model: model === "measure" ? "sonnet" : model
-	}));
+	})));
 }
 async function run(model, prompt, opts) {
 	const out = await once(model, prompt, opts);
@@ -808,6 +887,7 @@ function chapterText(letter) {
 if (!input.project || !Array.isArray(input.project.askKinds?.design) || !input.project.askKinds.design.length) throw new Error("args.project.askKinds.design needs the kinds of fact a designer may ask the adviser for: designs.json names the project file in projectFile");
 const LIMITS = readLimits(input, input.project);
 setLimits(LIMITS);
+setUsageWatch(`${TOOLS}/usage-watch.mjs`, readUsageThreshold(input, input.project));
 const PLAN_LIMITS = ["planMaxAgents", "planMaxExec"].map((k, i) => {
 	const v = field(input, k) ?? field(input.project, k) ?? [LIMITS.maxAgents, LIMITS.maxExec][i];
 	if (!Number.isInteger(v) || v < 1) throw new Error(`${k} is a whole number of at least 1 (the input or the project file sets it)`);
@@ -2127,6 +2207,7 @@ The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${in
 Final reply: the schema.`;
 }
 async function main() {
+	startUsageWatch();
 	phase("Write");
 	states.push(...(await parallel(input.designs.map((d) => async () => {
 		const st = newState(d);

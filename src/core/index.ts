@@ -20,5 +20,6 @@ export type { ObjectSchema, ReadEntry, WithReads } from "./reads.ts";
 export { run, setExecRoles } from "./run.ts";
 export type { WithSchema } from "./run.ts";
 export { UNITS_TOOL_SCHEMA, runTool, stdin, toolSchema } from "./runner.ts";
+export { readUsageThreshold, setUsageWatch, startUsageWatch } from "./usage.ts";
 export { STR, STRS, count, field, list } from "./schema.ts";
 export type { FromSchema } from "./schema.ts";

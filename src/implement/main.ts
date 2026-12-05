@@ -11,6 +11,7 @@ import {
   readUnconfirmed,
   run,
   runTool,
+  startUsageWatch,
 } from "#core";
 
 import { checkLoop, nextCheckSeq } from "./checks.ts";
@@ -29,6 +30,7 @@ import { bump, madeLines, prStarted, records, report, until } from "./state.ts";
 
 /** Runs the round and returns its report. */
 export async function main() {
+  startUsageWatch();
   // 1. check the table
   phase("Setup");
   const tableCheck = await runTool(

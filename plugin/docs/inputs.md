@@ -73,6 +73,10 @@ for one run. Each is a whole number of at least 1.
 - `maxOpus`, `maxFable`, `maxMeasure`: the Opus agents, the Fable agents and the measurement runs
   at once, 2, 1 and 3 by default.
 - `maxAskRounds`: the rounds of asking the adviser for one call, no limit by default.
+- `usageThreshold`: the percent of the 5-hour session at which no new agent starts, 90 by default,
+  0 for no watch. A Haiku (phase Monitor, outside the limits above) runs `tools/usage-watch.mjs`,
+  which reads `claude -p /usage`; at the threshold the round waits for the reset and goes on.
+  Agents already running are not stopped, and the weekly limit is not watched.
 - `planMaxAgents`, `planMaxExec`: the agents at once, and those that run code, that the
   implementation round is expected to have. The design round tells the units writer as a hint for
   the size of the useful parallelism, never as a target. Without them the round's own `maxAgents`
