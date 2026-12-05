@@ -5,8 +5,10 @@
 
 /**
  * Builds the `done` input of the implementation round from what an earlier run left: the journals
- * of its runs, which tell the units that reached their last step, and the lane branches, which
- * tell the commit each of them holds now. It writes nothing and changes no branch.
+ * of its runs, which tell the step each unit reached (a unit short of its last step carries `at`),
+ * and the lane branches, which tell the commit each of them holds now. It also lists the PRs whose
+ * branch an earlier run moved after their stage (`donePrs`). It writes nothing and changes no
+ * branch.
  *
  * usage: node make-done.mjs <units.json> <repo root> [--base <branch>] [--done <file>]
  *   [--journal <journal.jsonl>]...
@@ -31,6 +33,11 @@ interface Done {
   sha: string;
   extra: string;
   subject: string;
+  at?: "review" | "checks" | "record";
+}
+
+interface DonePr {
+  commits: { unit: string; sha: string; message: string }[];
 }
 
 /** A commit of a lane branch. */
@@ -53,6 +60,7 @@ interface Unfinished {
 interface Report {
   /** The `done` input. */
   done: Record<string, Done>;
+  donePrs: Record<string, DonePr>;
   /** Lane branches with commits above their last finished unit; the user decides to rewind them. */
   unfinished: Unfinished[];
   /** What the tool could not settle by itself. */
@@ -89,7 +97,11 @@ const tryGit = (...a: string[]) => {
   }
 };
 
-const table = JSON.parse(await readFile(unitsFile, "utf8")) as { version: string; units: Unit[] };
+const table = JSON.parse(await readFile(unitsFile, "utf8")) as {
+  version: string;
+  units: Unit[];
+  prs?: { id: string; branch: string; units: string[] }[];
+};
 const byId = new Map(table.units.map((u) => [u.id, u]));
 const notes: string[] = [];
 
@@ -105,21 +117,33 @@ for (const file of flag("--journal")) {
   }
 }
 
-/** A unit that reached its last step: its commit was recorded and its clean ran. */
-const finished = new Map<string, { subject: string }>();
+/** A unit with its commit: finished (recorded and cleaned), or short of a step (`at`). */
+const finished = new Map<string, { subject: string; at?: Done["at"] }>();
+const labelsOf = [...results.keys()];
 for (const u of table.units) {
   if (u.kind !== "commit") continue;
   const rec = results.get(`record ${u.id}`) as { ok?: boolean; subject?: string } | undefined;
   const clean = results.get(`clean ${u.id}`) as { ok?: boolean; stop?: boolean } | undefined;
-  if (rec?.ok && rec.subject && clean?.ok && !clean.stop)
-    finished.set(u.id, { subject: rec.subject });
+  if (rec?.ok && rec.subject) {
+    finished.set(
+      u.id,
+      clean?.ok && !clean.stop ? { subject: rec.subject } : { subject: rec.subject, at: "record" },
+    );
+    continue;
+  }
+  const made = results.get(`commit ${u.id}`) as { ok?: boolean; message?: string } | undefined;
+  const subject = made?.ok ? made.message?.split("\n")[0] : undefined;
+  if (!subject) continue;
+  const tip = results.get(`tip ${u.id}`) as { ok?: boolean } | undefined;
+  const checked = labelsOf.some((l) => l.startsWith(`checks ${u.id}-c`));
+  finished.set(u.id, { subject, at: tip?.ok ? "record" : checked ? "checks" : "review" });
 }
 // the units of an earlier resume
 const doneFile = flag("--done")[0];
 if (doneFile) {
   const raw = JSON.parse(await readFile(doneFile, "utf8")) as { done?: Record<string, Done> };
   for (const [id, d] of Object.entries(raw.done ?? raw) as [string, Done][])
-    if (byId.has(id) && !finished.has(id)) finished.set(id, { subject: d.subject });
+    if (byId.has(id) && !finished.has(id)) finished.set(id, { subject: d.subject, at: d.at });
 }
 
 /** The commits of a branch above the base, oldest first. */
@@ -152,7 +176,13 @@ for (const [id, f] of finished) {
   const hits = lists.map((l) => l.filter((c) => c.subject === f.subject));
   const found = hits.find((h) => h.length) ?? [];
   if (found.length === 1) {
-    done[id] = { lane: u.lane, sha: found[0]!.sha, extra: "", subject: f.subject };
+    done[id] = {
+      lane: u.lane,
+      sha: found[0]!.sha,
+      extra: "",
+      subject: f.subject,
+      ...(f.at ? { at: f.at } : {}),
+    };
   } else {
     notes.push(
       found.length
@@ -188,4 +218,36 @@ for (const [lane, commits] of onLane) {
     );
 }
 
-console.log(JSON.stringify({ done, unfinished, notes } satisfies Report));
+// the PRs from the lowest that are done; the last PR is built again
+const donePrs: Record<string, DonePr> = {};
+const prs = table.prs ?? [];
+let below = base;
+for (const pr of prs.slice(0, -1)) {
+  const ok = (results.get(`point ${pr.id} after`) as { ok?: boolean } | undefined)?.ok;
+  const units = pr.units.filter((id) => byId.get(id)?.kind === "commit");
+  if (
+    !ok ||
+    units.some((id) => !done[id] || done[id].at) ||
+    tryGit("rev-parse", "--verify", pr.branch) === null
+  )
+    break;
+  const onBranch = tryGit("log", "--reverse", "--format=%H%x1f%s", `${below}..${pr.branch}`) ?? "";
+  const commits = onBranch
+    .split("\n")
+    .filter(Boolean)
+    .flatMap((l) => {
+      const [sha = "", message = ""] = l.split("\x1f");
+      const unit = units.find((id) => done[id]?.subject === message);
+      return unit ? [{ unit, sha, message }] : [];
+    });
+  if (commits.length !== units.length) {
+    notes.push(
+      `${pr.id}: its branch ${pr.branch} does not hold the commit of every unit; it is built again`,
+    );
+    break;
+  }
+  donePrs[pr.id] = { commits };
+  below = pr.branch;
+}
+
+console.log(JSON.stringify({ done, donePrs, unfinished, notes } satisfies Report));

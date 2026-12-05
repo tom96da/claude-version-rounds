@@ -63,7 +63,8 @@ await fs.writeFile(
 );
 
 interface Report {
-  done: Record<string, { lane: string; sha: string; extra: string; subject: string }>;
+  done: Record<string, { lane: string; sha: string; extra: string; subject: string; at?: string }>;
+  donePrs: Record<string, { commits: { unit: string; sha: string; message: string }[] }>;
   unfinished: { lane: string; after: string; commits: { sha: string; subject: string }[] }[];
   notes: string[];
 }
@@ -72,7 +73,8 @@ const run = (...extra: string[]): Report =>
 
 test("a unit with a record and a clean is done, with the sha its lane branch holds now", () => {
   const r = run("--journal", journal);
-  expect(Object.keys(r.done)).toEqual(["A-1", "A-2"]);
+  expect(Object.keys(r.done)).toEqual(["A-1", "A-2", "A-3"]);
+  expect(r.done["A-3"]?.at).toBe("record");
   expect(r.done["A-2"]).toEqual({ lane: "W1", sha: sha.two, extra: "", subject: "two" });
 });
 
@@ -83,12 +85,8 @@ test("commits above the last finished unit are reported as unfinished, and none 
     {
       lane: "W1",
       branch: "lane/v/W1",
-      after: sha.two,
-      commits: [
-        { sha: sha["submodule for two"], subject: "submodule for two" },
-        { sha: sha.three, subject: "three" },
-        { sha: sha.four, subject: "four" },
-      ],
+      after: sha.three,
+      commits: [{ sha: sha.four, subject: "four" }],
     },
   ]);
   expect(git("rev-parse", "lane/v/W1")).toBe(before);
@@ -126,4 +124,64 @@ test("a unit whose subject is on no commit of the lane is not done", async () =>
   const r = run("--done", await earlier("c.json", { "A-4": { subject: "gone" } }));
   expect(r.done).toEqual({});
   expect(r.notes[0]).toContain('no commit of lane/v/W1 has the subject "gone"');
+});
+
+/** The journal lines of a unit that was committed and went no further than a step. */
+const committed = (id: string, message: string, ...later: string[]) => [
+  { type: "started", key: `m${id}`, label: `commit ${id}` },
+  { type: "result", key: `m${id}`, result: { ok: true, message: `${message}\n\nbody` } },
+  ...later.flatMap((label) => [
+    { type: "started", key: label, label },
+    { type: "result", key: label, result: { ok: true } },
+  ]),
+];
+const stoppedAt = async (...later: string[]) => {
+  const file = path.join(dir, `j-${later.join("-")}.jsonl`);
+  await fs.writeFile(
+    file,
+    [...steps("A-1", "one", true), ...committed("A-2", "two", ...later)]
+      .map((l) => JSON.stringify(l))
+      .join("\n"),
+  );
+  return run("--journal", file).done["A-2"]?.at;
+};
+
+test("a unit that stopped after its commit resumes at the step it did not end", async () => {
+  expect(await stoppedAt()).toBe("review");
+  expect(await stoppedAt("checks A-2-c1")).toBe("checks");
+  expect(await stoppedAt("checks A-2-c1", "tip A-2")).toBe("record");
+});
+
+test("the PRs whose branch holds every commit of their units are done, but not the last PR", async () => {
+  git("branch", "-f", "pr/one", sha.two);
+  git("branch", "-f", "pr/two", sha.two);
+  const withPrs = path.join(dir, "units-prs.json");
+  await fs.writeFile(
+    withPrs,
+    JSON.stringify({
+      version: "v",
+      units: [unit("A-1", "one"), unit("A-2", "two")],
+      prs: [
+        { id: "PR1", branch: "pr/one", units: ["A-1", "A-2"] },
+        { id: "PR2", branch: "pr/two", units: [] },
+      ],
+    }),
+  );
+  const file = path.join(dir, "j-prs.jsonl");
+  await fs.writeFile(
+    file,
+    [
+      ...steps("A-1", "one", true),
+      ...steps("A-2", "two", true),
+      { type: "started", key: "p", label: "point PR1 after" },
+      { type: "result", key: "p", result: { ok: true } },
+    ]
+      .map((l) => JSON.stringify(l))
+      .join("\n"),
+  );
+  const r = JSON.parse(
+    execFileSync("node", [TOOL, withPrs, repo, "--journal", file], { encoding: "utf8" }),
+  ) as Report;
+  expect(Object.keys(r.donePrs)).toEqual(["PR1"]);
+  expect(r.donePrs["PR1"]?.commits.map((c) => c.unit)).toEqual(["A-1", "A-2"]);
 });

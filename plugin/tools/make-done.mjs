@@ -54,16 +54,35 @@ for (const file of flag("--journal")) {
 	}
 }
 const finished = /* @__PURE__ */ new Map();
+const labelsOf = [...results.keys()];
 for (const u of table.units) {
 	if (u.kind !== "commit") continue;
 	const rec = results.get(`record ${u.id}`);
 	const clean = results.get(`clean ${u.id}`);
-	if (rec?.ok && rec.subject && clean?.ok && !clean.stop) finished.set(u.id, { subject: rec.subject });
+	if (rec?.ok && rec.subject) {
+		finished.set(u.id, clean?.ok && !clean.stop ? { subject: rec.subject } : {
+			subject: rec.subject,
+			at: "record"
+		});
+		continue;
+	}
+	const made = results.get(`commit ${u.id}`);
+	const subject = made?.ok ? made.message?.split("\n")[0] : void 0;
+	if (!subject) continue;
+	const tip = results.get(`tip ${u.id}`);
+	const checked = labelsOf.some((l) => l.startsWith(`checks ${u.id}-c`));
+	finished.set(u.id, {
+		subject,
+		at: tip?.ok ? "record" : checked ? "checks" : "review"
+	});
 }
 const doneFile = flag("--done")[0];
 if (doneFile) {
 	const raw = JSON.parse(await readFile(doneFile, "utf8"));
-	for (const [id, d] of Object.entries(raw.done ?? raw)) if (byId.has(id) && !finished.has(id)) finished.set(id, { subject: d.subject });
+	for (const [id, d] of Object.entries(raw.done ?? raw)) if (byId.has(id) && !finished.has(id)) finished.set(id, {
+		subject: d.subject,
+		at: d.at
+	});
 }
 const commitsOf = (branch) => {
 	const out = tryGit("log", "--reverse", "--format=%H%x1f%s", `${base}..${branch}`);
@@ -93,7 +112,8 @@ for (const [id, f] of finished) {
 		lane: u.lane,
 		sha: found[0].sha,
 		extra: "",
-		subject: f.subject
+		subject: f.subject,
+		...f.at ? { at: f.at } : {}
 	};
 	else notes.push(found.length ? `${id}: ${found.length} commits of ${branchOf(u.lane)} have the subject "${f.subject}"; it is not done` : `${id}: no commit of ${branchOf(u.lane)} has the subject "${f.subject}"; it is not done`);
 }
@@ -111,8 +131,32 @@ for (const [lane, commits] of onLane) {
 	const between = commits.slice(0, last + 1).filter((c) => !shas.has(c.sha));
 	if (between.length) notes.push(`${branchOf(lane)} holds ${between.length} commit(s) between finished units that no unit names (${between.map((c) => c.subject).join("; ")}): a submodule commit belongs in the \`extra\` of its unit as <parent>..<last commit>; a copy picked from another lane does not`);
 }
+const donePrs = {};
+const prs = table.prs ?? [];
+let below = base;
+for (const pr of prs.slice(0, -1)) {
+	const ok = results.get(`point ${pr.id} after`)?.ok;
+	const units = pr.units.filter((id) => byId.get(id)?.kind === "commit");
+	if (!ok || units.some((id) => !done[id] || done[id].at) || tryGit("rev-parse", "--verify", pr.branch) === null) break;
+	const commits = (tryGit("log", "--reverse", "--format=%H%x1f%s", `${below}..${pr.branch}`) ?? "").split("\n").filter(Boolean).flatMap((l) => {
+		const [sha = "", message = ""] = l.split("");
+		const unit = units.find((id) => done[id]?.subject === message);
+		return unit ? [{
+			unit,
+			sha,
+			message
+		}] : [];
+	});
+	if (commits.length !== units.length) {
+		notes.push(`${pr.id}: its branch ${pr.branch} does not hold the commit of every unit; it is built again`);
+		break;
+	}
+	donePrs[pr.id] = { commits };
+	below = pr.branch;
+}
 console.log(JSON.stringify({
 	done,
+	donePrs,
 	unfinished,
 	notes
 }));

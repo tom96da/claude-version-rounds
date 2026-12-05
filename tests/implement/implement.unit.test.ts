@@ -202,3 +202,32 @@ test("a claim the reviewer could not measure is decided", async () => {
   expectEveryImplementCheck(run);
   expect(labels(run).some((l) => l.startsWith("decide D-1"))).toBe(true);
 });
+
+describe("a unit that resumes at a step", () => {
+  const resumed = async (at: "review" | "checks" | "record") => {
+    const run = await runImplement({
+      args: { done: { "A-1": { lane: "WA", sha: "sha-A-1", subject: "msg A-1", extra: "", at } } },
+    });
+    return { run, ls: labels(run).filter((l) => l.includes("A-1")) };
+  };
+
+  test("at review goes on with the review and builds nothing", async () => {
+    const { ls } = await resumed("review");
+    expect(ls).toContain("resume A-1");
+    expect(ls.some((l) => /^(impl|commit) A-1/.test(l))).toBe(false);
+    expect(ls).toContain("record A-1");
+    expect(ls.some((l) => /^(review|checks)/.test(l))).toBe(true);
+  });
+
+  test("at record only records", async () => {
+    const { ls } = await resumed("record");
+    expect(ls.some((l) => /^(impl|commit|review|checks) /.test(l))).toBe(false);
+    expect(ls).toContain("record A-1");
+  });
+
+  test("at checks skips the review", async () => {
+    const { ls } = await resumed("checks");
+    expect(ls.some((l) => l.startsWith("review "))).toBe(false);
+    expect(ls.some((l) => l.startsWith("checks") || l.startsWith("check"))).toBe(true);
+  });
+});

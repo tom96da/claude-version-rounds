@@ -682,6 +682,36 @@ export async function chainPr(pr: Pr, segs: { lane: string; ids: string[] }[]) {
 }
 
 /**
+ * Takes a PR of an earlier run as built: its branch is the base of the PR above it, and the lanes
+ * hold the PRs up to it.
+ *
+ * @param pr - the PR
+ * @param index - the index of the PR in the plan
+ * @param commits - the commits of its branch, by unit
+ */
+export function adoptPr(
+  pr: Pr,
+  index: number,
+  commits: { unit: string; sha: string; message: string }[],
+) {
+  prStarted.add(pr.id);
+  const upTo = plan.prs.slice(0, index + 1).flatMap((p) => p.units);
+  for (const l of lanes) covered[l] = new Set(upTo);
+  prevBranch = pr.branch;
+  prevRed = [];
+  prOutcome[index] = "built";
+  report.prs.push({
+    pr: pr.id,
+    branch: pr.branch,
+    integrated: true,
+    commits,
+    conflicts: [],
+    redSteps: [],
+    opusHeavyFindings: [],
+  });
+}
+
+/**
  * Builds one PR: its chain with several lanes, the checks and reviews of its stage, and its branch.
  *
  * @param pr - the PR

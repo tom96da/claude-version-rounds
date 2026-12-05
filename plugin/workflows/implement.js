@@ -3806,6 +3806,23 @@ async function chainPr(pr, segs) {
 		specConflicts: g.specConflicts || []
 	};
 }
+function adoptPr(pr, index, commits) {
+	prStarted.add(pr.id);
+	const upTo = plan.prs.slice(0, index + 1).flatMap((p) => p.units);
+	for (const l of lanes) covered[l] = new Set(upTo);
+	prevBranch = pr.branch;
+	prevRed = [];
+	prOutcome[index] = "built";
+	report.prs.push({
+		pr: pr.id,
+		branch: pr.branch,
+		integrated: true,
+		commits,
+		conflicts: [],
+		redSteps: [],
+		opusHeavyFindings: []
+	});
+}
 async function integrate(pr, index) {
 	prStarted.add(pr.id);
 	const segs = lanes.map((l) => ({
@@ -4178,7 +4195,7 @@ async function runUnit(u) {
 		});
 	}
 	await copyFor(u.id, "Implement");
-	const deps = dependentsOf(u.id).filter((d) => !(input.done && input.done[d.unit]));
+	const deps = dependentsOf(u.id).filter((d) => !(input.done && input.done[d.unit] && !input.done[d.unit].at));
 	if (unplaced.length) {
 		const what = `${u.id} was deferred after the skip of ${[...new Set(unplaced.map((x) => x.from))].join(", ")} with no unit to go behind, and its lane has reached it`;
 		const c = await consultAndCarry({
@@ -4222,11 +4239,12 @@ async function runUnit(u) {
 			});
 		}
 	}
-	const recHead = () => recordedHead(lane, u.id);
+	const resume = input.done?.[u.id]?.at ? input.done[u.id] : null;
+	const recHead = () => resume ? resume.sha : recordedHead(lane, u.id);
 	const history = (label) => unitCommit(label, "Implement", `history ${wtOf(line)}`, {
 		base: guardStart && guardStart.branches[BASE] || BASE,
 		head: recHead(),
-		subjects: [...new Set(Object.values(records).filter((r) => r.sha).map((r) => r.subject || unitById[r.unit]?.title))].sort(),
+		subjects: [.../* @__PURE__ */ new Set([...Object.values(records).filter((r) => r.sha).map((r) => r.subject || unitById[r.unit]?.title), ...resume && resume.subject ? [resume.subject] : []])].sort(),
 		standardsPaths: P.standardsCommitPaths
 	});
 	const h = await history(`history ${u.id}`);
@@ -4338,61 +4356,95 @@ async function runUnit(u) {
 			stopped: true
 		});
 	};
-	for (const step of [() => fetchLine(u, line), () => u.branch === void 0 ? joinBranches(u) : null]) {
-		const f = await step();
-		if (f && f.stop) {
-			report.failedUnits.push({
-				unit: u.id,
-				reason: f.stop
-			});
-			return finish({
-				unit: u.id,
-				failed: true,
-				stopped: true
-			});
-		}
-		if (f && f.what !== void 0) return endUnit(await ask(f.what, f.at), f.what, f.at);
-	}
-	let measureNote = "";
-	if (u.measureRequests.length) {
-		const key = u.measureRequests.join(",");
-		if (!measured[key]) measured[key] = heavy(() => call("measure", measurePrompt(u.measureRequests.map((id) => ({
-			id,
-			what: `request ${id}: read it in ${DIR}/measure-requests-*.md`,
-			decides: `unit ${u.id}`
-		})), `unit-${u.id}`, u.id), {
-			label: `measure for ${u.id}`,
-			role: "measurer",
-			schema: MEASURE_SCHEMA,
-			reads: readList("measurer", u.id),
-			scope: u.id
-		}));
-		const m = await measured[key];
-		if (m) for (const n of m.needsMac) report.needsMac.push({
-			unit: u.id,
-			...n
+	let impl;
+	let c;
+	let parent;
+	let extra = "";
+	let head0;
+	if (resume) {
+		const r = await run("haiku", `Work in the worktree ${wtOf(line)}. Run git rev-parse HEAD, git rev-parse HEAD^ and git show --name-only --format= HEAD. Return ok true only when HEAD is ${resume.sha}; the sha of HEAD^ is "note" and the paths that the commit changes are "detail", one entry each.`, {
+			label: `resume ${u.id}`,
+			role: "runner",
+			phase: "Implement",
+			schema: GIT_SCHEMA
 		});
-		measureNote = m ? `Measurement requests ${u.measureRequests.join(", ")} are answered in ${m.resultFile}${m.failed.length ? " (failed: " + JSON.stringify(m.failed) + ")" : ""}. Where a result contradicts the design, the result wins: say so in your report.` : `The measurement of the requests ${u.measureRequests.join(", ")} failed: decide by the design.`;
-	}
-	if (u.bench === "baseline") measureNote += baselineText(u, line);
-	const headBefore = await run("haiku", `Work in the worktree ${wtOf(line)}. Run git rev-parse HEAD and return the sha as "note" with ok true.`, {
-		label: `head ${u.id}`,
-		role: "runner",
-		phase: "Implement",
-		schema: GIT_SCHEMA
-	});
-	if (!headBefore || !headBefore.ok || !headBefore.note) {
-		const what = "the head of the lane could not be read before the implementer started";
-		return endUnit(await ask(what, "HEAD"), what, "");
-	}
-	const head0 = headBefore.note.trim();
-	let finished = null;
-	let attempt = 0;
-	const exec = u.bench === "baseline" ? benchExec : heavy;
-	const res = await askLoop({
-		ask: async (answers, round) => {
-			attempt = round;
-			const r = await exec(() => call(u.model, `Work in the worktree ${wtOf(line)} (branch lane/${input.version}/${line}). Implement unit ${u.id} of ${input.version}.
+		if (!r || !r.ok || !r.note) {
+			const what = `the commit ${resume.sha} of ${u.id}, where the run resumes at ${resume.at}, is not the head of the lane: ${r ? r.note : "no answer"}`;
+			return endUnit(await ask(what, "HEAD"), what, "");
+		}
+		parent = head0 = r.note.trim();
+		extra = typeof resume.extra === "string" ? resume.extra : "";
+		impl = {
+			report: "",
+			changedPaths: r.detail || [],
+			outsideFiles: [],
+			questions: [],
+			commands: []
+		};
+		c = {
+			ok: true,
+			sha: resume.sha,
+			message: resume.subject || u.title,
+			deviations: [],
+			undeclared: [],
+			headMoved: false
+		};
+	} else {
+		for (const step of [() => fetchLine(u, line), () => u.branch === void 0 ? joinBranches(u) : null]) {
+			const f = await step();
+			if (f && f.stop) {
+				report.failedUnits.push({
+					unit: u.id,
+					reason: f.stop
+				});
+				return finish({
+					unit: u.id,
+					failed: true,
+					stopped: true
+				});
+			}
+			if (f && f.what !== void 0) return endUnit(await ask(f.what, f.at), f.what, f.at);
+		}
+		let measureNote = "";
+		if (u.measureRequests.length) {
+			const key = u.measureRequests.join(",");
+			if (!measured[key]) measured[key] = heavy(() => call("measure", measurePrompt(u.measureRequests.map((id) => ({
+				id,
+				what: `request ${id}: read it in ${DIR}/measure-requests-*.md`,
+				decides: `unit ${u.id}`
+			})), `unit-${u.id}`, u.id), {
+				label: `measure for ${u.id}`,
+				role: "measurer",
+				schema: MEASURE_SCHEMA,
+				reads: readList("measurer", u.id),
+				scope: u.id
+			}));
+			const m = await measured[key];
+			if (m) for (const n of m.needsMac) report.needsMac.push({
+				unit: u.id,
+				...n
+			});
+			measureNote = m ? `Measurement requests ${u.measureRequests.join(", ")} are answered in ${m.resultFile}${m.failed.length ? " (failed: " + JSON.stringify(m.failed) + ")" : ""}. Where a result contradicts the design, the result wins: say so in your report.` : `The measurement of the requests ${u.measureRequests.join(", ")} failed: decide by the design.`;
+		}
+		if (u.bench === "baseline") measureNote += baselineText(u, line);
+		const headBefore = await run("haiku", `Work in the worktree ${wtOf(line)}. Run git rev-parse HEAD and return the sha as "note" with ok true.`, {
+			label: `head ${u.id}`,
+			role: "runner",
+			phase: "Implement",
+			schema: GIT_SCHEMA
+		});
+		if (!headBefore || !headBefore.ok || !headBefore.note) {
+			const what = "the head of the lane could not be read before the implementer started";
+			return endUnit(await ask(what, "HEAD"), what, "");
+		}
+		head0 = headBefore.note.trim();
+		let finished = null;
+		let attempt = 0;
+		const exec = u.bench === "baseline" ? benchExec : heavy;
+		const res = await askLoop({
+			ask: async (answers, round) => {
+				attempt = round;
+				const r = await exec(() => call(u.model, `Work in the worktree ${wtOf(line)} (branch lane/${input.version}/${line}). Implement unit ${u.id} of ${input.version}.
 ${readingText(readList("implementer", u.id), u.id)}
 Read the design ${u.design}, section ${u.section}, whole, and the entry of the unit in ${DIR}/UNITS.md. The unit: ${JSON.stringify(u)}.
 Edits that an earlier run left in this worktree are an earlier try of this unit (the role file says what to do with them).
@@ -4401,206 +4453,207 @@ ${specNotes[u.id] ? `The integration before this unit met conflicts between two 
 Build the unit as the design says. ${P.standards.what} are in the submodules of ${REPO}/${P.standards.dir}; when one that you need is missing, list it in neededSpecs (path under ${P.standards.dir}/, url, reason) and go on. ${ENV(targetOf(line))}. Run ${P.formatCommands.join(" and ")} before you finish (a file of an earlier commit that a formatter changes is yours to leave: say so in outsideFiles), keep zero warnings, run the tests and checks of the files you touched and these commands: ${JSON.stringify(u.checks)}. Run no git command and start no agent. Return noChange true, with the reason in noChangeReason, only when the unit needs no change at all, and only after you tried to make the problem happen in more than one way (an Opus agent audits that claim). Follow the design. When you build something in another way than the design says, declare it in designDeviations (what, the section, the reason, the evidence: a test that shows the same behaviour, a measurement of memory or speed, or why it is simpler); the decision agent accepts it or not. Declare every path outside ${JSON.stringify(u.files)} in outsideFiles with a one-line reason (a section of a design or a line of code). When the design leaves something open and you cannot decide it by the design, the standards or the decision record, do not guess: put it in questions (the question, the context, the options) and stop; you are started again with the answer.
 ${u.kind === "commit" ? "" : "This unit commits nothing: " + (u.kind === "measure" ? "run its measurement and write the results where the design says." : "do the task of the unit.")}
 Final reply: the schema (the commands you ran with their exit codes).`, {
-				label: `impl ${u.id}`,
-				role: "implementer",
-				schema: IMPL_SCHEMA,
-				reads: readList("implementer", u.id),
-				scope: u.id
-			}));
-			if (r) for (const x of r.suppressions || []) report.suppressions.push({
-				stage: u.id,
-				...x
-			});
-			return r;
-		},
-		asks: (r) => r.questions.length > 0 || (r.adviceRequests || []).length > 0 || !!r.noChange || (r.designDeviations || []).length > 0,
-		serve: async (r) => {
-			if (r.questions.length || (r.adviceRequests || []).length) return serveAsks(u.id, wtOf(line), u.design, u.id, r);
-			if (r.noChange) {
-				const au = await auditNoChange(u, line, r, attempt);
-				if (!au) await twoFailures({
-					unit: u.id,
-					lane,
-					wt: wtOf(line),
-					phase: "Implement",
-					design: u.design,
-					what: `the no-change audit ${attempt} of ${u.id} gave no answer after its retry`
+					label: `impl ${u.id}`,
+					role: "implementer",
+					schema: IMPL_SCHEMA,
+					reads: readList("implementer", u.id),
+					scope: u.id
+				}));
+				if (r) for (const x of r.suppressions || []) report.suppressions.push({
+					stage: u.id,
+					...x
 				});
-				const aq = {
-					unit: u.id,
-					question: `Does unit ${u.id} need a change? The implementer said no; an Opus audit followed (${au ? au.resultFile : "no answer"}).`
-				};
-				const ad = {
-					decision: au && au.confirmed ? `No change: ${au.summary}` : `A change is needed: ${au ? au.change : "the audit gave no answer, build the unit as the design says"}`,
-					basis: au ? au.evidence : "",
-					provisional: !au,
-					measurements: au && au.resultFile ? [{
-						id: `audit-${u.id}`,
-						file: au.resultFile
-					}] : []
-				};
-				judged("no-change audit", u.id, aq.question, ad.decision, ad, await appendLedger(`ledger ${aq.unit}`, "Decide", aq.unit, aq.question, ad));
-				if (au && au.confirmed) {
-					await rescue({
+				return r;
+			},
+			asks: (r) => r.questions.length > 0 || (r.adviceRequests || []).length > 0 || !!r.noChange || (r.designDeviations || []).length > 0,
+			serve: async (r) => {
+				if (r.questions.length || (r.adviceRequests || []).length) return serveAsks(u.id, wtOf(line), u.design, u.id, r);
+				if (r.noChange) {
+					const au = await auditNoChange(u, line, r, attempt);
+					if (!au) await twoFailures({
+						unit: u.id,
+						lane,
 						wt: wtOf(line),
-						label: u.id,
-						tag: "skip",
 						phase: "Implement",
-						why: "An audit confirmed that the unit needs no change",
-						fb: u.id,
-						lane,
-						event: "a unit that needs no change"
+						design: u.design,
+						what: `the no-change audit ${attempt} of ${u.id} gave no answer after its retry`
 					});
-					report.skipped.push({
+					const aq = {
 						unit: u.id,
-						reason: r.noChangeReason || r.report,
-						audit: au.summary,
-						evidence: au.evidence,
-						resultFile: au.resultFile
-					});
-					finished = finish({
-						unit: u.id,
-						lane,
-						skipped: true
-					});
-					return [];
+						question: `Does unit ${u.id} need a change? The implementer said no; an Opus audit followed (${au ? au.resultFile : "no answer"}).`
+					};
+					const ad = {
+						decision: au && au.confirmed ? `No change: ${au.summary}` : `A change is needed: ${au ? au.change : "the audit gave no answer, build the unit as the design says"}`,
+						basis: au ? au.evidence : "",
+						provisional: !au,
+						measurements: au && au.resultFile ? [{
+							id: `audit-${u.id}`,
+							file: au.resultFile
+						}] : []
+					};
+					judged("no-change audit", u.id, aq.question, ad.decision, ad, await appendLedger(`ledger ${aq.unit}`, "Decide", aq.unit, aq.question, ad));
+					if (au && au.confirmed) {
+						await rescue({
+							wt: wtOf(line),
+							label: u.id,
+							tag: "skip",
+							phase: "Implement",
+							why: "An audit confirmed that the unit needs no change",
+							fb: u.id,
+							lane,
+							event: "a unit that needs no change"
+						});
+						report.skipped.push({
+							unit: u.id,
+							reason: r.noChangeReason || r.report,
+							audit: au.summary,
+							evidence: au.evidence,
+							resultFile: au.resultFile
+						});
+						finished = finish({
+							unit: u.id,
+							lane,
+							skipped: true
+						});
+						return [];
+					}
+					return [{
+						question: "You judged that the unit needs no change.",
+						decision: au ? `An audit shows that a change is needed: ${au.change}` : "The audit gave no answer: build the unit as the design says.",
+						basis: au ? au.evidence : "",
+						provisional: !au
+					}];
 				}
-				return [{
-					question: "You judged that the unit needs no change.",
-					decision: au ? `An audit shows that a change is needed: ${au.change}` : "The audit gave no answer: build the unit as the design says.",
-					basis: au ? au.evidence : "",
-					provisional: !au
-				}];
-			}
-			const devs = r.designDeviations || [];
-			const rejected = [];
-			for (const dv of devs) {
-				const d = await decide({
-					unit: u.id,
-					design: u.design,
-					fb: u.id,
-					kind: "deviation",
-					question: `The implementer of ${u.id} departs from the design ${u.design} section ${dv.section}: ${dv.what}. Its reason: ${dv.reason}. Its evidence: ${dv.evidence}. Is the departure accepted?`,
-					context: dv.evidence
-				});
-				const ok = d.approval === "yes";
-				if (!report.designDeviations.some((x) => x.unit === u.id && x.what === dv.what)) report.designDeviations.push({
-					unit: u.id,
-					what: dv.what,
-					section: dv.section,
-					reason: dv.reason,
-					evidence: dv.evidence,
-					accepted: ok,
-					decision: d.decision,
-					basis: d.basis,
-					provisional: d.provisional
-				});
-				if (!ok) rejected.push({
-					question: `Your departure from the design: ${dv.what}`,
-					decision: d.decision,
-					basis: d.basis,
-					provisional: d.provisional
-				});
-			}
-			return rejected;
-		},
-		max: MAX_RESTARTS
-	});
-	if (finished) return finished;
-	const { answers, last: lastImpl } = res;
-	let impl = res.out;
-	if (!impl) {
-		const open = lastImpl ? [...lastImpl.questions.map((q) => q.question), ...(lastImpl.adviceRequests || []).map((a) => a.question)] : [];
-		const what = lastImpl ? `the implementer reached its restart limit (${MAX_RESTARTS} restarts) with these open: ${JSON.stringify(open)}` : "the implementer gave no answer after one retry";
-		const c = await ask(what, head0, [
-			"continue",
-			"partial",
-			...UNIT_CHOICES
-		], `answers and advice given: ${JSON.stringify(answers)}`, lastImpl ? `its last report: ${lastImpl.report}` : "");
-		if (c.choice !== "continue" && c.choice !== "partial") return endUnit(c, what, head0);
-		if (c.choice === "partial") await leaveOutPart({
-			wt: wtOf(line),
-			label: u.id,
-			tag: "impl",
-			phase: "Implement",
-			fb: u.id,
-			lane
-		}, c.leaveOut);
-		report.failures.push({
-			stage: u.id,
-			what,
-			choice: c.choice,
-			reason: c.reason
+				const devs = r.designDeviations || [];
+				const rejected = [];
+				for (const dv of devs) {
+					const d = await decide({
+						unit: u.id,
+						design: u.design,
+						fb: u.id,
+						kind: "deviation",
+						question: `The implementer of ${u.id} departs from the design ${u.design} section ${dv.section}: ${dv.what}. Its reason: ${dv.reason}. Its evidence: ${dv.evidence}. Is the departure accepted?`,
+						context: dv.evidence
+					});
+					const ok = d.approval === "yes";
+					if (!report.designDeviations.some((x) => x.unit === u.id && x.what === dv.what)) report.designDeviations.push({
+						unit: u.id,
+						what: dv.what,
+						section: dv.section,
+						reason: dv.reason,
+						evidence: dv.evidence,
+						accepted: ok,
+						decision: d.decision,
+						basis: d.basis,
+						provisional: d.provisional
+					});
+					if (!ok) rejected.push({
+						question: `Your departure from the design: ${dv.what}`,
+						decision: d.decision,
+						basis: d.basis,
+						provisional: d.provisional
+					});
+				}
+				return rejected;
+			},
+			max: MAX_RESTARTS
 		});
-		impl = lastImpl ? {
-			...lastImpl,
-			questions: []
-		} : {
-			report: "",
-			changedPaths: [],
-			outsideFiles: [],
-			questions: [],
-			commands: []
-		};
-	}
-	if (u.bench === "baseline") {
-		const bl = await run("haiku", `Work in ${REPO}. Read only. Return ok true only when these files exist and are not empty: ${[...P.benchOutputs, "medians.json"].map((f) => `${ROOT}/bench/baseline/${f}`).join(", ")}. Otherwise return ok false and name the missing ones as "note".`, {
-			label: `baseline check ${u.id}`,
-			role: "runner",
-			phase: "Implement",
-			schema: GIT_SCHEMA
+		if (finished) return finished;
+		const { answers, last: lastImpl } = res;
+		if (res.out) impl = res.out;
+		else {
+			const open = lastImpl ? [...lastImpl.questions.map((q) => q.question), ...(lastImpl.adviceRequests || []).map((a) => a.question)] : [];
+			const what = lastImpl ? `the implementer reached its restart limit (${MAX_RESTARTS} restarts) with these open: ${JSON.stringify(open)}` : "the implementer gave no answer after one retry";
+			const c = await ask(what, head0, [
+				"continue",
+				"partial",
+				...UNIT_CHOICES
+			], `answers and advice given: ${JSON.stringify(answers)}`, lastImpl ? `its last report: ${lastImpl.report}` : "");
+			if (c.choice !== "continue" && c.choice !== "partial") return endUnit(c, what, head0);
+			if (c.choice === "partial") await leaveOutPart({
+				wt: wtOf(line),
+				label: u.id,
+				tag: "impl",
+				phase: "Implement",
+				fb: u.id,
+				lane
+			}, c.leaveOut);
+			report.failures.push({
+				stage: u.id,
+				what,
+				choice: c.choice,
+				reason: c.reason
+			});
+			impl = lastImpl ? {
+				...lastImpl,
+				questions: []
+			} : {
+				report: "",
+				changedPaths: [],
+				outsideFiles: [],
+				questions: [],
+				commands: []
+			};
+		}
+		if (u.bench === "baseline") {
+			const bl = await run("haiku", `Work in ${REPO}. Read only. Return ok true only when these files exist and are not empty: ${[...P.benchOutputs, "medians.json"].map((f) => `${ROOT}/bench/baseline/${f}`).join(", ")}. Otherwise return ok false and name the missing ones as "note".`, {
+				label: `baseline check ${u.id}`,
+				role: "runner",
+				phase: "Implement",
+				schema: GIT_SCHEMA
+			});
+			if (!bl || !bl.ok) report.unresolved.push({
+				stage: `${u.id} baseline`,
+				id: "(baseline)",
+				content: "",
+				reason: `the baseline of the performance gate is missing, so the gates of the later units cannot run: ${bl ? bl.note : "no answer"}`
+			});
+		}
+		if (u.kind !== "commit") return finish({
+			unit: u.id,
+			lane,
+			kind: u.kind
 		});
-		if (!bl || !bl.ok) report.unresolved.push({
-			stage: `${u.id} baseline`,
-			id: "(baseline)",
-			content: "",
-			reason: `the baseline of the performance gate is missing, so the gates of the later units cannot run: ${bl ? bl.note : "no answer"}`
-		});
-	}
-	if (u.kind !== "commit") return finish({
-		unit: u.id,
-		lane,
-		kind: u.kind
-	});
-	let parent = headBefore && headBefore.note ? headBefore.note.trim() : "(unknown)";
-	let extra = "";
-	if (impl.neededSpecs && impl.neededSpecs.length) {
-		const sp = await call("sonnet", `Work in the worktree ${wtOf(line)} (branch lane/${input.version}/${line}). You are the committer. The implementer of unit ${u.id} needs these standard repositories as submodules: ${JSON.stringify(impl.neededSpecs)}. The model that wrote the content is ${TRAILER.sonnet}. ${readingText(readList("committer", u.id), u.id)}
+		parent = headBefore && headBefore.note ? headBefore.note.trim() : "(unknown)";
+		if (impl.neededSpecs && impl.neededSpecs.length) {
+			const sp = await call("sonnet", `Work in the worktree ${wtOf(line)} (branch lane/${input.version}/${line}). You are the committer. The implementer of unit ${u.id} needs these standard repositories as submodules: ${JSON.stringify(impl.neededSpecs)}. The model that wrote the content is ${TRAILER.sonnet}. ${readingText(readList("committer", u.id), u.id)}
 Final reply: ok, and the sha of HEAD after your commits as "note".`, {
-			label: `specs ${u.id}`,
+				label: `specs ${u.id}`,
+				role: "committer",
+				schema: GIT_SCHEMA,
+				reads: readList("committer", u.id),
+				scope: u.id
+			});
+			if (!sp) await twoFailures({
+				unit: u.id,
+				lane,
+				wt: wtOf(line),
+				phase: "Implement",
+				design: u.design,
+				what: `the specs commit of ${u.id} gave no answer after its retry`
+			});
+			if (!sp || !sp.ok) report.needsSpecs.push({
+				unit: u.id,
+				specs: impl.neededSpecs,
+				note: sp ? sp.note : "no answer"
+			});
+			else if (sp.note && sp.note.trim() !== parent) {
+				extra = `${parent}..${sp.note.trim()}`;
+				parent = sp.note.trim();
+			}
+		}
+		const made = await call("sonnet", commitPrompt(u, line, parent, impl), {
+			label: `commit ${u.id}`,
 			role: "committer",
-			schema: GIT_SCHEMA,
+			schema: COMMIT_SCHEMA,
 			reads: readList("committer", u.id),
 			scope: u.id
 		});
-		if (!sp) await twoFailures({
-			unit: u.id,
-			lane,
-			wt: wtOf(line),
-			phase: "Implement",
-			design: u.design,
-			what: `the specs commit of ${u.id} gave no answer after its retry`
-		});
-		if (!sp || !sp.ok) report.needsSpecs.push({
-			unit: u.id,
-			specs: impl.neededSpecs,
-			note: sp ? sp.note : "no answer"
-		});
-		else if (sp.note && sp.note.trim() !== parent) {
-			extra = `${parent}..${sp.note.trim()}`;
-			parent = sp.note.trim();
+		if (!made || !made.ok) {
+			const what = `the commit failed: ${made ? made.note : "no answer"}`;
+			return endUnit(await ask(what, head0), what, head0);
 		}
-	}
-	const c = await call("sonnet", commitPrompt(u, line, parent, impl), {
-		label: `commit ${u.id}`,
-		role: "committer",
-		schema: COMMIT_SCHEMA,
-		reads: readList("committer", u.id),
-		scope: u.id
-	});
-	if (!c || !c.ok) {
-		const what = `the commit failed: ${c ? c.note : "no answer"}`;
-		return endUnit(await ask(what, head0), what, head0);
+		c = made;
 	}
 	for (const d of c.deviations) report.deviations.push({
 		unit: u.id,
@@ -4614,30 +4667,33 @@ Final reply: ok, and the sha of HEAD after your commits as "note".`, {
 		unit: u.id,
 		path: "(the implementer made a commit of its own)"
 	});
-	const pre = u.bench === "gate" ? await benchMeasure(u, line, "pre", null) : null;
-	const benchState = pre ? {
-		dir: pre.dir,
-		file: pre.resultFile,
-		n: 0
-	} : null;
-	await reviewStage({
-		benchState,
-		afterFold: benchState ? benchAfterFold(u, line, benchState, true) : null,
-		kind: "commit",
-		fb: u.id,
-		lane,
-		first: "sonnet",
-		label: `${u.id}`,
-		phase: "Implement",
-		wt: wtOf(line),
-		target: targetOf(line),
-		base: parent,
-		design: u.design,
-		declared: c.deviations,
-		diff: `the head commit of the lane, the commit of unit ${u.id} (git show HEAD; it was ${c.sha} before any fold)`,
-		where: `The commit under review is the head commit of the lane (unit ${u.id}). Fixups made for it are folded into it, so it stays the head.`
-	});
-	const uc = await checkLoop({
+	const from = resume ? resume.at : "review";
+	if (from === "review") {
+		const pre = u.bench === "gate" ? await benchMeasure(u, line, "pre", null) : null;
+		const benchState = pre ? {
+			dir: pre.dir,
+			file: pre.resultFile,
+			n: 0
+		} : null;
+		await reviewStage({
+			benchState,
+			afterFold: benchState ? benchAfterFold(u, line, benchState, true) : null,
+			kind: "commit",
+			fb: u.id,
+			lane,
+			first: "sonnet",
+			label: `${u.id}`,
+			phase: "Implement",
+			wt: wtOf(line),
+			target: targetOf(line),
+			base: parent,
+			design: u.design,
+			declared: c.deviations,
+			diff: `the head commit of the lane, the commit of unit ${u.id} (git show HEAD; it was ${c.sha} before any fold)`,
+			where: `The commit under review is the head commit of the lane (unit ${u.id}). Fixups made for it are folded into it, so it stays the head.`
+		});
+	}
+	const uc = from === "record" ? { red: [] } : await checkLoop({
 		id: u.id,
 		branch: `lane/${input.version}/${line}`,
 		wt: wtOf(line),
@@ -5125,18 +5181,27 @@ async function main() {
 	};
 	phase("Setup");
 	await guardAtStart();
-	for (const [id, rec] of Object.entries(input.done || {})) records[id] = {
-		unit: id,
-		lane: rec.lane,
-		sha: rec.sha,
-		extra: rec.extra || "",
-		...rec.subject ? { subject: rec.subject } : {}
-	};
+	for (const [id, rec] of Object.entries(input.done || {})) {
+		if (rec.at) continue;
+		records[id] = {
+			unit: id,
+			lane: rec.lane,
+			sha: rec.sha,
+			extra: rec.extra || "",
+			...rec.subject ? { subject: rec.subject } : {}
+		};
+	}
 	phase("Implement");
 	const chain = ONE_LANE ? null : (async () => {
 		for (let i = 0; i < plan.prs.length; i++) {
 			await until(() => plan.prs[i].units.every((id) => records[id]));
 			const pr = plan.prs[i];
+			const dp = input.donePrs?.[pr.id];
+			if (dp && i < plan.prs.length - 1) {
+				adoptPr(pr, i, dp.commits);
+				bump();
+				continue;
+			}
 			prStarted.add(pr.id);
 			let ok = false;
 			try {

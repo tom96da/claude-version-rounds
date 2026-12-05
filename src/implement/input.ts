@@ -57,6 +57,13 @@ export interface DoneUnit {
   extra?: unknown;
   /** The subject of the commit. */
   subject?: string;
+  /** The step to resume the unit at, with its commit already on the lane; absent when finished. */
+  at?: "review" | "checks" | "record";
+}
+
+/** A PR of an earlier run. */
+export interface DonePr {
+  commits: { unit: string; sha: string; message: string }[];
 }
 
 /** The project rules each role reads, by role. */
@@ -135,6 +142,8 @@ export interface ImplementArgs {
   prs: Pr[];
   /** The units that already have a commit. */
   done?: Record<string, DoneUnit>;
+  /** The PRs that an earlier run built and reviewed; never the last PR (the whole review needs its stage). */
+  donePrs?: Record<string, DonePr>;
   /** The designs, with their chapters in the goal file. */
   designs?: { file: string; chapter: string }[];
   /** The project rules of the roles. */

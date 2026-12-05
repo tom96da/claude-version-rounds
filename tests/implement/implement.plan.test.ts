@@ -446,3 +446,28 @@ test("the earlier decisions and the accepted departures reach a prompt sorted", 
     ),
   ).toBe(true);
 });
+
+test("a PR of an earlier run is taken as built and the PR above it goes on from its branch", async () => {
+  const done = (id: string) => ({ lane: "W1", sha: `sha-${id}`, subject: `msg ${id}`, extra: "" });
+  const run = await runImplement({
+    table: planTable(),
+    args: {
+      done: { "P-1": done("P-1"), "P-2": done("P-2") },
+      donePrs: {
+        PR1: {
+          commits: [
+            { unit: "P-1", sha: "sha-P-1", message: "m" },
+            { unit: "P-2", sha: "sha-P-2", message: "m" },
+          ],
+        },
+      },
+    },
+  });
+  expectEveryImplementCheck(run);
+  const ls = labels(run);
+  expect(ls).not.toContain("integrate PR1");
+  expect(ls).toContain("integrate PR2");
+  expect(ls.some((l) => l.startsWith("impl P-1"))).toBe(false);
+  expect(promptOf(run, "integrate PR2")).toContain("feature/m-1");
+  expect(run.out?.prs.find((p) => p.pr === "PR1")?.integrated).toBe(true);
+});

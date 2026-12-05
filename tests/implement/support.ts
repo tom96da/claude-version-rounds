@@ -341,6 +341,7 @@ function defaults(run: {
     { on: /^check units\.json$/, reply: { ok: true, errors: [], warnings: [] } },
     { on: /^(feedback|notice|advicelog|baseline check|worktree)/, reply: { ok: true, note: "" } },
     { on: /^head /, reply: { ok: true, note: "head0" } },
+    { on: /^resume /, reply: { ok: true, note: "parent0", detail: ["a.rs"] } },
     {
       on: /^guard start$/,
       reply: {

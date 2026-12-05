@@ -17,7 +17,7 @@ import { checkLoop, nextCheckSeq } from "./checks.ts";
 import { cleanupLanes } from "./cleanup.ts";
 import { BASE, DIR, P, REPO, ROOT, TOOLS } from "./config.ts";
 import { args } from "./input.ts";
-import { STAGE_WT, cleaned, held, integrate, prOutcome, stageOf } from "./integrate.ts";
+import { STAGE_WT, adoptPr, cleaned, held, integrate, prOutcome, stageOf } from "./integrate.ts";
 import { laneRuns, refusedRewinds, schedule } from "./lanes.ts";
 import { ONE_LANE, lanes, plan, planWarnings } from "./plan.ts";
 import { errText, guardAtStart } from "./recovery.ts";
@@ -51,7 +51,9 @@ export async function main() {
   await guardAtStart();
 
   // 3. the units, one chain per lane
-  for (const [id, rec] of Object.entries(args.done || {}))
+  for (const [id, rec] of Object.entries(args.done || {})) {
+    // a unit with a resume point is run again from that step, so it has no record yet
+    if (rec.at) continue;
     records[id] = {
       unit: id,
       lane: rec.lane,
@@ -59,6 +61,7 @@ export async function main() {
       extra: rec.extra || "",
       ...(rec.subject ? { subject: rec.subject } : {}),
     };
+  }
   phase("Implement");
   // with several lanes the PRs are integrated one after another, each when all of its units (in
   // the live plan) are done
@@ -68,6 +71,12 @@ export async function main() {
         for (let i = 0; i < plan.prs.length; i++) {
           await until(() => plan.prs[i].units.every((id) => records[id]));
           const pr = plan.prs[i];
+          const dp = args.donePrs?.[pr.id];
+          if (dp && i < plan.prs.length - 1) {
+            adoptPr(pr, i, dp.commits);
+            bump();
+            continue;
+          }
           prStarted.add(pr.id);
           let ok: Awaited<ReturnType<typeof integrate>> = false;
           try {

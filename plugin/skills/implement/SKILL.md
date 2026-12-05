@@ -54,15 +54,17 @@ holds only the longest unchanged prefix. Build `done` from what the run left ins
 2. Run `node ${CLAUDE_PLUGIN_ROOT}/tools/make-done.mjs <outDir>/units.json <root> --base <base>
    --journal <journal>... [--done <outDir>/impl-done.json]`. It reads the journals (a unit is done
    when its `record` and `clean` have a result) and the lane branches (the commit of a unit is the
-   one with its recorded subject), and changes nothing.
-3. Write its `done` to `<outDir>/impl-done.json` and into `impl-args.json` as `done`. Keep the
+   one with its recorded subject), and changes nothing. A committed unit that went no further
+   carries `at`, the step it resumes at; a PR the earlier run finished comes in `donePrs`.
+3. Write its `done` and `donePrs` to `<outDir>/impl-done.json` and into `impl-args.json`. Keep the
    `extra` of a unit as the tool leaves it unless a note says a submodule commit of the unit sits
    below its commit: then set `extra` to `<parent>..<last of those commits>`.
-4. A lane in `unfinished` holds commits above its last finished unit: a unit that was committed
-   but did not finish its review or its gates. Tell the user the lane, the commits and the
-   `git status` of its worktree, and ask before anything is changed. With the user's word, save
-   the uncommitted edits as a patch, keep the commits on a `backup-rewind-<unit>` branch and reset
-   the lane to the last finished commit. Leave the unit out of `done`.
+4. A lane in `unfinished` holds commits above its last finished or resumable unit, and a unit
+   with `at` resumes only when its commit is the head of its lane. Tell the user the lane, the
+   commits and the `git status` of its worktree, and ask before anything is changed. With the
+   user's word, save the uncommitted edits as a patch, keep the commits on a
+   `backup-rewind-<unit>` branch and reset the lane to that commit. A resume at `review` has lost
+   the deviations the implementer declared.
 5. Write what was done, as a dated entry, into `FEEDBACK.md` of the version (the finished units
    with their lanes, the rewound commits and their backups), since every agent reads it.
 
