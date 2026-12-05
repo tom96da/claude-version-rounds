@@ -39,8 +39,32 @@ does not exist.
 6. Check `ListAgents` for agents that still run, and that no other `Workflow` run is active. Check
    `git worktree list`, `git branch --list 'lane/<version>/*' 'backup*'` and the branches of `prs`
    for what an earlier run of this version left. A fresh run fails on any of them. Report what is
-   left and stop. The user decides to resume or to remove it.
+   left and stop. The user decides to resume (see "Resuming an earlier run") or to remove it.
 7. Check the free disk space. A full disk truncates the last line of the run's journal.
+
+## Resuming an earlier run
+
+Only when the user asks for it in so many words. The journal of a stopped run rarely serves a
+resumed run, because the calls of the lanes start in a different order each time and the cache
+holds only the longest unchanged prefix. Build `done` from what the run left instead:
+
+1. Find the journal of every earlier run of this version, `subagents/workflows/<run id>/journal.jsonl`
+   under the transcript directory that `Workflow` returned, and the `<outDir>/impl-done.json` of the
+   last resume if it exists.
+2. Run `node ${CLAUDE_PLUGIN_ROOT}/tools/make-done.mjs <outDir>/units.json <root> --base <base>
+   --journal <journal>... [--done <outDir>/impl-done.json]`. It reads the journals (a unit is done
+   when its `record` and `clean` have a result) and the lane branches (the commit of a unit is the
+   one with its recorded subject), and changes nothing.
+3. Write its `done` to `<outDir>/impl-done.json` and into `impl-args.json` as `done`. Keep the
+   `extra` of a unit as the tool leaves it unless a note says a submodule commit of the unit sits
+   below its commit: then set `extra` to `<parent>..<last of those commits>`.
+4. A lane in `unfinished` holds commits above its last finished unit: a unit that was committed
+   but did not finish its review or its gates. Tell the user the lane, the commits and the
+   `git status` of its worktree, and ask before anything is changed. With the user's word, save
+   the uncommitted edits as a patch, keep the commits on a `backup-rewind-<unit>` branch and reset
+   the lane to the last finished commit. Leave the unit out of `done`.
+5. Write what was done, as a dated entry, into `FEEDBACK.md` of the version (the finished units
+   with their lanes, the rewound commits and their backups), since every agent reads it.
 
 ## The call
 

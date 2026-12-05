@@ -252,6 +252,9 @@ Optional keys of a run, besides the limits of the project file:
 - `base`: the branch the lanes start from, `main` by default.
 - `done`: the units of an earlier run that have commits, `{"<unit>": {lane, sha, extra,
   subject}}`. They are not run again. Without `subject` the PR check expects the unit's `title`.
+  `tools/make-done.mjs` builds it from the journals of the earlier runs and the lane branches; the
+  skill describes the steps. A unit that is not a commit unit (kind measure or task) is not in
+  `done` and runs again.
 - `ledger`: another path for the decision record.
 - `benchFrom`: the bench app of an earlier version, copied when `<outDir>/bench` does not exist.
 - `benchAlone`: `true` gives the bench the whole machine, unpinned from `benchCpus`.
