@@ -11,10 +11,19 @@ CHANGELOG RULES. Read them after this file.
 - **The units**: the id, the design and its section, the files that the unit touches, `needs` (the units whose code it needs),
   `after` (units that should finish first without a code need), the commands of the checks, the requests that are measured
   first, the kind, and `model`.
-- **The lanes**: a lane is a feature, and a PR is a feature. Units that depend on each other go into one lane as a chain. A lane
-  with one unit has a reason (a feature that has one unit). A dependency on a unit of another lane is rare. Where several units
-  need a shared helper, the helper is a first unit of its own and the units that use it follow in the same lane. Parallelism
-  means units without a dependency between them, not many lanes.
+- **The lanes**: a lane is a line of code dependency, not a feature. A PR is a group of similar changes and may hold several
+  lanes. Units that depend on each other stay together as one chain; never cut a chain into lanes that then cherry-pick from each
+  other (a dependent piece of work split into many lanes once became impossible to merge). Where several units need a shared
+  helper, the helper is a first unit of its own and the units that use it follow it.
+- **Parallelism**: run in parallel the parts that have no dependency between them and can be implemented at the same time, and only
+  those. Two units with no `needs` and no `after` between them, directly or through other units, have no reason to wait for each
+  other: put them in different lanes, or in different `branch` names of one lane when they join again soon. Do not order units
+  one after another for the look of an order. Do not add lanes either; a lane without a reason is a cost.
+- **The limits are a hint**: the prompt may give the number of agents and of code-running agents that the implementation round is
+  expected to have. Use them as a rough size of the useful parallelism, never as a target. Do not stretch or cut the plan to fit
+  the numbers; the plan must be undistorted by them, and the implementation stays correct whatever they are.
+- **The report of the plan**: write into the units file the length of the longest chain of dependencies (the critical path) and the
+  number of units that can run at once at each step; the check prints both.
 - **The order**: the order of the lanes, of the units of a lane and of the PRs. A lane that other lanes need comes first. The
   lane order is topological: a lane never waits (by `needs` or by `after`) for a unit of a lane that comes after it (the check
   refuses it), and the plan never
