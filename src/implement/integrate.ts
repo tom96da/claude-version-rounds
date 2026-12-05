@@ -75,7 +75,15 @@ export interface Snap {
 
 /** How a line gets the commits of other lanes that its unit needs. */
 type FetchPlan =
-  | { onto: string; holds: string[]; what: string; pr?: number; none?: undefined }
+  | {
+      onto: string;
+      holds: string[];
+      what: string;
+      pr?: number;
+      /** The commits of other lanes that go onto the new base, below the commits of the line. */
+      pick?: Picked[];
+      none?: undefined;
+    }
   | { none: string[]; pr?: undefined };
 
 /**
@@ -440,8 +448,13 @@ export function missingOf(u: Unit, line: string) {
 
 /**
  * How a line gets the commits it misses. The line's own commits are rebased onto the needed commit
- * that holds all of them; when none does, onto the PR branch that holds them once its stage has run
- * (the unit waits for it before it takes a unit slot); otherwise the decision agent decides.
+ * that holds what the line holds already and most of what it misses, and the commits of the other
+ * missing units are picked onto that base, below the line's own commits, so the unit does not wait.
+ * When no needed commit holds what the line holds already, the line is rebased onto the PR branch
+ * that holds them once its stage has run (the unit waits for it before it takes a unit slot);
+ * otherwise the decision agent decides. A picked copy is a commit of the line that no record names;
+ * the PR chain replays only the recorded commits of a lane onto the tip of the PR below, where the
+ * original is, and leaves the copy out.
  *
  * @param u - the unit
  * @param line - its line
@@ -452,13 +465,29 @@ export function fetchPlan(u: Unit, line: string): FetchPlan | null {
   const miss = missingOf(u, line);
   if (!miss.length) return null;
   const all = [...miss, ...coveredOf(line), ...keptOf(u)];
-  const y = miss.find((id) => all.every((x) => x === id || needClosure(unitById[id]).has(x)));
-  if (y)
+  const held = [...coveredOf(line), ...keptOf(u)];
+  const holdsOf = (id: string) => new Set([id, ...needClosure(unitById[id])]);
+  const heldOf = (id: string) => miss.filter((x) => holdsOf(id).has(x)).length;
+  // the base holds what the line holds already, or the line would lose it; of those it holds the
+  // most of what is missing
+  let y: string | undefined;
+  for (const id of miss)
+    if (held.every((x) => holdsOf(id).has(x)) && (y === undefined || heldOf(id) > heldOf(y)))
+      y = id;
+  if (y !== undefined) {
+    const h = holdsOf(y);
+    // the others, a unit after the units it needs
+    const pick = miss
+      .filter((x) => !h.has(x))
+      .sort((a, b) => needClosure(unitById[a]).size - needClosure(unitById[b]).size)
+      .map((unit) => ({ unit, sha: records[unit].sha }));
     return {
       onto: String(records[y].sha),
-      holds: [y, ...needClosure(unitById[y])],
+      holds: [...h, ...pick.map((p) => p.unit)],
       what: `the commit of ${y}`,
+      ...(pick.length ? { pick } : {}),
     };
+  }
   const p = Math.max(...all.map(prIndexOf));
   const own = prIndexOf(u.id) < 0 ? Infinity : prIndexOf(u.id);
   if (p >= 0 && p < own)
@@ -495,7 +524,7 @@ export async function fetchLine(u: Unit, line: string): Promise<LineResult> {
   const head = recordedHead(u.lane, u.id);
   if (f.none || (f.pr !== undefined && prOutcome[f.pr] === "failed"))
     return {
-      what: `${u.id} needs ${missingOf(u, line).join(", ")} of other lanes, and ${f.none ? "no commit of them holds all of them on one line" : `the PR ${plan.prs[Number(f.pr)].id} that would hold them was not built`}`,
+      what: `${u.id} needs ${missingOf(u, line).join(", ")} of other lanes, and ${f.none ? "no commit of them holds what the line holds already" : `the PR ${plan.prs[Number(f.pr)].id} that would hold them was not built`}`,
       at: head,
     };
   const ids =
@@ -510,11 +539,14 @@ export async function fetchLine(u: Unit, line: string): Promise<LineResult> {
   snapshot(u.id, u.lane);
   const wt = wtOf(line);
   const from = own.length ? `${own[0].sha}^` : head;
+  const pickText = f.pick
+    ? `Pick these commits of other lanes onto the new base first, in this order, and put the commits of the line on the last of them; report each picked commit with its unit and its new sha: ${JSON.stringify(f.pick)}. `
+    : "";
   const g = await integrator(
     `integrate ${u.id} rebase`,
     "a dependency on another lane",
     wt,
-    `The line: ${wt} (branch lane/${args.version}/${line}). The new base: ${f.what}, ${f.onto}. The old base: ${from}. The commits of the line that are already there, in their order: ${JSON.stringify(own)}.`,
+    `The line: ${wt} (branch lane/${args.version}/${line}). The new base: ${f.what}, ${f.onto}. The old base: ${from}. ${pickText}The commits of the line that are already there, in their order: ${JSON.stringify(own)}.`,
     u.id,
     u.lane,
   );
@@ -523,12 +555,18 @@ export async function fetchLine(u: Unit, line: string): Promise<LineResult> {
       what: `the rebase of ${line} onto ${f.what} before ${u.id} failed: ${g ? g.unsolved || g.note : "no answer"}`,
       at: head,
     };
+  const top = f.pick ? newOf(g, f.pick[f.pick.length - 1].unit) : f.onto;
+  if (!top)
+    return {
+      what: `the integrator gave no new commit for ${f.pick?.[f.pick.length - 1]?.unit} that it picked below ${u.id}`,
+      at: head,
+    };
   const r = await remap(`remap ${u.id} rebase`, u, wt, {
-    below: f.onto,
+    below: top,
     units: own.map((p) => ({ unit: p.unit, old: p.sha, new: newOf(g, p.unit) })),
   });
   if (r.error) return { stop: r.error };
-  baseOf[line] = r.below || f.onto;
+  baseOf[line] = r.below || top;
   for (const id of f.holds) coveredOf(line).add(id);
   if (own.length) {
     const e = await afterIntegration(u, "rebase", line, baseOf[line], own, g);

@@ -343,27 +343,11 @@ test("without a root the design files are read from the working directory", asyn
   expect(r).toMatchObject({ ok: true, errors: [], warnings: [] });
 });
 
-test("a unit whose units of other lanes are not on one line gives one warning for its line", async () => {
+test("a unit that needs units of two other lanes gives no warning of a line", async () => {
   const r = await check([
     unit("B-1", "W1"),
     unit("C-1", "W2"),
     unit("A-1", "W3", { needs: ["B-1", "C-1"] }),
-    unit("A-2", "W3"),
   ]);
-  const apart = r.warnings.filter((w) => w.includes("not on one line"));
-  expect(apart, JSON.stringify(r)).toEqual([
-    "A-1 (lane W3) needs units of other lanes that are not on one line (B-1, C-1): it waits for the PR branch that holds them all, or goes to the decision agent",
-  ]);
-});
-
-test("units of other lanes of which one holds the others give no warning of a line", async () => {
-  const r = await check([
-    unit("B-1", "W1"),
-    unit("C-1", "W2", { needs: ["B-1"] }),
-    unit("A-1", "W3", { needs: ["B-1", "C-1"] }),
-  ]);
-  expect(
-    r.warnings.some((w) => w.includes("not on one line")),
-    JSON.stringify(r),
-  ).toBe(false);
+  expect(r.warnings.filter((w) => w.includes("PR branch"))).toEqual([]);
 });

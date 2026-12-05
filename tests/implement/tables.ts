@@ -148,3 +148,10 @@ export const startedTable = (): Table => ({
   ],
   units: [unit("B-1", "WB"), unit("A-1", "WA"), unit("A-2", "WA", { needs: ["B-1"] })],
 });
+
+/** A-1 needs B-1 and C-1 of two other lanes, and no one of them holds the other. */
+export const twoLinesTable = (): Table => ({
+  version: "vmocktwolines",
+  prs: [{ id: "PR1", branch: "feature/two-lines", units: ["B-1", "C-1", "A-1"] }],
+  units: [unit("B-1", "WB"), unit("C-1", "WC"), unit("A-1", "WA", { needs: ["B-1", "C-1"] })],
+});

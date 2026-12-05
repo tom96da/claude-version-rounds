@@ -257,15 +257,6 @@ if (!errors.some((e) => e.includes("circular"))) for (const u of t.units) {
 	if (u.kind !== "commit" || !seen.has(u.id)) continue;
 	for (const n of anc(u.id)) if (seen.has(n) && prOrder.get(seen.get(n)) > prOrder.get(seen.get(u.id))) err(`${u.id} (${seen.get(u.id)}) depends on ${n}, which is in the later ${seen.get(n)}`);
 }
-if (!errors.some((e) => e.includes("circular"))) {
-	const others = (u) => [...anc(u.id)].filter((n) => byId.get(n).lane !== u.lane && byId.get(n).kind === "commit").sort((x, y) => x < y ? -1 : x > y ? 1 : 0);
-	const apart = (s) => s.length > 1 && !s.some((y) => s.every((x) => x === y || anc(y).has(x)));
-	for (const u of t.units) {
-		const s = others(u);
-		if (!apart(s) || prevInLane.get(u.id).some((p) => others(byId.get(p)).join() === s.join())) continue;
-		warnings.push(`${u.id} (lane ${u.lane}) needs units of other lanes that are not on one line (${s.join(", ")}): it waits for the PR branch that holds them all, or goes to the decision agent`);
-	}
-}
 const branches = t.prs.map((pr) => pr.branch);
 for (const b of new Set(branches.filter((b, i) => branches.indexOf(b) !== i))) err(`the branch name ${b} is used by two PRs`);
 const shared = new Set(t.sharedFiles ?? []);

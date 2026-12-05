@@ -9,7 +9,14 @@ import { cleanupCommands, expectEveryImplementCheck } from "./checks.ts";
 import { built, callOf, isExec, isHeavy, labels, promptOf, unitJson } from "./facts.ts";
 import { REPO, removeTemps, runImplement } from "./support.ts";
 import type { ImplementRun } from "./support.ts";
-import { forkTable, planTable, queueTable, startedTable, valveTable } from "./tables.ts";
+import {
+  forkTable,
+  planTable,
+  queueTable,
+  startedTable,
+  twoLinesTable,
+  valveTable,
+} from "./tables.ts";
 
 afterAll(removeTemps);
 
@@ -280,6 +287,20 @@ test("a rebase onto a PR whose stage started replays none of its commits", async
     labels(run).indexOf("point PR2 after"),
   );
   expect(labels(run)).not.toContain("consult A-2");
+  expect(integrated(run)).not.toContain(false);
+});
+
+test("a unit that needs two lanes is rebased onto one and picks the other, without waiting for a PR", async () => {
+  const run = await runImplement({ table: twoLinesTable() });
+  expectEveryImplementCheck(run);
+  const prompt = promptOf(run, "integrate A-1 rebase");
+  expect(prompt).toMatch(/The new base: the commit of [BC]-1, sha-[BC]-1'*\./);
+  expect(prompt).toMatch(/Pick these commits of other lanes onto the new base first/);
+  expect(prompt.match(/\{"unit":"[BC]-1","sha":"sha-[BC]-1'*"\}/g)).toHaveLength(1);
+  expect(labels(run)).not.toContain("consult A-1");
+  expect(labels(run).indexOf("integrate A-1 rebase")).toBeLessThan(
+    labels(run).indexOf("integrate PR1"),
+  );
   expect(integrated(run)).not.toContain(false);
 });
 

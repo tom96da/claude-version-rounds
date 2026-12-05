@@ -3661,12 +3661,24 @@ function fetchPlan(u, line) {
 		...coveredOf(line),
 		...keptOf(u)
 	];
-	const y = miss.find((id) => all.every((x) => x === id || needClosure(unitById[id]).has(x)));
-	if (y) return {
-		onto: String(records[y].sha),
-		holds: [y, ...needClosure(unitById[y])],
-		what: `the commit of ${y}`
-	};
+	const held = [...coveredOf(line), ...keptOf(u)];
+	const holdsOf = (id) => /* @__PURE__ */ new Set([id, ...needClosure(unitById[id])]);
+	const heldOf = (id) => miss.filter((x) => holdsOf(id).has(x)).length;
+	let y;
+	for (const id of miss) if (held.every((x) => holdsOf(id).has(x)) && (y === void 0 || heldOf(id) > heldOf(y))) y = id;
+	if (y !== void 0) {
+		const h = holdsOf(y);
+		const pick = miss.filter((x) => !h.has(x)).sort((a, b) => needClosure(unitById[a]).size - needClosure(unitById[b]).size).map((unit) => ({
+			unit,
+			sha: records[unit].sha
+		}));
+		return {
+			onto: String(records[y].sha),
+			holds: [...h, ...pick.map((p) => p.unit)],
+			what: `the commit of ${y}`,
+			...pick.length ? { pick } : {}
+		};
+	}
 	const p = Math.max(...all.map(prIndexOf));
 	const own = prIndexOf(u.id) < 0 ? 1e400 : prIndexOf(u.id);
 	if (p >= 0 && p < own) return {
@@ -3686,7 +3698,7 @@ async function fetchLine(u, line) {
 	if (!f) return null;
 	const head = recordedHead(u.lane, u.id);
 	if (f.none || f.pr !== void 0 && prOutcome[f.pr] === "failed") return {
-		what: `${u.id} needs ${missingOf(u, line).join(", ")} of other lanes, and ${f.none ? "no commit of them holds all of them on one line" : `the PR ${plan.prs[Number(f.pr)].id} that would hold them was not built`}`,
+		what: `${u.id} needs ${missingOf(u, line).join(", ")} of other lanes, and ${f.none ? "no commit of them holds what the line holds already" : `the PR ${plan.prs[Number(f.pr)].id} that would hold them was not built`}`,
 		at: head
 	};
 	const own = (u.branch === void 0 ? histOf[u.lane].filter((id) => inLane(unitById[id])) : plan.units.filter((v) => lineOf(v) === line).map((v) => v.id)).filter((id) => records[id] && records[id].sha && unitById[id].lane === u.lane && !inStartedPr(id)).map((id) => ({
@@ -3696,13 +3708,19 @@ async function fetchLine(u, line) {
 	snapshot(u.id, u.lane);
 	const wt = wtOf(line);
 	const from = own.length ? `${own[0].sha}^` : head;
-	const g = await integrator(`integrate ${u.id} rebase`, "a dependency on another lane", wt, `The line: ${wt} (branch lane/${input.version}/${line}). The new base: ${f.what}, ${f.onto}. The old base: ${from}. The commits of the line that are already there, in their order: ${JSON.stringify(own)}.`, u.id, u.lane);
+	const pickText = f.pick ? `Pick these commits of other lanes onto the new base first, in this order, and put the commits of the line on the last of them; report each picked commit with its unit and its new sha: ${JSON.stringify(f.pick)}. ` : "";
+	const g = await integrator(`integrate ${u.id} rebase`, "a dependency on another lane", wt, `The line: ${wt} (branch lane/${input.version}/${line}). The new base: ${f.what}, ${f.onto}. The old base: ${from}. ${pickText}The commits of the line that are already there, in their order: ${JSON.stringify(own)}.`, u.id, u.lane);
 	if (!g || !g.ok) return {
 		what: `the rebase of ${line} onto ${f.what} before ${u.id} failed: ${g ? g.unsolved || g.note : "no answer"}`,
 		at: head
 	};
+	const top = f.pick ? newOf(g, f.pick[f.pick.length - 1].unit) : f.onto;
+	if (!top) return {
+		what: `the integrator gave no new commit for ${f.pick?.[f.pick.length - 1]?.unit} that it picked below ${u.id}`,
+		at: head
+	};
 	const r = await remap(`remap ${u.id} rebase`, u, wt, {
-		below: f.onto,
+		below: top,
 		units: own.map((p) => ({
 			unit: p.unit,
 			old: p.sha,
@@ -3710,7 +3728,7 @@ async function fetchLine(u, line) {
 		}))
 	});
 	if (r.error) return { stop: r.error };
-	baseOf[line] = r.below || f.onto;
+	baseOf[line] = r.below || top;
 	for (const id of f.holds) coveredOf(line).add(id);
 	if (own.length) {
 		const e = await afterIntegration(u, "rebase", line, baseOf[line], own, g);

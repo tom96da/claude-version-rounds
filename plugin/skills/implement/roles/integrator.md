@@ -11,7 +11,11 @@ the slots written in capitals below: INTEGRATION METHOD and COMMIT RULES. Read t
   table. Bring them into the lane in that order, by the INTEGRATION METHOD for a join.
 - **Dependency on another lane**: the prompt names the lane and the commit of the unit that it needs. Bring the commits of the
   lane that are already there onto that commit, by the INTEGRATION METHOD for a dependency. The base is that commit, never the
-  head of the other lane.
+  head of the other lane. When the prompt also lists commits to pick, they are commits of other lanes that the unit needs and
+  the base does not hold. Cherry-pick them onto the base first, in the order given, and put the commits of the lane on the last
+  one. Report each picked commit with its unit and its new sha. A picked commit is a copy that no unit record names; it stays
+  below the commits of the lane until the PR chain, which brings only the commits of the lane onto the tip of the PR below,
+  where the original is.
 - **The PR chain**: before the stage of a PR the prompt names its commits, lane segment by lane segment in the order of its
   units, and the final tip of the PR below. Bring each segment onto the tip by the INTEGRATION METHOD for a dependency, so that
   the PR's commits sit in one line on the PR below; each lane branch moves with its commits, the later ones included. Then
