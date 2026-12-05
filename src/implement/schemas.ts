@@ -258,10 +258,26 @@ export const INTEGRATE_SCHEMA = {
         required: ["file", "resolution", "beyondMarkers"],
       },
     },
+    specConflicts: {
+      type: "array",
+      description:
+        "conflicts whose two designed behaviours cannot both be kept, which you resolved by keeping the behaviour of the base",
+      items: {
+        type: "object",
+        properties: {
+          file: STR,
+          behaviours: {
+            type: "string",
+            description: "both behaviours, the unit of each, and the one the resolution keeps",
+          },
+        },
+        required: ["file", "behaviours"],
+      },
+    },
     unsolved: {
       type: "string",
       description:
-        "a conflict whose two behaviours cannot both be kept: both sides and why; empty otherwise",
+        "why the integration could not be finished at all (the tree is restored from the backup); empty otherwise",
     },
     note: STR,
   },

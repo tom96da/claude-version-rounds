@@ -1442,9 +1442,24 @@ const INTEGRATE_SCHEMA = {
 				]
 			}
 		},
+		specConflicts: {
+			type: "array",
+			description: "conflicts whose two designed behaviours cannot both be kept, which you resolved by keeping the behaviour of the base",
+			items: {
+				type: "object",
+				properties: {
+					file: STR,
+					behaviours: {
+						type: "string",
+						description: "both behaviours, the unit of each, and the one the resolution keeps"
+					}
+				},
+				required: ["file", "behaviours"]
+			}
+		},
 		unsolved: {
 			type: "string",
-			description: "a conflict whose two behaviours cannot both be kept: both sides and why; empty otherwise"
+			description: "why the integration could not be finished at all (the tree is restored from the backup); empty otherwise"
 		},
 		note: STR
 	},
@@ -3482,6 +3497,7 @@ async function cleanStep(tag, unitId, lane, mode) {
 }
 
 // src/implement/integrate.ts
+const specNotes = {};
 const covered = {};
 const snaps = {};
 let snapSeq = 0;
@@ -3523,11 +3539,24 @@ async function integrator(label, job, wt, data, fb, lane) {
 	let g = await call("sonnet", integratePrompt(job, wt, data, fb), opts);
 	await guard(label, lane, "Integrate");
 	if (g && !g.ok && String(g.unsolved || "").trim()) {
-		g = await call("opus", `${integratePrompt(job, wt, data, fb)}\nA Sonnet integrator could not keep both behaviours of a conflict: ${g.unsolved}`, {
+		g = await call("opus", `${integratePrompt(job, wt, data, fb)}\nA Sonnet integrator could not finish the integration: ${g.unsolved}`, {
 			...opts,
 			label: `${label} opus`
 		});
 		await guard(`${label} opus`, lane, "Integrate");
+	}
+	if (g && g.ok) for (const c of g.specConflicts || []) {
+		const q = {
+			unit: fb,
+			question: `Integration (${job}): the designs conflict in ${c.file}`
+		};
+		const d = {
+			decision: `${c.behaviours} (the review that follows repairs it)`,
+			basis: "the resolution of the integrator",
+			citations: [],
+			measurements: []
+		};
+		judged("integration", fb, q.question, d.decision, d, await appendLedger(`ledger ${q.unit}`, "Decide", q.unit, q.question, d));
 	}
 	if (g && g.ok) for (const c of g.conflicts || []) {
 		const q = {
@@ -3570,6 +3599,7 @@ async function remap(label, u, wt, input) {
 }
 async function afterIntegration(u, tag, line, below, picked, g) {
 	const beyond = (g.conflicts || []).filter((c) => c.beyondMarkers);
+	const spec = g.specConflicts || [];
 	const design = [...new Set([u, ...picked.map((p) => unitById[p.unit])].map((v) => v.design))].join(", ");
 	const site = {
 		id: `${u.id}-${tag}`,
@@ -3581,12 +3611,12 @@ async function afterIntegration(u, tag, line, below, picked, g) {
 		design,
 		phase: "Integrate"
 	};
-	if (beyond.length) await reviewStage({
+	if (beyond.length || spec.length) await reviewStage({
 		...site,
 		kind: tag,
 		first: "sonnet",
 		label: site.id,
-		diff: `the commits ${below}..HEAD of this worktree after the ${tag}, above all the conflict resolutions beyond the markers: ${JSON.stringify(beyond)}`,
+		diff: `the commits ${below}..HEAD of this worktree after the ${tag}, above all the conflict resolutions beyond the markers: ${JSON.stringify(beyond)}${spec.length ? `, and the conflicts between two designs, which the integrator resolved by keeping the behaviour of the base so that the other design's behaviour is missing or broken (report each as a finding that the fixer repairs, so that both designs hold): ${JSON.stringify(spec)}` : ""}`,
 		where: `The commits under review are ${below}..HEAD after the ${tag}.`
 	});
 	const uc = await checkLoop({
@@ -3733,7 +3763,7 @@ async function fetchLine(u, line) {
 	if (own.length) {
 		const e = await afterIntegration(u, "rebase", line, baseOf[line], own, g);
 		if (e) return { stop: e };
-	}
+	} else if (g.specConflicts?.length) specNotes[u.id] = JSON.stringify(g.specConflicts);
 	return null;
 }
 function stageOf() {
@@ -3787,7 +3817,8 @@ async function chainPr(pr, segs) {
 	STAGE_TARGET = targetOf(last);
 	return {
 		error: "",
-		conflicts: g.conflicts || []
+		conflicts: g.conflicts || [],
+		specConflicts: g.specConflicts || []
 	};
 }
 async function integrate(pr, index) {
@@ -3814,6 +3845,7 @@ async function integrate(pr, index) {
 	await copyFor(pr.id, "Integrate");
 	const design = [...new Set(pr.units.map((id) => unitById[id].design))].join(", ");
 	let conflicts = [];
+	let spec = [];
 	if (!ONE_LANE) {
 		const r = await chainPr(pr, segs);
 		if (r.error) {
@@ -3837,6 +3869,7 @@ async function integrate(pr, index) {
 			return c.choice === "skip" ? "skipped" : false;
 		}
 		conflicts = r.conflicts || [];
+		spec = r.specConflicts || [];
 	}
 	const lastRec = units[units.length - 1];
 	const point = (when) => unitCommit(`point ${pr.id} ${when}`, "Integrate", `point ${STAGE_WT} ${pr.branch}`, {
@@ -3899,7 +3932,7 @@ async function integrate(pr, index) {
 		wt: stage.wt,
 		target: stage.target,
 		base: prevBranch,
-		diff: `the PR ${pr.id}: the commits ${prevBranch}..HEAD of this worktree (git diff ${prevBranch}..HEAD; ${pr.branch} points at its head)`,
+		diff: `the PR ${pr.id}: the commits ${prevBranch}..HEAD of this worktree (git diff ${prevBranch}..HEAD; ${pr.branch} points at its head)${spec.length ? `. The integrator of the PR chain resolved conflicts between two designs by keeping the behaviour of the base, so that the other design's behaviour is missing or broken; report each as a finding that the fixer repairs, so that both designs hold: ${JSON.stringify(spec)}` : ""}`,
 		where: `The PR under review is ${pr.id}: the commits ${prevBranch}..HEAD, checked out in this worktree. Its head is the last commit of the PR; the branch ${pr.branch} is moved to it after the review.`,
 		design,
 		known: first.diagnosed.length ? first.diagnosed : first.red.length ? first.red : null,
@@ -3946,6 +3979,7 @@ async function integrate(pr, index) {
 		branch: pr.branch,
 		integrated: true,
 		conflicts: g.conflicts,
+		...spec.length ? { specConflicts: spec } : {},
 		commits: g.commits,
 		redSteps: after.red,
 		opusHeavyFindings: opus.heavyFirst
@@ -4377,7 +4411,7 @@ async function runUnit(u) {
 ${readingText(readList("implementer", u.id), u.id)}
 Read the design ${u.design}, section ${u.section}, whole, and the entry of the unit in ${DIR}/UNITS.md. The unit: ${JSON.stringify(u)}.
 ${measureNote}
-${rewound[u.id] ? `This unit is done again after a rewind: ${rewound[u.id]}. Its earlier work is saved in ${DIR}/rescued/ (rewind-${slug(u.id)}-*).\n` : ""}${answers.length ? "Decisions and advice already given to you (follow them and do not ask a question that they answer again; continue the work from the files as you left them): " + JSON.stringify(answers) : ""}
+${specNotes[u.id] ? `The integration before this unit met conflicts between two designs and kept the behaviour of the base, so the other design's behaviour is missing or broken in the tree you start from: ${specNotes[u.id]}. Build the unit so that both designs hold; declare every path you change for it outside ${JSON.stringify(u.files)} in outsideFiles.\n` : ""}${rewound[u.id] ? `This unit is done again after a rewind: ${rewound[u.id]}. Its earlier work is saved in ${DIR}/rescued/ (rewind-${slug(u.id)}-*).\n` : ""}${answers.length ? "Decisions and advice already given to you (follow them and do not ask a question that they answer again; continue the work from the files as you left them): " + JSON.stringify(answers) : ""}
 Build the unit as the design says. ${P.standards.what} are in the submodules of ${REPO}/${P.standards.dir}; when one that you need is missing, list it in neededSpecs (path under ${P.standards.dir}/, url, reason) and go on. ${ENV(targetOf(line))}. Run ${P.formatCommands.join(" and ")} before you finish (a file of an earlier commit that a formatter changes is yours to leave: say so in outsideFiles), keep zero warnings, run the tests and checks of the files you touched and these commands: ${JSON.stringify(u.checks)}. Run no git command and start no agent. Return noChange true, with the reason in noChangeReason, only when the unit needs no change at all, and only after you tried to make the problem happen in more than one way (an Opus agent audits that claim). Follow the design. When you build something in another way than the design says, declare it in designDeviations (what, the section, the reason, the evidence: a test that shows the same behaviour, a measurement of memory or speed, or why it is simpler); the decision agent accepts it or not. Declare every path outside ${JSON.stringify(u.files)} in outsideFiles with a one-line reason (a section of a design or a line of code). When the design leaves something open and you cannot decide it by the design, the standards or the decision record, do not guess: put it in questions (the question, the context, the options) and stop; you are started again with the answer.
 ${u.kind === "commit" ? "" : "This unit commits nothing: " + (u.kind === "measure" ? "run its measurement and write the results where the design says." : "do the task of the unit.")}
 Final reply: the schema (the commands you ran with their exit codes).`, {

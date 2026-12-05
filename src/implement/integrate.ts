@@ -61,6 +61,13 @@ interface Picked {
   sha?: string;
 }
 
+/**
+ * The conflicts between two designs that the integration before a unit resolved by keeping the
+ * behaviour of the base, for a unit whose line had no commit of its own to review. Its implementer
+ * is told.
+ */
+export const specNotes: Record<string, string> = {};
+
 /** What a join or a rebase recorded before it ran. */
 export interface Snap {
   /** The order of the snapshots. */
@@ -205,11 +212,29 @@ export async function integrator(
   if (g && !g.ok && String(g.unsolved || "").trim()) {
     g = await call(
       "opus",
-      `${integratePrompt(job, wt, data, fb)}\nA Sonnet integrator could not keep both behaviours of a conflict: ${g.unsolved}`,
+      `${integratePrompt(job, wt, data, fb)}\nA Sonnet integrator could not finish the integration: ${g.unsolved}`,
       { ...opts, label: `${label} opus` },
     );
     await guard(`${label} opus`, lane, "Integrate");
   }
+  if (g && g.ok)
+    for (const c of g.specConflicts || []) {
+      const q = { unit: fb, question: `Integration (${job}): the designs conflict in ${c.file}` };
+      const d = {
+        decision: `${c.behaviours} (the review that follows repairs it)`,
+        basis: "the resolution of the integrator",
+        citations: [],
+        measurements: [],
+      };
+      judged(
+        "integration",
+        fb,
+        q.question,
+        d.decision,
+        d,
+        await appendLedger(`ledger ${q.unit}`, "Decide", q.unit, q.question, d),
+      );
+    }
   if (g && g.ok)
     for (const c of g.conflicts || []) {
       const q = { unit: fb, question: `Integration (${job}): a conflict in ${c.file}` };
@@ -297,6 +322,7 @@ export async function afterIntegration(
   g: IntegrateReply,
 ) {
   const beyond = (g.conflicts || []).filter((c) => c.beyondMarkers);
+  const spec = g.specConflicts || [];
   const design = [
     ...new Set([u, ...picked.map((p) => unitById[p.unit])].map((v) => v.design)),
   ].join(", ");
@@ -310,13 +336,17 @@ export async function afterIntegration(
     design,
     phase: "Integrate",
   };
-  if (beyond.length)
+  if (beyond.length || spec.length)
     await reviewStage({
       ...site,
       kind: tag,
       first: "sonnet",
       label: site.id,
-      diff: `the commits ${below}..HEAD of this worktree after the ${tag}, above all the conflict resolutions beyond the markers: ${JSON.stringify(beyond)}`,
+      diff: `the commits ${below}..HEAD of this worktree after the ${tag}, above all the conflict resolutions beyond the markers: ${JSON.stringify(beyond)}${
+        spec.length
+          ? `, and the conflicts between two designs, which the integrator resolved by keeping the behaviour of the base so that the other design's behaviour is missing or broken (report each as a finding that the fixer repairs, so that both designs hold): ${JSON.stringify(spec)}`
+          : ""
+      }`,
       where: `The commits under review are ${below}..HEAD after the ${tag}.`,
     });
   const uc = await checkLoop(
@@ -571,7 +601,7 @@ export async function fetchLine(u: Unit, line: string): Promise<LineResult> {
   if (own.length) {
     const e = await afterIntegration(u, "rebase", line, baseOf[line], own, g);
     if (e) return { stop: e };
-  }
+  } else if (g.specConflicts?.length) specNotes[u.id] = JSON.stringify(g.specConflicts);
   return null;
 }
 
@@ -648,7 +678,7 @@ export async function chainPr(pr: Pr, segs: { lane: string; ids: string[] }[]) {
   stageLane = last;
   STAGE_WT = wtOf(last);
   STAGE_TARGET = targetOf(last);
-  return { error: "", conflicts: g.conflicts || [] };
+  return { error: "", conflicts: g.conflicts || [], specConflicts: g.specConflicts || [] };
 }
 
 /**
@@ -690,6 +720,7 @@ export async function integrate(pr: Pr, index: number) {
   await copyFor(pr.id, "Integrate");
   const design = [...new Set(pr.units.map((id) => unitById[id].design))].join(", ");
   let conflicts: IntegrateReply["conflicts"] = [];
+  let spec: NonNullable<IntegrateReply["specConflicts"]> = [];
   if (!ONE_LANE) {
     const r = await chainPr(pr, segs);
     if (r.error) {
@@ -714,6 +745,7 @@ export async function integrate(pr: Pr, index: number) {
       return c.choice === "skip" ? "skipped" : false;
     }
     conflicts = r.conflicts || [];
+    spec = r.specConflicts || [];
   }
   // the commits of the PR end at the head of the stage worktree, and the branch points at
   // its last commit
@@ -790,7 +822,11 @@ export async function integrate(pr: Pr, index: number) {
     wt: stage.wt,
     target: stage.target,
     base: prevBranch,
-    diff: `the PR ${pr.id}: the commits ${prevBranch}..HEAD of this worktree (git diff ${prevBranch}..HEAD; ${pr.branch} points at its head)`,
+    diff: `the PR ${pr.id}: the commits ${prevBranch}..HEAD of this worktree (git diff ${prevBranch}..HEAD; ${pr.branch} points at its head)${
+      spec.length
+        ? `. The integrator of the PR chain resolved conflicts between two designs by keeping the behaviour of the base, so that the other design's behaviour is missing or broken; report each as a finding that the fixer repairs, so that both designs hold: ${JSON.stringify(spec)}`
+        : ""
+    }`,
     where: `The PR under review is ${pr.id}: the commits ${prevBranch}..HEAD, checked out in this worktree. Its head is the last commit of the PR; the branch ${pr.branch} is moved to it after the review.`,
     design,
     known: first.diagnosed.length ? first.diagnosed : first.red.length ? first.red : null,
@@ -838,6 +874,7 @@ export async function integrate(pr: Pr, index: number) {
     branch: pr.branch,
     integrated: true,
     conflicts: g.conflicts,
+    ...(spec.length ? { specConflicts: spec } : {}),
     commits: g.commits,
     redSteps: after.red,
     opusHeavyFindings: opus.heavyFirst,

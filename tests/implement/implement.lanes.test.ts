@@ -15,6 +15,7 @@ import {
   queueTable,
   startedTable,
   twoLinesTable,
+  unit,
   valveTable,
 } from "./tables.ts";
 
@@ -264,6 +265,55 @@ describe("a fork branch", () => {
     expect(all.indexOf("review F-5-join sonnet 1")).toBeGreaterThan(all.indexOf("remap F-5 join"));
     expect(all).not.toContain("consult F-5");
   });
+});
+
+const specRule = (on: RegExp): Rule => ({
+  on,
+  reply: (c) => ({
+    ok: true,
+    commits: [...c.prompt.matchAll(/\{"unit":"([^"]+)","sha":"([^"]+)"\}/g)].map((m) => ({
+      unit: m[1],
+      old: m[2],
+      new: `${m[2]}'`,
+    })),
+    conflicts: [],
+    specConflicts: [
+      { file: "mods/C-1/src/lib.rs", behaviours: "B-1 reveals at once, C-1 queues; kept B-1" },
+    ],
+    unsolved: "",
+    note: "",
+  }),
+});
+
+test("a conflict between two designs is kept as the base and repaired by the review of the line's commits", async () => {
+  const table = twoLinesTable();
+  table.units.splice(2, 0, unit("A-0", "WA"));
+  table.prs[0]?.units.push("A-0");
+  const run = await runImplement({ table, rules: [specRule(/^integrate A-1 rebase$/)] });
+  expectEveryImplementCheck(run);
+  const all = labels(run);
+  expect(all).toContain("review A-1-rebase sonnet 1");
+  expect(promptOf(run, "review A-1-rebase sonnet 1")).toContain("B-1 reveals at once");
+  expect(all).not.toContain("consult A-1");
+  expect(
+    run.out?.judgments.some(
+      (j) =>
+        j.kind === "integration" &&
+        /kept B-1 \(the review that follows repairs it\)/.test(j.decision),
+    ),
+  ).toBe(true);
+  expect(integrated(run)).not.toContain(false);
+});
+
+test("a conflict between two designs with no commit of the line yet goes to the implementer of the unit", async () => {
+  const run = await runImplement({
+    table: twoLinesTable(),
+    rules: [specRule(/^integrate A-1 rebase$/)],
+  });
+  expectEveryImplementCheck(run);
+  expect(promptOf(run, "impl A-1")).toContain("B-1 reveals at once");
+  expect(labels(run)).not.toContain("consult A-1");
+  expect(integrated(run)).not.toContain(false);
 });
 
 test("a rebase onto a PR whose stage started replays none of its commits", async () => {

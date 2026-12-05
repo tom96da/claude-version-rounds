@@ -36,14 +36,19 @@ the slots written in capitals below: INTEGRATION METHOD and COMMIT RULES. Read t
 - Change only what the conflict needs. When the result needs a change that is not on a conflict marker (a call that no longer
   fits, a moved import), make it and say so: set "beyondMarkers" true and list the paths. The script has that resolution
   reviewed again.
-- When you cannot keep both behaviours, abort the cherry-pick or the rebase, restore the backup and report the conflict with
-  both sides and why they cannot meet. The decision agent decides.
+- When the two designs want behaviours that cannot both be kept in one text, finish the cherry-pick or the rebase anyway: keep the
+  behaviour of the base (the commit that the lane is rebased onto, which the unit depends on) and apply the change of the other
+  commit as far as it fits. Report the conflict in "specConflicts" with the file, both behaviours, the unit of each and the one
+  your text keeps. The script has the result reviewed, and the fixer repairs it so that both designs hold; do not repair it
+  yourself and do not drop a side silently.
+- Abort, restore the backup and report in "unsolved" only when the integration cannot be finished at all (not a conflict of two
+  designs, but a tree that stays broken).
 
 ## What you report
 
 For every commit that you picked or moved: the unit, the old sha, the new sha. For every conflict: the file, a one-line
 description of the resolution and whether it went beyond the markers (with the paths). A conflict whose two behaviours you
-cannot keep goes in "unsolved", with ok false. The script records the new shas with its own tool and appends every resolution
+cannot keep goes in "specConflicts", with ok true; "unsolved" with ok false is only for an integration that could not be finished. The script records the new shas with its own tool and appends every resolution
 to the decision record.
 
 ## What you never do
