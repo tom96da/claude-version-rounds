@@ -28,7 +28,9 @@ try {
 	console.log(JSON.stringify({
 		ok: false,
 		errors: [`cannot read ${file}: ${e.message}`],
-		warnings
+		warnings,
+		criticalPath: [],
+		widths: []
 	}));
 	process.exit(1);
 }
@@ -40,7 +42,9 @@ if (errors.length) {
 	console.log(JSON.stringify({
 		ok: false,
 		errors,
-		warnings
+		warnings,
+		criticalPath: [],
+		widths: []
 	}));
 	process.exit(1);
 }
@@ -78,7 +82,9 @@ if (errors.length) {
 	console.log(JSON.stringify({
 		ok: false,
 		errors,
-		warnings
+		warnings,
+		criticalPath: [],
+		widths: []
 	}));
 	process.exit(1);
 }
@@ -223,7 +229,6 @@ if (laneIndex.size === 1) {
 		prev = last;
 	}
 }
-for (const [lane, list] of laneIndex) if (list.length === 1) warnings.push(`lane ${lane} has one unit (${list[0]}): a lane with a single unit needs a reason`);
 for (const u of t.units) for (const n of u.needs) if (byId.has(n) && byId.get(n).lane !== u.lane) warnings.push(`${u.id} (lane ${u.lane}) needs ${n} of lane ${byId.get(n).lane}: the lane is rebased onto its commit`);
 const prOrder = new Map(t.prs.map((pr, i) => [pr.id, i]));
 const ancestors = {
@@ -277,6 +282,65 @@ if (!errors.some((e) => e.includes("circular"))) for (let i = 0; i < ids.length;
 	for (const f of a.files.filter((x) => b.files.includes(x))) if (shared.has(f)) warnings.push(`${a.id} and ${b.id} both touch the shared file ${f}`);
 	else err(`${a.id} and ${b.id} can run at the same time and both touch ${f}, which is not in sharedFiles`);
 }
+const circular = errors.some((e) => e.includes("circular"));
+if (!circular) {
+	const explicit = /* @__PURE__ */ new Map();
+	const reach = (id) => {
+		const memo = explicit.get(id);
+		if (memo) return memo;
+		const r = /* @__PURE__ */ new Set();
+		explicit.set(id, r);
+		for (const n of [...byId.get(id).needs, ...byId.get(id).after]) {
+			if (!byId.has(n)) continue;
+			r.add(n);
+			for (const a of reach(n)) r.add(a);
+		}
+		return r;
+	};
+	for (const u of t.units) {
+		const [p] = prevInLane.get(u.id);
+		if (p === void 0) continue;
+		const prev = byId.get(p);
+		if (branchOf(u) && branchOf(prev) !== branchOf(u)) continue;
+		if (u.needs.some((n) => byId.has(n) && branchOf(byId.get(n)) && !branchOf(u))) continue;
+		if (reach(u.id).has(p) || prev.lane !== u.lane) continue;
+		warnings.push(`${u.id} (lane ${u.lane}) only follows ${p} by the order of its lane, with no needs or after between them: it could run beside ${p} on another lane or a branch, or it needs the dependency written`);
+	}
+}
+let criticalPath = [];
+let widths = [];
+if (!circular) {
+	const depth = /* @__PURE__ */ new Map();
+	const via = /* @__PURE__ */ new Map();
+	const level = (id) => {
+		const known = depth.get(id);
+		if (known !== void 0) return known;
+		let best = 0;
+		let from;
+		const u = byId.get(id);
+		for (const n of [
+			...u.needs,
+			...u.after,
+			...prevInLane.get(id)
+		]) {
+			if (!byId.has(n)) continue;
+			const d = level(n);
+			if (d > best) {
+				best = d;
+				from = n;
+			}
+		}
+		depth.set(id, best + 1);
+		via.set(id, from);
+		return best + 1;
+	};
+	for (const id of byId.keys()) level(id);
+	let end;
+	for (const [id, d] of depth) if (end === void 0 || d > depth.get(end)) end = id;
+	for (let at = end; at !== void 0; at = via.get(at)) criticalPath.unshift(at);
+	widths = Array.from({ length: criticalPath.length }, () => 0);
+	for (const d of depth.values()) widths[d - 1]++;
+}
 const cache = /* @__PURE__ */ new Map();
 for (const u of t.units) {
 	const p = path.resolve(root, u.design);
@@ -291,7 +355,9 @@ for (const u of t.units) {
 console.log(JSON.stringify({
 	ok: errors.length === 0,
 	errors,
-	warnings
+	warnings,
+	criticalPath,
+	widths
 }));
 process.exit(errors.length ? 1 : 0);
 

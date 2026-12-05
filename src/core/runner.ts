@@ -37,7 +37,11 @@ export function toolSchema<const P extends object>(properties: P) {
 }
 
 /** The JSON check-units.mjs prints. */
-export const UNITS_TOOL_SCHEMA = toolSchema({ warnings: STRS });
+export const UNITS_TOOL_SCHEMA = toolSchema({
+  warnings: STRS,
+  criticalPath: STRS,
+  widths: { type: "array", items: { type: "integer" } },
+});
 
 /**
  * The input of a command on its stdin, as a quoted here-document.

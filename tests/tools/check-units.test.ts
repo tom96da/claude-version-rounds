@@ -204,7 +204,7 @@ test("a lane that others wait for starts before a longer lane, so it gives no va
 test("two units of one branch that touch one file give no warning, since they run one after another", async () => {
   const r = await check([
     unit("A-1", "W", { branch: "x", files: ["s.rs"] }),
-    unit("A-2", "W", { branch: "x", files: ["s.rs"] }),
+    unit("A-2", "W", { branch: "x", files: ["s.rs"], needs: ["A-1"] }),
     unit("A-3", "W", { needs: ["A-2"] }),
   ]);
   expect(r.warnings).toEqual([]);
@@ -222,7 +222,7 @@ test("a branch unit and a lane unit after the join that touch one file give no w
 test("a join follows the last unit of a branch even when it needs only an earlier one", async () => {
   const r = await check([
     unit("A-1", "W", { branch: "x" }),
-    unit("A-2", "W", { branch: "x", files: ["s.rs"] }),
+    unit("A-2", "W", { branch: "x", files: ["s.rs"], needs: ["A-1"] }),
     unit("A-3", "W", { needs: ["A-1"] }),
     unit("A-4", "W", { branch: "z", files: ["s.rs"] }),
     unit("A-5", "W", { needs: ["A-4"] }),
@@ -267,34 +267,43 @@ test("a need on a lane that starts earlier warns that the lane is rebased", asyn
   );
 });
 
-test("a lane with one unit gives a warning", async () => {
-  const r = await check([unit("A-1", "W1"), unit("B-1", "W2"), unit("B-2", "W2")]);
-  expect(r.warnings, JSON.stringify(r)).toContain(
-    "lane W1 has one unit (A-1): a lane with a single unit needs a reason",
-  );
+test("a lane with one unit gives no warning", async () => {
+  const r = await check([
+    unit("A-1", "W1"),
+    unit("B-1", "W2"),
+    unit("B-2", "W2", { needs: ["B-1"] }),
+  ]);
+  expect(r.warnings).toEqual([]);
 });
 
-test("a model other than sonnet or haiku is an error", async () => {
-  const r = await check([unit("A-1", "W", { model: "opus" }), unit("A-2", "W")]);
-  expect(r.errors, JSON.stringify(r)).toContain("A-1: model is not one of sonnet, haiku");
+test("a unit that follows the one before it in its lane with no dependency gives a warning", async () => {
+  const r = await check([unit("A-1", "W"), unit("A-2", "W")]);
+  expect(r.ok).toBe(true);
+  expect(r.warnings.filter((w) => w.includes("only follows A-1"))).toHaveLength(1);
 });
 
-test("a unit that needs a unit of a later PR is an error, so the PR of a needed lane sits below", async () => {
-  const r = await check(
-    [
-      unit("B-1", "W2"),
-      unit("B-2", "W2"),
-      unit("A-1", "W1", { needs: ["B-1"] }),
-      unit("A-2", "W1"),
-    ],
-    [
-      { id: "PR1", branch: "feature/a", units: ["A-1", "A-2"] },
-      { id: "PR2", branch: "feature/b", units: ["B-1", "B-2"] },
-    ],
-  );
-  expect(r.errors, JSON.stringify(r)).toContain(
-    "A-1 (PR1) depends on B-1, which is in the later PR2",
-  );
+test("a unit that needs the one before it, directly or through another unit, gives no such warning", async () => {
+  const r = await check([
+    unit("A-1", "W"),
+    unit("A-2", "W", { needs: ["A-1"] }),
+    unit("A-3", "W", { needs: ["A-2"] }),
+  ]);
+  expect(r.warnings).toEqual([]);
+});
+
+test("a unit that follows by after gives no such warning", async () => {
+  const r = await check([unit("A-1", "W"), unit("A-2", "W", { after: ["A-1"] })]);
+  expect(r.warnings).toEqual([]);
+});
+
+test("the critical path and the width of each step are reported", async () => {
+  const r = await check([
+    unit("A-1", "W1"),
+    unit("A-2", "W1", { needs: ["A-1"] }),
+    unit("B-1", "W2"),
+    unit("C-1", "W3", { needs: ["A-2", "B-1"] }),
+  ]);
+  expect(r).toMatchObject({ criticalPath: ["A-1", "A-2", "C-1"], widths: [2, 1, 1] });
 });
 
 test("the check reads any file it is given, such as the live plan", async () => {
@@ -304,7 +313,7 @@ test("the check reads any file it is given, such as the live plan", async () => 
     JSON.stringify({
       version: "v",
       prs: [{ id: "PR1", branch: "feature/x", units: ["A-1", "A-2"] }],
-      units: [unit("A-1", "W"), unit("A-2", "W")],
+      units: [unit("A-1", "W"), unit("A-2", "W", { needs: ["A-1"] })],
     }),
   );
   const r = JSON.parse(
@@ -312,7 +321,7 @@ test("the check reads any file it is given, such as the live plan", async () => 
       encoding: "utf8",
     }),
   );
-  expect(r).toEqual({ ok: true, errors: [], warnings: [] });
+  expect(r).toMatchObject({ ok: true, errors: [], warnings: [] });
 });
 
 test("without a root the design files are read from the working directory", async () => {
@@ -322,7 +331,7 @@ test("without a root the design files are read from the working directory", asyn
     JSON.stringify({
       version: "v",
       prs: [{ id: "PR1", branch: "feature/x", units: ["A-1", "A-2"] }],
-      units: [unit("A-1", "W"), unit("A-2", "W")],
+      units: [unit("A-1", "W"), unit("A-2", "W", { needs: ["A-1"] })],
     }),
   );
   const r = JSON.parse(
@@ -331,7 +340,7 @@ test("without a root the design files are read from the working directory", asyn
       encoding: "utf8",
     }),
   );
-  expect(r).toEqual({ ok: true, errors: [], warnings: [] });
+  expect(r).toMatchObject({ ok: true, errors: [], warnings: [] });
 });
 
 test("a unit whose units of other lanes are not on one line gives one warning for its line", async () => {

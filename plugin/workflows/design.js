@@ -242,7 +242,14 @@ function toolSchema(properties) {
 		required: ["ok", "errors"]
 	};
 }
-const UNITS_TOOL_SCHEMA = toolSchema({ warnings: STRS });
+const UNITS_TOOL_SCHEMA = toolSchema({
+	warnings: STRS,
+	criticalPath: STRS,
+	widths: {
+		type: "array",
+		items: { type: "integer" }
+	}
+});
 function stdin(tag, input) {
 	return ` <<'${tag}'\n${JSON.stringify(input)}\n${tag}`;
 }

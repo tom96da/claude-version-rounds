@@ -47,6 +47,10 @@ interface Report {
   errors: string[];
   /** What the table allows but may need a reason. */
   warnings: string[];
+  /** The longest chain of units that wait for each other, in order; empty for a circular table. */
+  criticalPath: string[];
+  /** The units that can run at each step of the plan, step by step; empty for a circular table. */
+  widths: number[];
 }
 
 /** units.json. */
@@ -83,6 +87,8 @@ try {
       ok: false,
       errors: [`cannot read ${file}: ${(e as Error).message}`],
       warnings,
+      criticalPath: [],
+      widths: [],
     } satisfies Report),
   );
   process.exit(1);
@@ -94,7 +100,9 @@ if (!Array.isArray(t.units) || !t.units.length) err("units is missing or empty")
 if (t.sharedFiles !== undefined && !isStrs(t.sharedFiles))
   err("sharedFiles is not a list of paths");
 if (errors.length) {
-  console.log(JSON.stringify({ ok: false, errors, warnings } satisfies Report));
+  console.log(
+    JSON.stringify({ ok: false, errors, warnings, criticalPath: [], widths: [] } satisfies Report),
+  );
   process.exit(1);
 }
 
@@ -131,7 +139,9 @@ for (const u of t.units) {
     err(`${u.id}: branch is not a name of letters, digits, _ or -`);
 }
 if (errors.length) {
-  console.log(JSON.stringify({ ok: false, errors, warnings } satisfies Report));
+  console.log(
+    JSON.stringify({ ok: false, errors, warnings, criticalPath: [], widths: [] } satisfies Report),
+  );
   process.exit(1);
 }
 
@@ -350,12 +360,7 @@ if (laneIndex.size === 1) {
     prev = last;
   }
 }
-// a lane is the units of one feature, and a dependency on another lane is rare
-for (const [lane, list] of laneIndex)
-  if (list.length === 1)
-    warnings.push(
-      `lane ${lane} has one unit (${list[0]}): a lane with a single unit needs a reason`,
-    );
+// a dependency on another lane brings the commit of the unit it needs into the lane
 for (const u of t.units)
   for (const n of u.needs)
     if (byId.has(n) && byId.get(n)!.lane !== u.lane)
@@ -449,6 +454,69 @@ if (!errors.some((e) => e.includes("circular"))) {
   }
 }
 
+// A unit follows the unit before it in its lane or branch. With no needs or after between them,
+// directly or through other units, nothing makes it wait, and it could run beside it.
+const circular = errors.some((e) => e.includes("circular"));
+if (!circular) {
+  const explicit = new Map<string, Set<string>>();
+  const reach = (id: string): Set<string> => {
+    const memo = explicit.get(id);
+    if (memo) return memo;
+    const r = new Set<string>();
+    explicit.set(id, r);
+    for (const n of [...byId.get(id)!.needs, ...byId.get(id)!.after]) {
+      if (!byId.has(n)) continue;
+      r.add(n);
+      for (const a of reach(n)) r.add(a);
+    }
+    return r;
+  };
+  for (const u of t.units) {
+    const [p] = prevInLane.get(u.id)!;
+    if (p === undefined) continue;
+    const prev = byId.get(p)!;
+    // the first unit of a branch follows the lane unit it forks from; a join follows the units of
+    // the branches it joins
+    if (branchOf(u) && branchOf(prev) !== branchOf(u)) continue;
+    if (u.needs.some((n) => byId.has(n) && branchOf(byId.get(n)!) && !branchOf(u))) continue;
+    if (reach(u.id).has(p) || prev.lane !== u.lane) continue;
+    warnings.push(
+      `${u.id} (lane ${u.lane}) only follows ${p} by the order of its lane, with no needs or after between them: it could run beside ${p} on another lane or a branch, or it needs the dependency written`,
+    );
+  }
+}
+// The critical path and the width of each step, from the dependencies that make a unit wait.
+let criticalPath: string[] = [];
+let widths: number[] = [];
+if (!circular) {
+  const depth = new Map<string, number>();
+  const via = new Map<string, string | undefined>();
+  const level = (id: string): number => {
+    const known = depth.get(id);
+    if (known !== undefined) return known;
+    let best = 0;
+    let from: string | undefined;
+    const u = byId.get(id)!;
+    for (const n of [...u.needs, ...u.after, ...prevInLane.get(id)!]) {
+      if (!byId.has(n)) continue;
+      const d = level(n);
+      if (d > best) {
+        best = d;
+        from = n;
+      }
+    }
+    depth.set(id, best + 1);
+    via.set(id, from);
+    return best + 1;
+  };
+  for (const id of byId.keys()) level(id);
+  let end: string | undefined;
+  for (const [id, d] of depth) if (end === undefined || d > depth.get(end)!) end = id;
+  for (let at = end; at !== undefined; at = via.get(at)) criticalPath.unshift(at);
+  widths = Array.from({ length: criticalPath.length }, () => 0);
+  for (const d of depth.values()) widths[d - 1]!++;
+}
+
 // the design file and the section exist
 const cache = new Map<string, string | null>();
 for (const u of t.units) {
@@ -463,5 +531,13 @@ for (const u of t.units) {
   if (!re.test(text)) err(`${u.id}: ${u.design} has no heading for section ${u.section}`);
 }
 
-console.log(JSON.stringify({ ok: errors.length === 0, errors, warnings } satisfies Report));
+console.log(
+  JSON.stringify({
+    ok: errors.length === 0,
+    errors,
+    warnings,
+    criticalPath,
+    widths,
+  } satisfies Report),
+);
 process.exit(errors.length ? 1 : 0);
