@@ -6,10 +6,11 @@
 /**
  * Watches the usage limit of the 5-hour session by running `claude -p /usage`.
  *
- * usage: node usage-watch.mjs watch <threshold %> [--interval <s>] [--max <s>]
+ * usage: node usage-watch.mjs watch <threshold %> [--week <threshold %>] [--interval <s>] [--max <s>]
  *        node usage-watch.mjs wait <ISO time> [--max <s>]
  * `watch` polls until the session is at the threshold (prints state "limit" and `resetAt`) or `--max`
- * seconds pass (state "ok"); it prints state "error" when the output cannot be read. `wait` sleeps
+ * seconds pass (state "ok"); with `--week` it prints state "week" (and the week's `resetAt`) first when
+ * the week is at that threshold; it prints state "error" when the output cannot be read. `wait` sleeps
  * until a minute past the time (state "reached") or `--max` seconds (state "waiting"). Both print one
  * JSON line; `--max` stays below the 10 minutes a command may run.
  */
@@ -96,10 +97,13 @@ function parseReset(text: string, now: number): number | null {
  * @returns the percent used and the time it resets, or null when the output has another form
  */
 function parseUsage(out: string, now: number) {
-  const m = /Current session:\s*(\d+)% used\s*·\s*resets\s*(.+)/.exec(out);
-  if (!m) return null;
-  const at = parseReset(m[2]!, now);
-  return at === null ? null : { used: Number(m[1]), resetAt: new Date(at).toISOString() };
+  const read = (name: string) => {
+    const m = new RegExp(`${name}[^:\\n]*:\\s*(\\d+)% used\\s*·\\s*resets\\s*(.+)`).exec(out);
+    const at = m ? parseReset(m[2]!, now) : null;
+    return m && at !== null ? { used: Number(m[1]), resetAt: new Date(at).toISOString() } : null;
+  };
+  const session = read("Current session");
+  return session && { ...session, week: read("Current week") };
 }
 
 const poll = () => {
@@ -114,11 +118,14 @@ const poll = () => {
 const max = opt("--max", 540);
 if (mode === "watch") {
   const threshold = Number(target);
+  const weekAt = opt("--week", 0);
   const interval = opt("--interval", 60);
   const end = Date.now() + max * 1000;
   for (;;) {
     const u = poll();
     if (!("used" in u)) print({ state: "error", note: u.note });
+    else if (weekAt > 0 && u.week && u.week.used >= weekAt)
+      print({ state: "week", used: u.week.used, resetAt: u.week.resetAt });
     else if (u.used >= threshold) print({ state: "limit", used: u.used, resetAt: u.resetAt });
     else if (Date.now() + interval * 1000 >= end) print({ state: "ok", used: u.used });
     await sleep(interval);
@@ -132,5 +139,8 @@ if (mode === "watch") {
   const more = (until + 60_000 - Date.now()) / 1000;
   print(more <= 0 ? { state: "reached" } : { state: "waiting", secondsLeft: Math.ceil(more) });
 } else {
-  print({ state: "error", note: "usage: watch <threshold> | wait <ISO time>" });
+  print({
+    state: "error",
+    note: "usage: watch <threshold> [--week <threshold>] | wait <ISO time>",
+  });
 }

@@ -609,6 +609,7 @@ export async function runImplement(scenario: ImplementScenario = {}): Promise<Im
     nonce: "run nonce",
     // the usage watch runs in the tests of its own
     usageThreshold: 0,
+    usageWeekThreshold: 0,
     designs: designPaths.map((p) => ({ file: designFile(p), chapter: chapters[p] ?? "" })),
     ...scenario.args,
   };

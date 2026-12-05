@@ -96,6 +96,8 @@ export interface DesignArgs {
   maxAskRounds?: number;
   /** The percent of the 5-hour session at which no new agent starts (90 by default, 0 for no watch). */
   usageThreshold?: number;
+  /** The percent of the week at which no agent starts again and the round ends (95 by default, 0 for none). */
+  usageWeekThreshold?: number;
   /** The environments a measurer runs in. */
   environments?: string[];
   /** The designs exist, so no writer runs. */

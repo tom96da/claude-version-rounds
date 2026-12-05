@@ -97,7 +97,11 @@ if (!Array.isArray(P.askKinds?.impl) || !P.askKinds.impl.length)
  */
 export const LIMITS = readLimits(args, P);
 setLimits(LIMITS);
-setUsageWatch(`${TOOLS}/usage-watch.mjs`, readUsageThreshold(args, P));
+setUsageWatch(
+  `${TOOLS}/usage-watch.mjs`,
+  readUsageThreshold(args, P),
+  readUsageThreshold(args, P, "usageWeekThreshold"),
+);
 setExecRoles(["implementer", "fixer", "measurer"]);
 /** The kinds of fact an implementer or a fixer may ask the adviser for. */
 export const ASK_KINDS = P.askKinds.impl;

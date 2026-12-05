@@ -70,12 +70,18 @@ function parseReset(text, now) {
 	}
 }
 function parseUsage(out, now) {
-	const m = /Current session:\s*(\d+)% used\s*·\s*resets\s*(.+)/.exec(out);
-	if (!m) return null;
-	const at = parseReset(m[2], now);
-	return at === null ? null : {
-		used: Number(m[1]),
-		resetAt: new Date(at).toISOString()
+	const read = (name) => {
+		const m = new RegExp(`${name}[^:\\n]*:\\s*(\\d+)% used\\s*·\\s*resets\\s*(.+)`).exec(out);
+		const at = m ? parseReset(m[2], now) : null;
+		return m && at !== null ? {
+			used: Number(m[1]),
+			resetAt: new Date(at).toISOString()
+		} : null;
+	};
+	const session = read("Current session");
+	return session && {
+		...session,
+		week: read("Current week")
 	};
 }
 const poll = () => {
@@ -92,6 +98,7 @@ const poll = () => {
 const max = opt("--max", 540);
 if (mode === "watch") {
 	const threshold = Number(target);
+	const weekAt = opt("--week", 0);
 	const interval = opt("--interval", 60);
 	const end = Date.now() + max * 1e3;
 	for (;;) {
@@ -99,6 +106,11 @@ if (mode === "watch") {
 		if (!("used" in u)) print({
 			state: "error",
 			note: u.note
+		});
+		else if (weekAt > 0 && u.week && u.week.used >= weekAt) print({
+			state: "week",
+			used: u.week.used,
+			resetAt: u.week.resetAt
 		});
 		else if (u.used >= threshold) print({
 			state: "limit",
@@ -127,7 +139,7 @@ if (mode === "watch") {
 	});
 } else print({
 	state: "error",
-	note: "usage: watch <threshold> | wait <ISO time>"
+	note: "usage: watch <threshold> [--week <threshold>] | wait <ISO time>"
 });
 
 export {  };

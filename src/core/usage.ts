@@ -8,7 +8,7 @@ import type { FromSchema } from "./schema.ts";
 const USAGE_SCHEMA = {
   type: "object",
   properties: {
-    state: { type: "string", enum: ["ok", "limit", "error", "reached", "waiting"] },
+    state: { type: "string", enum: ["ok", "limit", "week", "error", "reached", "waiting"] },
     used: { type: "integer" },
     resetAt: STR,
     note: STR,
@@ -23,22 +23,49 @@ const GIVE_UP = 3;
 
 let tool: string | null = null;
 let threshold = 0;
+let weekThreshold = 0;
+/** Set when the week is at its threshold: no agent starts again in this run. */
+let weekStop: { used: number; resetAt: string } | null = null;
+
+/** The error that every agent call throws once the week is at its threshold. */
+export class UsageStop extends Error {
+  constructor(readonly info: { used: number; resetAt: string }) {
+    super(
+      `stop: the weekly usage is at ${info.used}%, so no agent starts (it resets at ${info.resetAt})`,
+    );
+  }
+}
+
+/**
+ * Whether the week's limit stopped the run.
+ *
+ * @returns the usage of the week and when it resets, or null
+ */
+export function usageStop() {
+  return weekStop;
+}
 /** Resolves when the session limit has reset; null while the gate is open. */
 let closed: Promise<void> | null = null;
 
 /**
- * Reads the percent of the 5-hour session at which no new agent starts: the input, then the
- * project file, then 90. 0 turns the watch off.
+ * Reads a percent of the usage at which the watch acts: the input, then the project file, then the
+ * default. 0 turns it off.
  *
  * @param input - the input of the Workflow call
  * @param project - the project file
+ * @param key - `usageThreshold` (the 5-hour session, 90) or `usageWeekThreshold` (the week, 95)
  * @returns the percent
  * @throws when it is not a number from 0 to 100
  */
-export function readUsageThreshold(input: object, project: object | undefined) {
-  const v: unknown = field(input, "usageThreshold") ?? field(project, "usageThreshold") ?? 90;
+export function readUsageThreshold(
+  input: object,
+  project: object | undefined,
+  key: "usageThreshold" | "usageWeekThreshold" = "usageThreshold",
+) {
+  const v: unknown =
+    field(input, key) ?? field(project, key) ?? (key === "usageThreshold" ? 90 : 95);
   if (typeof v !== "number" || v < 0 || v > 100)
-    throw new Error("usageThreshold is a number from 0 to 100 (0 turns the watch off)");
+    throw new Error(`${key} is a number from 0 to 100 (0 turns the watch off)`);
   return v;
 }
 
@@ -46,20 +73,24 @@ export function readUsageThreshold(input: object, project: object | undefined) {
  * Sets the watch. Call it before the first agent.
  *
  * @param path - the absolute path of `usage-watch.mjs`
- * @param percent - the percent of the session at which the gate closes, 0 for no watch
+ * @param percent - the percent of the session at which the gate closes, 0 for none
+ * @param week - the percent of the week at which no agent starts again, 0 for none
  */
-export function setUsageWatch(path: string, percent: number) {
+export function setUsageWatch(path: string, percent: number, week: number) {
   tool = path;
   threshold = percent;
+  weekThreshold = week;
 }
 
 /**
  * Waits while the gate is closed. Every agent call passes it before it takes a place.
  *
  * @returns once the gate is open
+ * @throws UsageStop when the week is at its threshold
  */
 export async function usageOpen() {
   while (closed) await closed;
+  if (weekStop) throw new UsageStop(weekStop);
 }
 
 /** Has a Haiku run one command of the tool, outside the limits of the round. */
@@ -91,16 +122,24 @@ async function pause(resetAt: string | undefined) {
  * a script that returns ends the agents it did not wait for. It stops after repeated failures.
  */
 export function startUsageWatch() {
-  if (!tool || threshold <= 0) return;
+  if (!tool || (threshold <= 0 && weekThreshold <= 0)) return;
   void (async () => {
     let bad = 0;
     while (bad < GIVE_UP) {
-      const r = await ask("usage", `node ${tool} watch ${threshold}`);
+      const r = await ask(
+        "usage",
+        `node ${tool} watch ${threshold || 101}${weekThreshold ? ` --week ${weekThreshold}` : ""}`,
+      );
       if (!r || r.state === "error") {
         bad++;
         continue;
       }
       bad = 0;
+      if (r.state === "week") {
+        weekStop = { used: r.used ?? weekThreshold, resetAt: r.resetAt ?? "" };
+        log(`the weekly usage is at ${weekStop.used}%: no agent starts again in this run`);
+        return;
+      }
       if (r.state !== "limit") continue;
       log(`usage at ${r.used}% of the session: no agent starts until it resets at ${r.resetAt}`);
       await pause(r.resetAt);

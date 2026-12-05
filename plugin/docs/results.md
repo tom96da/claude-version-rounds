@@ -16,6 +16,9 @@ rules, an approval answered no, and, in the implementation round, a design chang
 
 ## The design round
 
+A run that the weekly usage ended returns `stopped` (when the week resets) and the designs written
+so far; see "Stopped by the weekly usage" below.
+
 - `impossible` (act): the features found technically impossible on a verified basis, with the
   design, the feature, the decision, the basis and the designs it was removed from.
 - `reportAfterwards` (act): the decisions the user reads afterwards, each with its reasons.
@@ -79,6 +82,7 @@ A run that ends returns these keys.
 - `leftOutParts`: the parts saved under `<outDir>/left-out/` by a partial choice.
 - `suppressions`: the diagnostics an implementer or a fixer silenced as a last resort.
 - `advice`: the calls of the adviser, also written to `<outDir>/ADVICE.md`.
+- `stopped` (act): present when the weekly usage ended the run; see below.
 - `stoppedLanes` (act): the lanes the run stopped, with the unit and the reason.
 - `disk`: the free space after each clean.
 - `bench`: the bench numbers of each measured unit. Give the numbers. They are not a verdict.
@@ -100,3 +104,12 @@ A run that ends returns these keys.
   whole run.
 
 Also list the entries of `FEEDBACK.md` that the run applied.
+
+## Stopped by the weekly usage
+
+`stopped` says the week was at `usageWeekThreshold` and when it resets. The run started no agent
+after that, the running ones ended, and the worktrees stay as they are. Tell the user the time of
+the reset first. A resume waits for the user's word and for the reset: the design round with
+`resumeFromRunId`, the implementation round from `done` (see its skill), where a unit that was
+committed resumes at the step it reached.
+

@@ -11,7 +11,9 @@ import {
   readUnconfirmed,
   run,
   runTool,
+  UsageStop,
   startUsageWatch,
+  usageStop,
 } from "#core";
 
 import { checkLoop, nextCheckSeq } from "./checks.ts";
@@ -28,9 +30,18 @@ import { unitCommit } from "./runner.ts";
 import { GIT_SCHEMA, LOG_SCHEMA } from "./schemas.ts";
 import { bump, madeLines, prStarted, records, report, until } from "./state.ts";
 
-/** Runs the round and returns its report. */
+/** Runs the round and returns its report; a week at its usage threshold ends it early, resumable. */
 export async function main() {
   startUsageWatch();
+  try {
+    return await round();
+  } catch (e) {
+    if (e instanceof UsageStop) return { stopped: e.message, ...result() };
+    throw e;
+  }
+}
+
+async function round() {
   // 1. check the table
   phase("Setup");
   const tableCheck = await runTool(
@@ -115,6 +126,9 @@ export async function main() {
       })();
   await schedule();
   await Promise.all([...laneRuns, chain]);
+  // the lanes ended on their own errors, and the worktrees stay as the resume needs them
+  const stop = usageStop();
+  if (stop) throw new UsageStop(stop);
   // with one lane, a PR that the lane did not reach is not built
   if (ONE_LANE)
     for (const pr of plan.prs)
@@ -307,6 +321,11 @@ export async function main() {
     });
   }
 
+  return result();
+}
+
+/** The report of the round, as it stands. */
+function result() {
   return {
     version: args.version,
     // the operations of the refused list that the guard found, then every call of the recovery role

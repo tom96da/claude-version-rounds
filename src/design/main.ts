@@ -4,6 +4,7 @@
  */
 
 import {
+  UsageStop,
   copyFor,
   fan,
   feedbackFailures,
@@ -51,9 +52,23 @@ The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${ar
 Final reply: the schema.`;
 }
 
-/** Runs the round and returns its report. */
+/** Runs the round and returns its report; a week at its usage threshold ends it early. */
 export async function main() {
   startUsageWatch();
+  try {
+    return await round();
+  } catch (e) {
+    if (e instanceof UsageStop)
+      return {
+        stopped: e.message,
+        version: args.version,
+        designs: states.map((s) => ({ letter: s.letter, file: s.file, written: s.written })),
+      };
+    throw e;
+  }
+}
+
+async function round() {
   // 1. write the designs
   phase("Write");
   states.push(

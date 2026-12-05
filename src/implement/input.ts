@@ -170,6 +170,8 @@ export interface ImplementArgs {
   maxAskRounds?: number;
   /** The percent of the 5-hour session at which no new agent starts (90 by default, 0 for no watch). */
   usageThreshold?: number;
+  /** The percent of the week at which no agent starts again and the round ends (95 by default, 0 for none). */
+  usageWeekThreshold?: number;
   /** The free disk below which a lane stops, in GB. */
   minFreeGB?: number;
   /** What a clean removes from a lane target. */

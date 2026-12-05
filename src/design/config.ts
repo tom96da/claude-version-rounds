@@ -75,7 +75,11 @@ if (
  */
 export const LIMITS = readLimits(args, args.project);
 setLimits(LIMITS);
-setUsageWatch(`${TOOLS}/usage-watch.mjs`, readUsageThreshold(args, args.project));
+setUsageWatch(
+  `${TOOLS}/usage-watch.mjs`,
+  readUsageThreshold(args, args.project),
+  readUsageThreshold(args, args.project, "usageWeekThreshold"),
+);
 /**
  * The agents at once, and those that run code, that the implementation round is expected to have.
  * The units writer takes them as a hint; the input, then the project file, then this round's own

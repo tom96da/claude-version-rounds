@@ -75,3 +75,14 @@ test("wait is reached for a time that has passed and waiting for one that has no
   );
   expect(tool("wait", "tomorrow").state).toBe("error");
 });
+
+test("a week at its threshold is reported with the reset of the week", async () => {
+  const t = inHours(30);
+  await fs.writeFile(
+    output,
+    `Current session: 10% used · resets ${text(inHours(2))} (UTC)\nCurrent week (all models): 96% used · resets ${text(t)} (UTC)\n`,
+  );
+  const args = ["watch", "90", "--week", "95", "--interval", "1", "--max", "1"];
+  expect(tool(...args)).toEqual({ state: "week", used: 96, resetAt: t.toISOString() });
+  expect(tool("watch", "90", "--interval", "1", "--max", "1").state).toBe("ok");
+});

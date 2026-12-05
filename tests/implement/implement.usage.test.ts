@@ -47,3 +47,20 @@ test("a threshold of 0 starts no watch", async () => {
   const run = await runImplement({});
   expect(run.calls.some((c) => c.label.startsWith("usage"))).toBe(false);
 });
+
+test("a week at its threshold ends the round early with the report, and starts no agent after it", async () => {
+  const run = await runImplement({
+    args: { usageThreshold: 0, usageWeekThreshold: 95 },
+    rules: [
+      {
+        on: /^usage$/,
+        reply: { state: "week", used: 96, resetAt: "2026-12-08T00:00:00.000Z" },
+      },
+    ],
+  });
+  expect(run.out?.["stopped"]).toContain("the weekly usage is at 96%");
+  expect(run.out?.["stopped"]).toContain("2026-12-08T00:00:00.000Z");
+  const watch = run.calls.find((c) => c.label === "usage");
+  expect(run.calls.filter((c) => c.start > (watch?.end ?? 0))).toEqual([]);
+  expect(run.calls.some((c) => c.label === "head whole" || c.phase === "Cleanup")).toBe(false);
+});

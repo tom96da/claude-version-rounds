@@ -188,6 +188,7 @@ const USAGE_SCHEMA = {
 			enum: [
 				"ok",
 				"limit",
+				"week",
 				"error",
 				"reached",
 				"waiting"
@@ -203,18 +204,29 @@ const PHASE = "Monitor";
 const GIVE_UP = 3;
 let tool = null;
 let threshold = 0;
+let weekThreshold = 0;
+let weekStop = null;
+var UsageStop = class extends Error {
+	info;
+	constructor(info) {
+		super(`stop: the weekly usage is at ${info.used}%, so no agent starts (it resets at ${info.resetAt})`);
+		this.info = info;
+	}
+};
 let closed = null;
-function readUsageThreshold(input, project) {
-	const v = field(input, "usageThreshold") ?? field(project, "usageThreshold") ?? 90;
-	if (typeof v !== "number" || v < 0 || v > 100) throw new Error("usageThreshold is a number from 0 to 100 (0 turns the watch off)");
+function readUsageThreshold(input, project, key = "usageThreshold") {
+	const v = field(input, key) ?? field(project, key) ?? (key === "usageThreshold" ? 90 : 95);
+	if (typeof v !== "number" || v < 0 || v > 100) throw new Error(`${key} is a number from 0 to 100 (0 turns the watch off)`);
 	return v;
 }
-function setUsageWatch(path, percent) {
+function setUsageWatch(path, percent, week) {
 	tool = path;
 	threshold = percent;
+	weekThreshold = week;
 }
 async function usageOpen() {
 	while (closed) await closed;
+	if (weekStop) throw new UsageStop(weekStop);
 }
 function ask(label, command) {
 	return agent(`Run this command with a Bash timeout of 600000 ms, exactly as written, and run no other command. Its last line is one JSON object: reply with that object. When it prints none, reply with state "error" and its output as "note".
@@ -238,16 +250,24 @@ async function pause(resetAt) {
 	open();
 }
 function startUsageWatch() {
-	if (!tool || threshold <= 0) return;
+	if (!tool || threshold <= 0 && weekThreshold <= 0) return;
 	(async () => {
 		let bad = 0;
 		while (bad < GIVE_UP) {
-			const r = await ask("usage", `node ${tool} watch ${threshold}`);
+			const r = await ask("usage", `node ${tool} watch ${threshold || 101}${weekThreshold ? ` --week ${weekThreshold}` : ""}`);
 			if (!r || r.state === "error") {
 				bad++;
 				continue;
 			}
 			bad = 0;
+			if (r.state === "week") {
+				weekStop = {
+					used: r.used ?? weekThreshold,
+					resetAt: r.resetAt ?? ""
+				};
+				log(`the weekly usage is at ${weekStop.used}%: no agent starts again in this run`);
+				return;
+			}
 			if (r.state !== "limit") continue;
 			log(`usage at ${r.used}% of the session: no agent starts until it resets at ${r.resetAt}`);
 			await pause(r.resetAt);
@@ -887,7 +907,7 @@ function chapterText(letter) {
 if (!input.project || !Array.isArray(input.project.askKinds?.design) || !input.project.askKinds.design.length) throw new Error("args.project.askKinds.design needs the kinds of fact a designer may ask the adviser for: designs.json names the project file in projectFile");
 const LIMITS = readLimits(input, input.project);
 setLimits(LIMITS);
-setUsageWatch(`${TOOLS}/usage-watch.mjs`, readUsageThreshold(input, input.project));
+setUsageWatch(`${TOOLS}/usage-watch.mjs`, readUsageThreshold(input, input.project), readUsageThreshold(input, input.project, "usageWeekThreshold"));
 const PLAN_LIMITS = ["planMaxAgents", "planMaxExec"].map((k, i) => {
 	const v = field(input, k) ?? field(input.project, k) ?? [LIMITS.maxAgents, LIMITS.maxExec][i];
 	if (!Number.isInteger(v) || v < 1) throw new Error(`${k} is a whole number of at least 1 (the input or the project file sets it)`);
@@ -2208,6 +2228,22 @@ Final reply: the schema.`;
 }
 async function main() {
 	startUsageWatch();
+	try {
+		return await round();
+	} catch (e) {
+		if (e instanceof UsageStop) return {
+			stopped: e.message,
+			version: input.version,
+			designs: states.map((s) => ({
+				letter: s.letter,
+				file: s.file,
+				written: s.written
+			}))
+		};
+		throw e;
+	}
+}
+async function round() {
 	phase("Write");
 	states.push(...(await parallel(input.designs.map((d) => async () => {
 		const st = newState(d);

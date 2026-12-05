@@ -192,6 +192,7 @@ const USAGE_SCHEMA = {
 			enum: [
 				"ok",
 				"limit",
+				"week",
 				"error",
 				"reached",
 				"waiting"
@@ -207,18 +208,32 @@ const PHASE = "Monitor";
 const GIVE_UP = 3;
 let tool = null;
 let threshold = 0;
+let weekThreshold = 0;
+let weekStop = null;
+var UsageStop = class extends Error {
+	info;
+	constructor(info) {
+		super(`stop: the weekly usage is at ${info.used}%, so no agent starts (it resets at ${info.resetAt})`);
+		this.info = info;
+	}
+};
+function usageStop() {
+	return weekStop;
+}
 let closed = null;
-function readUsageThreshold(input, project) {
-	const v = field(input, "usageThreshold") ?? field(project, "usageThreshold") ?? 90;
-	if (typeof v !== "number" || v < 0 || v > 100) throw new Error("usageThreshold is a number from 0 to 100 (0 turns the watch off)");
+function readUsageThreshold(input, project, key = "usageThreshold") {
+	const v = field(input, key) ?? field(project, key) ?? (key === "usageThreshold" ? 90 : 95);
+	if (typeof v !== "number" || v < 0 || v > 100) throw new Error(`${key} is a number from 0 to 100 (0 turns the watch off)`);
 	return v;
 }
-function setUsageWatch(path, percent) {
+function setUsageWatch(path, percent, week) {
 	tool = path;
 	threshold = percent;
+	weekThreshold = week;
 }
 async function usageOpen() {
 	while (closed) await closed;
+	if (weekStop) throw new UsageStop(weekStop);
 }
 function ask(label, command) {
 	return agent(`Run this command with a Bash timeout of 600000 ms, exactly as written, and run no other command. Its last line is one JSON object: reply with that object. When it prints none, reply with state "error" and its output as "note".
@@ -242,16 +257,24 @@ async function pause(resetAt) {
 	open();
 }
 function startUsageWatch() {
-	if (!tool || threshold <= 0) return;
+	if (!tool || threshold <= 0 && weekThreshold <= 0) return;
 	(async () => {
 		let bad = 0;
 		while (bad < GIVE_UP) {
-			const r = await ask("usage", `node ${tool} watch ${threshold}`);
+			const r = await ask("usage", `node ${tool} watch ${threshold || 101}${weekThreshold ? ` --week ${weekThreshold}` : ""}`);
 			if (!r || r.state === "error") {
 				bad++;
 				continue;
 			}
 			bad = 0;
+			if (r.state === "week") {
+				weekStop = {
+					used: r.used ?? weekThreshold,
+					resetAt: r.resetAt ?? ""
+				};
+				log(`the weekly usage is at ${weekStop.used}%: no agent starts again in this run`);
+				return;
+			}
 			if (r.state !== "limit") continue;
 			log(`usage at ${r.used}% of the session: no agent starts until it resets at ${r.resetAt}`);
 			await pause(r.resetAt);
@@ -897,7 +920,7 @@ for (const k of [
 if (!Array.isArray(P.askKinds?.impl) || !P.askKinds.impl.length) throw new Error("args.project.askKinds.impl needs the kinds of fact an implementer or a fixer may ask the adviser for");
 const LIMITS = readLimits(input, P);
 setLimits(LIMITS);
-setUsageWatch(`${TOOLS}/usage-watch.mjs`, readUsageThreshold(input, P));
+setUsageWatch(`${TOOLS}/usage-watch.mjs`, readUsageThreshold(input, P), readUsageThreshold(input, P, "usageWeekThreshold"));
 setExecRoles([
 	"implementer",
 	"fixer",
@@ -5253,6 +5276,17 @@ async function schedule() {
 // src/implement/main.ts
 async function main() {
 	startUsageWatch();
+	try {
+		return await round();
+	} catch (e) {
+		if (e instanceof UsageStop) return {
+			stopped: e.message,
+			...result()
+		};
+		throw e;
+	}
+}
+async function round() {
 	phase("Setup");
 	const tableCheck = await runTool("check units.json", `node ${TOOLS}/check-units.mjs ${DIR}/units.json ${REPO}`, UNITS_TOOL_SCHEMA, "Setup");
 	if (!tableCheck || !tableCheck.ok) return {
@@ -5316,6 +5350,8 @@ async function main() {
 	})();
 	await schedule();
 	await Promise.all([...laneRuns, chain]);
+	const stop = usageStop();
+	if (stop) throw new UsageStop(stop);
 	if (ONE_LANE) {
 		for (const pr of plan.prs) if (!report.prs.some((p) => p.pr === pr.id)) report.prs.push({
 			pr: pr.id,
@@ -5483,6 +5519,9 @@ async function main() {
 			reason: errText(e)
 		});
 	}
+	return result();
+}
+function result() {
 	return {
 		version: input.version,
 		refusedOperations: report.refused,
