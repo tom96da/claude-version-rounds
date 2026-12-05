@@ -793,6 +793,11 @@ function chapterText(letter) {
 if (!input.project || !Array.isArray(input.project.askKinds?.design) || !input.project.askKinds.design.length) throw new Error("args.project.askKinds.design needs the kinds of fact a designer may ask the adviser for: designs.json names the project file in projectFile");
 const LIMITS = readLimits(input, input.project);
 setLimits(LIMITS);
+const PLAN_LIMITS = ["planMaxAgents", "planMaxExec"].map((k, i) => {
+	const v = field(input, k) ?? field(input.project, k) ?? [LIMITS.maxAgents, LIMITS.maxExec][i];
+	if (!Number.isInteger(v) || v < 1) throw new Error(`${k} is a whole number of at least 1 (the input or the project file sets it)`);
+	return v;
+});
 setExecRoles(["measurer"]);
 const ASK_KINDS = input.project.askKinds.design;
 if (!input.rules || !input.rules.roles || !Array.isArray(input.rules.roles.decider) || !input.rules.roles.decider.length) throw new Error("args.rules.roles.decider needs the project rules of the decision agent (see roles/decider.md); designs.json carries it");
@@ -1575,7 +1580,8 @@ Final reply: the schema.`, {
 // src/design/units.ts
 const UNITS_HEAD = `Work in ${REPO}. You are the units writer of the design round of ${input.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/units-writer.md whole, then the project rules of your role: ${UNITS_RULES.join(", ")}.
-${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.`;
+${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
+The implementation round is expected to run about ${PLAN_LIMITS[0]} agents at once, ${PLAN_LIMITS[1]} of them running code. This is a hint for the size of the useful parallelism, not a target: plan the parallelism that the dependencies allow, whatever these numbers are.`;
 function unitsReads(...files) {
 	return [
 		`${FLOW}/roles/common.md`,

@@ -73,6 +73,11 @@ for one run. Each is a whole number of at least 1.
 - `maxOpus`, `maxFable`, `maxMeasure`: the Opus agents, the Fable agents and the measurement runs
   at once, 2, 1 and 3 by default.
 - `maxAskRounds`: the rounds of asking the adviser for one call, no limit by default.
+- `planMaxAgents`, `planMaxExec`: the agents at once, and those that run code, that the
+  implementation round is expected to have. The design round tells the units writer as a hint for
+  the size of the useful parallelism, never as a target. Without them the round's own `maxAgents`
+  and `maxExec` are told. They limit nothing in the design round, and the implementation round
+  takes its own limits.
 
 ### The tools
 

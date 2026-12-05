@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import {
+  field,
   inRoot,
   readLimits,
   setExecRoles,
@@ -72,6 +73,17 @@ if (
  */
 export const LIMITS = readLimits(args, args.project);
 setLimits(LIMITS);
+/**
+ * The agents at once, and those that run code, that the implementation round is expected to have.
+ * The units writer takes them as a hint; the input, then the project file, then this round's own
+ * limits set them.
+ */
+export const PLAN_LIMITS = (["planMaxAgents", "planMaxExec"] as const).map((k, i) => {
+  const v = field(args, k) ?? field(args.project, k) ?? [LIMITS.maxAgents, LIMITS.maxExec][i];
+  if (!Number.isInteger(v) || (v as number) < 1)
+    throw new Error(`${k} is a whole number of at least 1 (the input or the project file sets it)`);
+  return v as number;
+}) as [agents: number, exec: number];
 setExecRoles(["measurer"]);
 /** The kinds of fact a designer may ask the adviser for. */
 export const ASK_KINDS = args.project.askKinds.design;

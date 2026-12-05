@@ -4,7 +4,18 @@
 import { UNITS_TOOL_SCHEMA, runTool } from "#core";
 
 import { call } from "./asks.ts";
-import { DIR, FLOW, GOAL, REPO, TOOLS, U, UNITS_JSON, UNITS_RULES, chapterText } from "./config.ts";
+import {
+  DIR,
+  FLOW,
+  GOAL,
+  PLAN_LIMITS,
+  REPO,
+  TOOLS,
+  U,
+  UNITS_JSON,
+  UNITS_RULES,
+  chapterText,
+} from "./config.ts";
 import { unrouted } from "./fix.ts";
 import { args } from "./input.ts";
 import type { DesignSpec } from "./input.ts";
@@ -14,7 +25,8 @@ import { absorb, fail, live, newState, states } from "./state.ts";
 /** The start of every prompt of the units writer. */
 export const UNITS_HEAD = `Work in ${REPO}. You are the units writer of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/units-writer.md whole, then the project rules of your role: ${UNITS_RULES.join(", ")}.
-${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.`;
+${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
+The implementation round is expected to run about ${PLAN_LIMITS[0]} agents at once, ${PLAN_LIMITS[1]} of them running code. This is a hint for the size of the useful parallelism, not a target: plan the parallelism that the dependencies allow, whatever these numbers are.`;
 /**
  * The reading list of the units writer, with the files of the call.
  *

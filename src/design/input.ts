@@ -31,6 +31,10 @@ export interface DesignProject {
   maxAgents?: number;
   /** The agents at once whose role runs code, unless the input sets it. */
   maxExec?: number;
+  /** The agents at once that the implementation round is expected to have, unless the input sets it. */
+  planMaxAgents?: number;
+  /** Of them, the agents that run code, unless the input sets it. */
+  planMaxExec?: number;
   /** The Opus agents at once, unless the input sets it. */
   maxOpus?: number;
   /** The Fable agents at once, unless the input sets it. */
@@ -75,6 +79,13 @@ export interface DesignArgs {
   maxAgents?: number;
   /** The agents at once whose role runs code, at most maxAgents; 2 or maxAgents by default. */
   maxExec?: number;
+  /**
+   * The agents at once that the implementation round is expected to have, a hint for the units
+   * writer; maxAgents by default.
+   */
+  planMaxAgents?: number;
+  /** Of them, the agents that run code, a hint for the units writer; maxExec by default. */
+  planMaxExec?: number;
   /** The Opus agents at once. */
   maxOpus?: number;
   /** The Fable agents at once. */

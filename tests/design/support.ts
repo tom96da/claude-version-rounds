@@ -35,7 +35,13 @@ export interface DesignArgs {
   maxFable?: number;
   maxAskRounds?: number;
   measureLoopMax?: number;
-  project: { maxOpus?: number; maxFable?: number; askKinds: Record<string, string[]> };
+  project: {
+    maxOpus?: number;
+    maxFable?: number;
+    planMaxAgents?: number;
+    planMaxExec?: number;
+    askKinds: Record<string, string[]>;
+  };
   rules: { common: string[]; roles: Record<string, string[]> };
   [key: string]: unknown;
 }

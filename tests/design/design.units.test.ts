@@ -46,3 +46,31 @@ test("more than 10 shared-file warnings are grouped by file", async () => {
     ["mods/a.src", 8],
   ]);
 });
+
+const hint = (prompt: string) =>
+  /about (\d+) agents at once, (\d+) of them running code/.exec(prompt)?.slice(1);
+const writes = (run: Awaited<ReturnType<typeof runDesign>>) =>
+  run.calls.filter((c) => c.opts.role === "units-writer");
+
+test("the units writer is told the limits of the round as a hint", async () => {
+  const run = await runDesign({ args: { maxAgents: 3, maxExec: 2 } });
+  expectEveryDesignCheck(run);
+  expect(writes(run).length).toBeGreaterThan(0);
+  for (const c of writes(run)) expect(hint(c.prompt)).toEqual(["3", "2"]);
+});
+
+test("planMaxAgents and planMaxExec set the hint of the units writer, not the limits", async () => {
+  const run = await runDesign({ args: { planMaxAgents: 6, planMaxExec: 4 } });
+  expectEveryDesignCheck(run);
+  for (const c of writes(run)) expect(hint(c.prompt)).toEqual(["6", "4"]);
+});
+
+test("planMaxExec of the project file is used when the input has none", async () => {
+  const run = await runDesign({
+    args: {
+      project: { askKinds: { design: ["test platform"] }, planMaxAgents: 5, planMaxExec: 3 },
+    },
+  });
+  expectEveryDesignCheck(run);
+  for (const c of writes(run)) expect(hint(c.prompt)).toEqual(["5", "3"]);
+});
