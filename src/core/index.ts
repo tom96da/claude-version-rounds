@@ -8,6 +8,7 @@ export { READS, call, readFailures, readUnconfirmed, setReadCheck } from "./call
 export type { CallOptions } from "./call.ts";
 export { NO_ANSWER, createDecider } from "./decide.ts";
 export { DECIDE_FIELDS, decideLast, qKey, reportReasons } from "./decision.ts";
+export { fan } from "./fan.ts";
 export { copyFor, feedbackFailures, feedbackOf, setFeedback } from "./feedback.ts";
 export { PREVIOUS, SCORE_MIN, SECOND_OPUS_AT, isHeavy } from "./findings.ts";
 export { appendLedger, appendText, setLedger } from "./ledger.ts";

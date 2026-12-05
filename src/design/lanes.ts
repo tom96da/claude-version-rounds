@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { copyFor } from "#core";
+import { copyFor, fan } from "#core";
 import type { Model } from "#core";
 
 import { MAX_ROUNDS, OPUS_ROUND, U, WHOLE_ROUND } from "./config.ts";
@@ -111,6 +111,6 @@ export async function runLanes() {
   };
   for (const _ of first) startLane();
   if (!first.length) await startUnits();
-  await Promise.all(first.map((st) => lane(st, points)));
+  await fan(first.map((st) => () => lane(st, points)));
   await Promise.all(unitsLane);
 }

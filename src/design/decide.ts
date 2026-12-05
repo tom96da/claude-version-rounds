@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { NO_ANSWER, appendText, createDecider, qKey, reportReasons } from "#core";
+import { NO_ANSWER, appendText, createDecider, fan, qKey, reportReasons } from "#core";
 import type { FromSchema, Model, ObjectSchema, WithSchema } from "#core";
 
 import { advise } from "./advice.ts";
@@ -393,7 +393,7 @@ export async function decideFor(designs: DesignState[], final: boolean, own: boo
     any = true;
     const toApply = new Map<DesignState, DesignDecision[]>();
     // the questions are decided at once; the same question asked twice gets one decision
-    const ds = await Promise.all(qs.map((q) => decide(q)));
+    const ds = await fan(qs.map((q) => () => decide(q)));
     for (const [i, q] of qs.entries()) {
       const d = ds[i];
       if (!q.apply) continue;
@@ -411,7 +411,13 @@ export async function decideFor(designs: DesignState[], final: boolean, own: boo
         if (!dl.some((e) => e.id === d.id)) dl.push(d);
       }
     }
-    await Promise.all([...toApply].map(([st, dl]) => applyDecisions(st, dl)));
+    await fan(
+      [...toApply].map(
+        ([st, dl]) =>
+          () =>
+            applyDecisions(st, dl),
+      ),
+    );
   }
 }
 /**
@@ -424,7 +430,7 @@ export async function decideFor(designs: DesignState[], final: boolean, own: boo
  */
 export async function settle(designs: DesignState[], own: boolean) {
   for (let i = 1; MEASURE_LOOP_MAX === null || i <= MEASURE_LOOP_MAX; i++) {
-    const measured = (await Promise.all(designs.map((st) => measureOne(st)))).some(Boolean);
+    const measured = (await fan(designs.map((st) => () => measureOne(st)))).some(Boolean);
     const decided = await decideFor(designs, false, own);
     if (!measured && !decided) return;
   }

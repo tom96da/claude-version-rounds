@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { limit, run } from "#core";
+import { fan, limit, run } from "#core";
 
 import { cleanStep } from "./cleanup.ts";
 import { BASE, DIR, MAX_LANES, MAX_UNITS, REPO, ROOT, FLOW, TOOL } from "./config.ts";
@@ -314,7 +314,7 @@ export async function runLane(lane: string) {
         unit: st.broken,
         reason: "the worktree of the lane could not be made",
       });
-    await Promise.all(st.lines.map((line) => runLine(lane, line, st)));
+    await fan(st.lines.map((line) => () => runLine(lane, line, st)));
     // the lane has ended and no unit moves into it any more, so its build output goes, except with
     // one lane, whose worktree the whole stage uses next
     laneState[lane] = "ended";

@@ -698,6 +698,21 @@ const NO_ANSWER = {
 	options: []
 };
 
+// src/core/fan.ts
+async function fan(thunks) {
+	const failed = /* @__PURE__ */ new Map();
+	const out = await parallel(thunks.map((f, i) => async () => {
+		try {
+			return await f();
+		} catch (e) {
+			failed.set(i, e);
+			return;
+		}
+	}));
+	if (failed.size) throw failed.get(Math.min(...failed.keys()));
+	return out;
+}
+
 // src/core/feedback.ts
 const place = {
 	repo: "",
@@ -4856,7 +4871,7 @@ async function runLane(lane) {
 			unit: st.broken,
 			reason: "the worktree of the lane could not be made"
 		});
-		await Promise.all(st.lines.map((line) => runLine(lane, line, st)));
+		await fan(st.lines.map((line) => () => runLine(lane, line, st)));
 		laneState[lane] = "ended";
 		if (!ONE_LANE) await cleanStep(`${lane} end`, null, lane, "all");
 	} finally {

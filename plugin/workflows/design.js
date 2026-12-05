@@ -694,6 +694,21 @@ const NO_ANSWER = {
 	options: []
 };
 
+// src/core/fan.ts
+async function fan(thunks) {
+	const failed = /* @__PURE__ */ new Map();
+	const out = await parallel(thunks.map((f, i) => async () => {
+		try {
+			return await f();
+		} catch (e) {
+			failed.set(i, e);
+			return;
+		}
+	}));
+	if (failed.size) throw failed.get(Math.min(...failed.keys()));
+	return out;
+}
+
 // src/core/feedback.ts
 const place = {
 	repo: "",
@@ -1871,7 +1886,7 @@ async function decideFor(designs, final, own) {
 		if (!qs.length) return any;
 		any = true;
 		const toApply = /* @__PURE__ */ new Map();
-		const ds = await Promise.all(qs.map((q) => decide(q)));
+		const ds = await fan(qs.map((q) => () => decide(q)));
 		for (const [i, q] of qs.entries()) {
 			const d = ds[i];
 			if (!q.apply) continue;
@@ -1889,12 +1904,12 @@ async function decideFor(designs, final, own) {
 				if (!dl.some((e) => e.id === d.id)) dl.push(d);
 			}
 		}
-		await Promise.all([...toApply].map(([st, dl]) => applyDecisions(st, dl)));
+		await fan([...toApply].map(([st, dl]) => () => applyDecisions(st, dl)));
 	}
 }
 async function settle(designs, own) {
 	for (let i = 1; MEASURE_LOOP_MAX === null || i <= MEASURE_LOOP_MAX; i++) {
-		const measured = (await Promise.all(designs.map((st) => measureOne(st)))).some(Boolean);
+		const measured = (await fan(designs.map((st) => () => measureOne(st)))).some(Boolean);
 		const decided = await decideFor(designs, false, own);
 		if (!measured && !decided) return;
 	}
@@ -2100,7 +2115,7 @@ async function runLanes() {
 	};
 	for (const _ of first) startLane();
 	if (!first.length) await startUnits();
-	await Promise.all(first.map((st) => lane(st, points)));
+	await fan(first.map((st) => () => lane(st, points)));
 	await Promise.all(unitsLane);
 }
 
@@ -2141,13 +2156,13 @@ async function main() {
 		}
 		return st;
 	}))).filter((s) => s !== null));
-	await Promise.all(states.map((st) => settle([st], true)));
+	await fan(states.map((st) => () => settle([st], true)));
 	await reconcile();
 	await settle(states, false);
 	await runLanes();
-	await Promise.all(live().map((st) => fixInbox(st)));
+	await fan(live().map((st) => () => fixInbox(st)));
 	await decideFor(states, true, false);
-	await Promise.all(live().map((st) => applyDecisions(st, [])));
+	await fan(live().map((st) => () => applyDecisions(st, [])));
 	await settle(states, false);
 	await handoutPass();
 	const unitsCheck = await checkUnits();

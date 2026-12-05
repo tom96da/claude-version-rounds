@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */
 
-import { copyFor, feedbackFailures, readFailures, readUnconfirmed } from "#core";
+import { copyFor, fan, feedbackFailures, readFailures, readUnconfirmed } from "#core";
 
 import { adviceLog } from "./advice.ts";
 import { call } from "./asks.ts";
@@ -86,16 +86,16 @@ export async function main() {
   // 2. the lanes
   // The four points where the round waits for every design: the shared items before the first
   // review, the Fable whole review and the units writer (inside the lanes), and the end.
-  await Promise.all(states.map((st) => settle([st], true)));
+  await fan(states.map((st) => () => settle([st], true)));
   await reconcile();
   await settle(states, false);
   await runLanes();
   // 3. the end
   // What is left at the end (findings and decisions for a design past its cap, findings at the cap,
   // questions, failures) is fixed or decided, not handed to the user.
-  await Promise.all(live().map((st) => fixInbox(st)));
+  await fan(live().map((st) => () => fixInbox(st)));
   await decideFor(states, true, false);
-  await Promise.all(live().map((st) => applyDecisions(st, [])));
+  await fan(live().map((st) => () => applyDecisions(st, [])));
   await settle(states, false);
   // 4. the handout and the check of units.json
   await handoutPass();
