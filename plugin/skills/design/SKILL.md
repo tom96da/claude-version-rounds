@@ -44,6 +44,8 @@ not a string).
   decision that should last goes to the user, who decides where it goes. Change no rule file
   without the user's word.
 - Never start implementation, a commit or a push from this skill.
-- Resume after an API error with `resumeFromRunId` and the same script and args, from the working
+- Resume only when the user asks for it in so many words. The message that starts a run is passed
+  to every agent as the user's voice, so a resume from an unclear message steers them wrong. After
+  an API error resume with `resumeFromRunId` and the same script and args, from the working
   directory of the first call. A resume from another directory runs every agent again. Check the
   free space first and cut a truncated last line of the journal.

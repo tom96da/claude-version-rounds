@@ -55,8 +55,10 @@ Call `Workflow` with `name: "version-rounds:implement"` and `args` set to the wh
   last goes to the user, who decides where it goes. Change no rule file without the user's word.
 - Never push, never open a PR and never commit on `main` from this skill. Those wait for the
   user's word after the review.
-- Resume after an API error or a full disk with `resumeFromRunId`, the same script and the same
-  args. Before every resume, `cd` to the working directory of the first call (a resume from
+- Resume only when the user asks for it in so many words. The message that starts a run is passed
+  to every agent as the user's voice, so a resume from an unclear message steers them wrong (a
+  stray message once stopped every PR). After an API error or a full disk resume with
+  `resumeFromRunId`, the same script and the same args. Before every resume, `cd` to the working directory of the first call (a resume from
   another directory runs every agent again), check the free space, cut a truncated last line of
   the journal, and look at `git worktree list`. A changed prompt runs only that agent again.
 - Stop and wait for the user on a lane that the script stopped, a decision in `reportAfterwards`,
