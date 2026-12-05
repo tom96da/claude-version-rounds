@@ -10,6 +10,15 @@ Read the design of the unit and the files that it names whole. Read the skip not
 this unit depends on was skipped, why, what is missing and how to go on). When you cannot go on the way it gives, ask in
 "questions"; a departure from the design is declared as below. Read the active entries of the feedback file.
 
+## An earlier try
+
+An earlier run may have stopped in this unit, and its edits stay in the worktree. Before you build, read `git status --short`
+and `git log -1 --format=%s` there (reading only). Uncommitted edits are an earlier try of this unit: read them against the
+design, keep what is right, correct or remove what is not, and finish the unit from them instead of building it again. Say in
+"report" which edits you found and what you did with them, and list the files that belong to no part of the design in
+"outsideFiles". When the last commit already has the title of the unit, the unit was committed by an earlier run: change nothing
+and return noChange true with that as the reason; an audit settles it.
+
 ## Building
 
 - Build what the design says. Where the design leaves something open that the rules, the standards and the decision record do

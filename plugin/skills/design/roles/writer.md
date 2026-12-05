@@ -11,6 +11,12 @@ MEASUREMENT TOOL. Read them after this file.
 - Follow "What a design holds" of the project rules and the section "Rules of this version" of the goal file.
 - Create only your design file and your own measure-requests file, `measure-requests-<letter>.md` of the artifact directory.
 
+## An earlier try
+
+An earlier run may have stopped while writing, and its files stay in the artifact directory. When your design file or your
+measure-requests file exists already, read it whole first: it is an earlier try of this design. Keep what is right, correct what is
+not, and finish it instead of writing it again. Say in your reply that the file existed.
+
 ## Claims that nobody has measured
 
 Every claim about MEASURED BEHAVIOUR that you cannot read in a specification or in the code becomes a numbered request in your
