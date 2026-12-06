@@ -28,10 +28,11 @@ export const built = (extra: Reply = {}): Reply => ({
  * The reply of an implementer that asks one question before it builds.
  *
  * @param question - the question
+ * @param path - a path it changed, none when it changed nothing yet
  * @returns the reply
  */
-export const asking = (question: string): Reply =>
-  built({ changedPaths: [], questions: [{ question, context: "c" }] });
+export const asking = (question: string, path?: string): Reply =>
+  built({ changedPaths: path ? [path] : [], questions: [{ question, context: "c" }] });
 
 /**
  * The reply of a reviewer with its production findings.

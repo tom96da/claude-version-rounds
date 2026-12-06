@@ -107,6 +107,13 @@ setExecRoles(["implementer", "fixer", "measurer"]);
 export const ASK_KINDS = P.askKinds.impl;
 /** The restarts of an implementer or a fixer after the adviser or the decision agent answered. */
 export const MAX_RESTARTS = LIMITS.maxAskRounds;
+/**
+ * The replies of an implementer in a row that ask and change nothing new, after which the decision
+ * agent is consulted. It bounds the restarts even where maxAskRounds is not set.
+ */
+export const STALL_ROUNDS = 3;
+/** The consultations of one unit that may answer continue after such a halt. */
+export const MAX_HALT_CONTINUES = 2;
 
 /**
  * The reading of every agent but the runner: roles/common.md and roles/<role>.md of this workflow,

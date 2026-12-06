@@ -46,6 +46,24 @@ export const planTable = (p3Needs: string[] = []): Table => ({
   ],
 });
 
+/**
+ * P-3 of lane W1 calls code of Q-2 of lane W2, but the table orders it only by after (the shape that
+ * stopped a round: an after that brings no code).
+ */
+export const afterTable = (): Table => ({
+  version: "vmockafter",
+  prs: [
+    { id: "PR1", branch: "feature/m-1", units: ["Q-1", "Q-2"] },
+    { id: "PR2", branch: "feature/m-2", units: ["P-1", "P-3"] },
+  ],
+  units: [
+    unit("Q-1", "W2"),
+    unit("Q-2", "W2", { needs: ["Q-1"] }),
+    unit("P-1", "W1"),
+    unit("P-3", "W1", { needs: ["P-1"], after: ["Q-2"] }),
+  ],
+});
+
 /** Six units in one lane L, two to a PR. */
 export const oneLaneTable = (): Table => ({
   version: "vmock1lane",

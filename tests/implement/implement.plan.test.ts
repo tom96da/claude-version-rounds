@@ -19,7 +19,7 @@ import {
 } from "./facts.ts";
 import { DECIDED, consultAnswer, dependentsOf, removeTemps, runImplement } from "./support.ts";
 import type { ImplementRun } from "./support.ts";
-import { planTable } from "./tables.ts";
+import { afterTable, planTable } from "./tables.ts";
 
 afterAll(removeTemps);
 
@@ -415,7 +415,11 @@ test("the earlier decisions and the accepted departures reach a prompt sorted", 
   const questions = ["zeta?", "alpha?", "mid?"];
   const run = await runImplement({
     rules: [
-      { on: /^impl A-1$/, nth: [1, 2, 3], reply: () => asking(questions.shift() ?? "") },
+      {
+        on: /^impl A-1$/,
+        nth: [1, 2, 3],
+        reply: () => asking(questions.shift() ?? "", `p${questions.length}.rs`),
+      },
       {
         on: /^impl (A-1|C-1)$/,
         reply: (c) =>
@@ -470,4 +474,94 @@ test("a PR of an earlier run is taken as built and the PR above it goes on from 
   expect(ls.some((l) => l.startsWith("impl P-1"))).toBe(false);
   expect(promptOf(run, "integrate PR2")).toContain("feature/m-1");
   expect(run.out?.prs.find((p) => p.pr === "PR1")?.integrated).toBe(true);
+});
+
+describe("a plan change that a decision answer asks for", () => {
+  const asksForRebase = (): Rule[] => [
+    {
+      on: /^impl P-3$/,
+      nth: 1,
+      reply: () => asking("Is Q-2 under P-3? The lane lacks it.", "mods/P-3/src/lib.rs"),
+    },
+    {
+      on: /^decide P-3 0$/,
+      reply: {
+        ...DECIDED,
+        questionKind: "approval",
+        approval: "yes",
+        decision: "P-3 needs Q-2: the lane is rebased onto it",
+        planChange: "P-3 needs Q-2: rebase the lane W1 onto Q-2",
+      },
+    },
+    consult("P-3", { choice: "need", addNeeds: ["Q-2"] }),
+  ];
+
+  test("goes to a consultation, puts the unit under what it needs, rebases and starts it again", async () => {
+    const run = await runImplement({ table: afterTable(), rules: asksForRebase() });
+    expectEveryImplementCheck(run);
+    expectPlanChangeChecked(run);
+    const all = labels(run);
+    const unitP3 = lastPlan(run)?.units.find((u) => u.id === "P-3");
+    expect(unitP3?.needs).toEqual(["P-1", "Q-2"]);
+    expect(unitP3?.after ?? []).toEqual([]);
+    expect(all.filter((l) => l === "impl P-3")).toHaveLength(2);
+    const at = (l: string) => all.indexOf(l);
+    expect(at("consult P-3")).toBeGreaterThan(at("decide P-3 0"));
+    expect(at("integrate P-3 rebase")).toBeGreaterThan(at("consult P-3"));
+    expect(at("restore P-3")).toBeGreaterThan(at("integrate P-3 rebase"));
+    expect(all.lastIndexOf("impl P-3")).toBeGreaterThan(at("restore P-3"));
+    expect(at("commit P-3")).toBeGreaterThan(all.lastIndexOf("impl P-3"));
+    expect(changes(run)).toMatch(/P-3 needs Q-2/);
+  });
+
+  test("names the edits that did not come back to the implementer", async () => {
+    const run = await runImplement({
+      table: afterTable(),
+      rules: [
+        ...asksForRebase(),
+        { on: /^restore P-3$/, reply: { ok: false, note: "", detail: ["mods/P-3/src/lib.rs"] } },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    const again = run.calls.filter((c) => c.label === "impl P-3").at(-1);
+    expect(again?.prompt).toContain("did not come back cleanly: mods/P-3/src/lib.rs");
+    expect(labels(run)).toContain("commit P-3");
+  });
+
+  test("is refused for an unknown unit, a unit it already needs and a dependent", async () => {
+    for (const [addNeeds, problem] of [
+      [["Z-9"], /not in the plan/],
+      [["P-1"], /needs P-1 already/],
+      [[], /addNeeds is empty/],
+    ] as const) {
+      const run = await runImplement({
+        table: afterTable(),
+        rules: [
+          ...asksForRebase().slice(0, 2),
+          consult("P-3", { choice: "need", addNeeds: [...addNeeds] }),
+          { on: /^consult P-3 again$/, reply: (c) => consultAnswer(c, { choice: "skip" }) },
+        ],
+      });
+      expectEveryImplementCheck(run);
+      expect(promptOf(run, "consult P-3 again")).toMatch(problem);
+      expect(lastPlan(run)?.units.find((u) => u.id === "P-3")?.needs ?? ["P-1"]).toEqual(["P-1"]);
+    }
+  });
+
+  test("is not asked for when the decision answer has no plan change", async () => {
+    const run = await runImplement({
+      table: afterTable(),
+      rules: [
+        {
+          on: /^impl P-3$/,
+          nth: 1,
+          reply: () => asking("Which name?", "mods/P-3/src/lib.rs"),
+        },
+        { on: /^decide P-3 0$/, reply: { ...DECIDED, planChange: "" } },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(labels(run).some((l) => l.startsWith("consult P-3"))).toBe(false);
+    expect(labels(run).filter((l) => l === "impl P-3")).toHaveLength(2);
+  });
 });

@@ -92,6 +92,11 @@ export const IMPL_SCHEMA = {
         required: ["cmd", "exit"],
       },
     },
+    blocked: {
+      type: "string",
+      description:
+        "why the unit cannot be built in this worktree as it is (a unit it builds on is missing underneath, a wrong base); empty when you built it. A blocked unit is never committed.",
+    },
     noChange: { type: "boolean" },
     noChangeReason: STR,
     neededSpecs: {
@@ -103,7 +108,7 @@ export const IMPL_SCHEMA = {
       },
     },
   },
-  required: ["report", "changedPaths", "outsideFiles", "questions", "commands"],
+  required: ["report", "changedPaths", "outsideFiles", "questions", "commands", "blocked"],
 } as const;
 
 export const COMMIT_SCHEMA = {
@@ -402,14 +407,15 @@ export const BENCH_SCHEMA = {
 export const CHOICES = ["continue", "partial", "skip", "stop"];
 
 /** The choices at a failure of a unit before its commit, the plan changes among them. */
-export const UNIT_CHOICES = ["skip", "defer", "move", "split", "rewind", "stop"];
+export const UNIT_CHOICES = ["skip", "defer", "move", "split", "need", "rewind", "stop"];
 
 /**
  * The choices of a consultation that change the plan. defer, move and split apply to a unit that
  * has no record and does not run (the unit of the ticket may, since its edits are saved and taken
- * out first); rewind goes back in the lane.
+ * out first); need puts units into the needs of one, so its lane is rebased onto them; rewind goes
+ * back in the lane.
  */
-export const PLAN_CHOICES = ["defer", "move", "split", "rewind"];
+export const PLAN_CHOICES = ["defer", "move", "split", "need", "rewind"];
 
 /** How a dependent of a skipped unit goes on. */
 export const WAYS = ["continue", "defer", "skip"];
@@ -419,7 +425,13 @@ export const PLAN_FIELDS = {
   target: {
     type: "string",
     description:
-      "defer, move, split: the unit that changes (empty: the unit of the ticket); rewind: the unit of this lane to go back to",
+      "defer, move, split, need: the unit that changes (empty: the unit of the ticket); rewind: the unit of this lane to go back to",
+  },
+  addNeeds: {
+    type: "array",
+    description:
+      "need: the units that go into the needs of the target and out of its after; its lane is rebased onto their commits before it starts again",
+    items: STR,
   },
   after: { type: "string", description: "defer: the unit it goes behind" },
   lane: { type: "string", description: "move: the lane it moves to (empty: its own)" },
@@ -590,6 +602,11 @@ export const DECIDE_SCHEMA = {
     },
     proposedStandard: DECIDE_FIELDS.proposedStandard,
     ledger: DECIDE_FIELDS.ledger,
+    planChange: {
+      type: "string",
+      description:
+        "the change of the plan or of the lane that must happen before the asker can go on (for example 'C-2 needs F-4: the lane WC is rebased onto F-4'); empty when your decision can be followed in the worktree as it is. Writing it in decision alone changes nothing.",
+    },
     codeChange: STR,
     measureRequests: DECIDE_FIELDS.measureRequests,
   },
@@ -603,6 +620,7 @@ export const DECIDE_SCHEMA = {
     "needsMac",
     "importantKind",
     "designChange",
+    "planChange",
     "questionKind",
     "approval",
     "options",

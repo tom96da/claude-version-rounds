@@ -168,6 +168,7 @@ export async function serveAsks(
       decision: d.decision,
       basis: d.basis,
       provisional: d.provisional,
+      ...(d.planChange ? { planChange: d.planChange } : {}),
     });
   }
   for (const a of r.adviceRequests || []) {

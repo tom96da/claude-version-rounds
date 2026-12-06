@@ -251,6 +251,26 @@ export function deferIn(units: Unit[], prs: Pr[], id: string, behind: string) {
 }
 
 /**
+ * A unit that needs other units from now on: they go into its needs and out of its after, and it
+ * goes behind the last of them in the table (and into their PR) when it is before it.
+ *
+ * @param units - the units of the candidate plan
+ * @param prs - the PRs of the candidate plan
+ * @param id - the unit that needs
+ * @param adds - the units it needs from now on
+ * @returns the move of the unit to another PR, or "" when it stays where it is
+ */
+export function needIn(units: Unit[], prs: Pr[], id: string, adds: string[]) {
+  const at = (x: string) => units.findIndex((u) => u.id === x);
+  const last = adds.reduce((a, b) => (at(b) > at(a) ? b : a));
+  const moved = at(id) < at(last) ? deferIn(units, prs, id, last) : "";
+  const x = units[at(id)];
+  x.needs = [...x.needs, ...adds.filter((n) => !x.needs.includes(n))];
+  if (x.after) x.after = x.after.filter((n) => !adds.includes(n));
+  return moved;
+}
+
+/**
  * Sorts the units of each PR in the order of the table.
  *
  * @param units - the units in the order of the table

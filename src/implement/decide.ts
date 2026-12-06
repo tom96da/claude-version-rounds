@@ -63,6 +63,8 @@ export interface ImplementDecision {
   importantKind: string;
   /** The design whose purpose or specification the decision changes. */
   designChange: string;
+  /** The change of the plan or of the lane that must happen before the asker goes on. */
+  planChange: string;
   /** Whether the question asked for an approval, a method or a fact. */
   questionKind: string;
   /** The answer to an approval question. */
@@ -147,7 +149,14 @@ export const decide = createDecider<ImplementQuestion, DecideAnswer, ImplementDe
       ? `\nMeasurement results: ${m.resultFile} (answered ${m.answered}, failed ${JSON.stringify(m.failed)})`
       : "\nThe measurement failed.";
   },
-  fallback: { ...NO_ANSWER, needsMac: false, designChange: "", units: [], options: [] },
+  fallback: {
+    ...NO_ANSWER,
+    needsMac: false,
+    designChange: "",
+    planChange: "",
+    units: [],
+    options: [],
+  },
   from: (q) => q.unit,
   ledgerLabel: (q) => `ledger ${q.unit}`,
   decisionOf: (e) => e.decision,
@@ -174,6 +183,7 @@ export const decide = createDecider<ImplementQuestion, DecideAnswer, ImplementDe
       confidence: verified ? "high" : "low",
       importantKind: d.importantKind || "",
       designChange: d.designChange || "",
+      planChange: d.planChange || "",
       questionKind: d.questionKind || "",
       approval: d.approval || "",
       options: d.options || [],

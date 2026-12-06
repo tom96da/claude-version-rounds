@@ -54,6 +54,14 @@ async function askLoop(loop) {
 			limited: false
 		};
 		last = out;
+		const stopped = loop.halt?.();
+		if (stopped) return {
+			out: null,
+			last,
+			answers,
+			limited: false,
+			halted: stopped
+		};
 		if (!loop.asks(out)) return {
 			out,
 			last,
@@ -67,13 +75,21 @@ async function askLoop(loop) {
 			limited: true
 		};
 		const more = await loop.serve(out);
+		answers.push(...more);
+		const after = loop.halt?.();
+		if (after) return {
+			out: null,
+			last,
+			answers,
+			limited: false,
+			halted: after
+		};
 		if (!more.length) return {
 			out,
 			last,
 			answers,
 			limited: false
 		};
-		answers.push(...more);
 	}
 }
 

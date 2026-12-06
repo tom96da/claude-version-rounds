@@ -367,6 +367,13 @@ for (const u of t.units)
       warnings.push(
         `${u.id} (lane ${u.lane}) needs ${n} of lane ${byId.get(n)!.lane}: the lane is rebased onto its commit`,
       );
+// an after on another lane only orders the start: the lane does not get the commit of that unit
+for (const u of t.units)
+  for (const n of u.after ?? [])
+    if (byId.has(n) && byId.get(n)!.lane !== u.lane && !u.needs.includes(n))
+      warnings.push(
+        `${u.id} (lane ${u.lane}) is after ${n} of lane ${byId.get(n)!.lane}: after only orders the start and brings no code; use needs when ${u.id} builds on the code of ${n}`,
+      );
 
 const prOrder = new Map(t.prs.map((pr, i) => [pr.id, i]));
 

@@ -11,12 +11,14 @@ import {
   BASE,
   DIR,
   ENV,
+  MAX_HALT_CONTINUES,
   MAX_RESTARTS,
   OUT,
   P,
   RECOVERY_MODEL,
   REPO,
   ROOT,
+  STALL_ROUNDS,
   FLOW,
   TOOL,
   TRAILER,
@@ -37,6 +39,7 @@ import {
   logRecovery,
   recover,
   rescue,
+  restoreSaved,
   twoFailures,
   consultAndCarry,
 } from "./recovery.ts";
@@ -62,6 +65,7 @@ import {
   judged,
   guardStart,
   slug,
+  restoreOf,
   rewound,
 } from "./state.ts";
 import type { UnitRecord } from "./state.ts";
@@ -266,7 +270,7 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
     if (c.choice === "stop")
       throw new Error(`stop: the decision agent stopped the lane at ${u.id}: ${c.reason}`);
     if (c.choice === "rewind") return { unit: u.id, rewind: c };
-    if (["defer", "move", "split"].includes(c.choice))
+    if (["defer", "move", "split", "need"].includes(c.choice))
       return { unit: u.id, replanned: c.choice, saved: "nothing, the unit had not started" };
     if (c.choice === "skip") {
       report.failedUnits.push({
@@ -339,7 +343,7 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
   const endUnit = async (c: Consulted, what: string, resetTo: string): Promise<UnitOutcome> => {
     // the rewind saves the edits itself, after the range is drained
     if (c.choice === "rewind") return { unit: u.id, rewind: c };
-    if (["defer", "move", "split"].includes(c.choice)) {
+    if (["defer", "move", "split", "need"].includes(c.choice)) {
       const sv = await rescue(
         {
           wt: wtOf(line),
@@ -353,7 +357,11 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
         },
         resetTo,
       );
-      if (sv && sv.ok) return { unit: u.id, replanned: c.choice, saved: sv.note };
+      if (sv && sv.ok) {
+        // the lane is rebased onto the units it needs from now on, so the edits come back after it
+        if (c.choice === "need") restoreOf[u.id] = sv.note;
+        return { unit: u.id, replanned: c.choice, saved: sv.note };
+      }
       report.failedUnits.push({
         unit: u.id,
         reason: `${what}; the decision agent chose ${c.choice}, and the edits could not be saved and taken out (${sv ? sv.note : "no answer"}), so the lane stops`,
@@ -433,6 +441,7 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
       outsideFiles: [],
       questions: [],
       commands: [],
+      blocked: "",
     };
     c = {
       ok: true,
@@ -501,145 +510,224 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
     let finished: ReturnType<typeof finish> | null = null;
     let attempt = 0;
     const exec = u.bench === "baseline" ? benchExec : heavy;
+    // the loop of the implementer ends early (and the decision agent is consulted) when a reply says
+    // the unit is blocked or not built, when the decision agent answered a question with a plan
+    // change, or when STALL_ROUNDS replies in a row ask and change nothing new
+    const seen = new Set<string>();
+    const carried: unknown[] = [];
+    let stall = 0;
+    let haltWhy = "";
+    let haltContinues = 0;
+    let restored = "";
+    if (restoreOf[u.id]) {
+      // the edits of an earlier try were saved before the lane was rebased onto the units it needs
+      const saved = restoreOf[u.id];
+      delete restoreOf[u.id];
+      const rs = await restoreSaved(
+        { wt: wtOf(line), label: u.id, tag: "restore", phase: "Implement", fb: u.id, lane },
+        saved,
+      );
+      restored =
+        rs && rs.ok
+          ? `The lane was rebased onto the units you need now, and your earlier edits (saved in ${saved}) are back in the worktree: finish the unit from them.\n`
+          : `The lane was rebased onto the units you need now. Your earlier edits are saved in ${saved}.patch and under ${saved}/; ${rs ? `these did not come back cleanly: ${(rs.detail || []).join(", ") || rs.note}` : "putting them back gave no answer"}. Read the patch and redo those parts.\n`;
+    }
     // questions, advice, rejected departures and audits that find a change needed all restart the
     // implementer, within one limit
-    const res = await askLoop<ImplReply>({
-      ask: async (answers, round) => {
-        attempt = round;
-        const r = await exec(() =>
-          call(
-            u.model,
-            `Work in the worktree ${wtOf(line)} (branch lane/${args.version}/${line}). Implement unit ${u.id} of ${args.version}.
+    let res: Awaited<ReturnType<typeof askLoop<ImplReply>>>;
+    for (;;) {
+      res = await askLoop<ImplReply>({
+        halt: () => haltWhy,
+        ask: async (answers, round) => {
+          attempt = round;
+          const given = [...carried, ...answers];
+          const r = await exec(() =>
+            call(
+              u.model,
+              `Work in the worktree ${wtOf(line)} (branch lane/${args.version}/${line}). Implement unit ${u.id} of ${args.version}.
 ${readingText(readList("implementer", u.id), u.id)}
 Read the design ${u.design}, section ${u.section}, whole, and the entry of the unit in ${DIR}/UNITS.md. The unit: ${JSON.stringify(u)}.
 Edits that an earlier run left in this worktree are an earlier try of this unit (the role file says what to do with them).
 ${measureNote}
-${specNotes[u.id] ? `The integration before this unit met conflicts between two designs and kept the behaviour of the base, so the other design's behaviour is missing or broken in the tree you start from: ${specNotes[u.id]}. Build the unit so that both designs hold; declare every path you change for it outside ${JSON.stringify(u.files)} in outsideFiles.\n` : ""}${rewound[u.id] ? `This unit is done again after a rewind: ${rewound[u.id]}. Its earlier work is saved in ${DIR}/rescued/ (rewind-${slug(u.id)}-*).\n` : ""}${answers.length ? "Decisions and advice already given to you (follow them and do not ask a question that they answer again; continue the work from the files as you left them): " + JSON.stringify(answers) : ""}
-Build the unit as the design says. ${P.standards.what} are in the submodules of ${REPO}/${P.standards.dir}; when one that you need is missing, list it in neededSpecs (path under ${P.standards.dir}/, url, reason) and go on. ${ENV(targetOf(line))}. Run ${P.formatCommands.join(" and ")} before you finish (a file of an earlier commit that a formatter changes is yours to leave: say so in outsideFiles), keep zero warnings, run the tests and checks of the files you touched and these commands: ${JSON.stringify(u.checks)}. Run no git command and start no agent. Return noChange true, with the reason in noChangeReason, only when the unit needs no change at all, and only after you tried to make the problem happen in more than one way (an Opus agent audits that claim). Follow the design. When you build something in another way than the design says, declare it in designDeviations (what, the section, the reason, the evidence: a test that shows the same behaviour, a measurement of memory or speed, or why it is simpler); the decision agent accepts it or not. Declare every path outside ${JSON.stringify(u.files)} in outsideFiles with a one-line reason (a section of a design or a line of code). When the design leaves something open and you cannot decide it by the design, the standards or the decision record, do not guess: put it in questions (the question, the context, the options) and stop; you are started again with the answer.
+${specNotes[u.id] ? `The integration before this unit met conflicts between two designs and kept the behaviour of the base, so the other design's behaviour is missing or broken in the tree you start from: ${specNotes[u.id]}. Build the unit so that both designs hold; declare every path you change for it outside ${JSON.stringify(u.files)} in outsideFiles.\n` : ""}${rewound[u.id] ? `This unit is done again after a rewind: ${rewound[u.id]}. Its earlier work is saved in ${DIR}/rescued/ (rewind-${slug(u.id)}-*).\n` : ""}${restored}${given.length ? "Decisions and advice already given to you (follow them and do not ask a question that they answer again; continue the work from the files as you left them): " + JSON.stringify(given) : ""}
+Build the unit as the design says. ${P.standards.what} are in the submodules of ${REPO}/${P.standards.dir}; when one that you need is missing, list it in neededSpecs (path under ${P.standards.dir}/, url, reason) and go on. ${ENV(targetOf(line))}. Run ${P.formatCommands.join(" and ")} before you finish (a file of an earlier commit that a formatter changes is yours to leave: say so in outsideFiles), keep zero warnings, run the tests and checks of the files you touched and these commands: ${JSON.stringify(u.checks)}. Run no git command and start no agent. When the unit cannot be built in this worktree as it is (a unit it builds on is missing underneath, the lane has the wrong base), say why in blocked and stop: you cannot rebase the lane, and asking the same question again changes nothing. Never return no changed path without blocked, noChange or a question. Return noChange true, with the reason in noChangeReason, only when the unit needs no change at all, and only after you tried to make the problem happen in more than one way (an Opus agent audits that claim). Follow the design. When you build something in another way than the design says, declare it in designDeviations (what, the section, the reason, the evidence: a test that shows the same behaviour, a measurement of memory or speed, or why it is simpler); the decision agent accepts it or not. Declare every path outside ${JSON.stringify(u.files)} in outsideFiles with a one-line reason (a section of a design or a line of code). When the design leaves something open and you cannot decide it by the design, the standards or the decision record, do not guess: put it in questions (the question, the context, the options) and stop; you are started again with the answer.
 ${u.kind === "commit" ? "" : "This unit commits nothing: " + (u.kind === "measure" ? "run its measurement and write the results where the design says." : "do the task of the unit.")}
 Final reply: the schema (the commands you ran with their exit codes).`,
-            {
-              label: `impl ${u.id}`,
-              role: "implementer",
-              schema: IMPL_SCHEMA,
-              reads: readList("implementer", u.id),
-              scope: u.id,
-            },
-          ),
-        );
-        if (r)
-          for (const x of r.suppressions || []) report.suppressions.push({ stage: u.id, ...x });
-        return r;
-      },
-      asks: (r) =>
-        r.questions.length > 0 ||
-        (r.adviceRequests || []).length > 0 ||
-        !!r.noChange ||
-        (r.designDeviations || []).length > 0,
-      serve: async (r) => {
-        if (r.questions.length || (r.adviceRequests || []).length)
-          return serveAsks(u.id, wtOf(line), u.design, u.id, r);
-        if (r.noChange) {
-          const au = await auditNoChange(u, line, r, attempt);
-          if (!au)
-            await twoFailures({
-              unit: u.id,
-              lane,
-              wt: wtOf(line),
-              phase: "Implement",
-              design: u.design,
-              what: `the no-change audit ${attempt} of ${u.id} gave no answer after its retry`,
-            });
-          const aq = {
-            unit: u.id,
-            question: `Does unit ${u.id} need a change? The implementer said no; an Opus audit followed (${au ? au.resultFile : "no answer"}).`,
-          };
-          const ad = {
-            decision:
-              au && au.confirmed
-                ? `No change: ${au.summary}`
-                : `A change is needed: ${au ? au.change : "the audit gave no answer, build the unit as the design says"}`,
-            basis: au ? au.evidence : "",
-            provisional: !au,
-            measurements: au && au.resultFile ? [{ id: `audit-${u.id}`, file: au.resultFile }] : [],
-          };
-          judged(
-            "no-change audit",
-            u.id,
-            aq.question,
-            ad.decision,
-            ad,
-            await appendLedger(`ledger ${aq.unit}`, "Decide", aq.unit, aq.question, ad),
+              {
+                label: `impl ${u.id}`,
+                role: "implementer",
+                schema: IMPL_SCHEMA,
+                reads: readList("implementer", u.id),
+                scope: u.id,
+              },
+            ),
           );
-          if (au && au.confirmed) {
-            await rescue({
-              wt: wtOf(line),
-              label: u.id,
-              tag: "skip",
-              phase: "Implement",
-              why: "An audit confirmed that the unit needs no change",
-              fb: u.id,
-              lane,
-              event: "a unit that needs no change",
-            });
-            report.skipped.push({
-              unit: u.id,
-              reason: r.noChangeReason || r.report,
-              audit: au.summary,
-              evidence: au.evidence,
-              resultFile: au.resultFile,
-            });
-            finished = finish({ unit: u.id, lane, skipped: true });
-            return [];
+          if (r) {
+            for (const x of r.suppressions || []) report.suppressions.push({ stage: u.id, ...x });
+            const blocked = (r.blocked || "").trim();
+            const devs = r.designDeviations || [];
+            const asking = r.questions.length > 0 || (r.adviceRequests || []).length > 0;
+            const fresh = [
+              ...(r.changedPaths || []),
+              ...(r.outsideFiles || []).map((o) => o.path),
+              ...devs.map((d) => `deviation: ${d.what}`),
+            ].filter((x) => !seen.has(x));
+            if (blocked) haltWhy = `the implementer of ${u.id} is blocked: ${blocked}`;
+            else if (
+              u.kind === "commit" &&
+              !asking &&
+              !r.noChange &&
+              !devs.length &&
+              !(r.changedPaths || []).length
+            )
+              haltWhy = `the implementer of ${u.id} reported no changed path, no question and no no-change claim: the unit is not built (its report: ${r.report})`;
+            else if (asking && !fresh.length && ++stall >= STALL_ROUNDS)
+              haltWhy = `the implementer of ${u.id} asked ${stall} times in a row without a new change: ${JSON.stringify([...r.questions.map((q) => q.question), ...(r.adviceRequests || []).map((a) => a.question)])}`;
+            else if (!asking || fresh.length) stall = 0;
+            for (const x of fresh) seen.add(x);
           }
-          return [
-            {
-              question: "You judged that the unit needs no change.",
-              decision: au
-                ? `An audit shows that a change is needed: ${au.change}`
-                : "The audit gave no answer: build the unit as the design says.",
+          return r;
+        },
+        asks: (r) =>
+          r.questions.length > 0 ||
+          (r.adviceRequests || []).length > 0 ||
+          !!r.noChange ||
+          (r.designDeviations || []).length > 0,
+        serve: async (r) => {
+          if (r.questions.length || (r.adviceRequests || []).length) {
+            const served = await serveAsks(u.id, wtOf(line), u.design, u.id, r);
+            const change = served
+              .map((a) => (a as { planChange?: string }).planChange)
+              .find((p) => !!p);
+            if (change)
+              haltWhy = `the decision agent answered a question of ${u.id} with a change of the plan: ${change}`;
+            return served;
+          }
+          if (r.noChange) {
+            const au = await auditNoChange(u, line, r, attempt);
+            if (!au)
+              await twoFailures({
+                unit: u.id,
+                lane,
+                wt: wtOf(line),
+                phase: "Implement",
+                design: u.design,
+                what: `the no-change audit ${attempt} of ${u.id} gave no answer after its retry`,
+              });
+            const aq = {
+              unit: u.id,
+              question: `Does unit ${u.id} need a change? The implementer said no; an Opus audit followed (${au ? au.resultFile : "no answer"}).`,
+            };
+            const ad = {
+              decision:
+                au && au.confirmed
+                  ? `No change: ${au.summary}`
+                  : `A change is needed: ${au ? au.change : "the audit gave no answer, build the unit as the design says"}`,
               basis: au ? au.evidence : "",
               provisional: !au,
-            },
-          ];
-        }
-        const devs = r.designDeviations || [];
-        const rejected: unknown[] = [];
-        for (const dv of devs) {
-          const d = await decide({
-            unit: u.id,
-            design: u.design,
-            fb: u.id,
-            kind: "deviation",
-            question: `The implementer of ${u.id} departs from the design ${u.design} section ${dv.section}: ${dv.what}. Its reason: ${dv.reason}. Its evidence: ${dv.evidence}. Is the departure accepted?`,
-            context: dv.evidence,
-          });
-          const ok = d.approval === "yes";
-          if (!report.designDeviations.some((x) => x.unit === u.id && x.what === dv.what))
-            report.designDeviations.push({
+              measurements:
+                au && au.resultFile ? [{ id: `audit-${u.id}`, file: au.resultFile }] : [],
+            };
+            judged(
+              "no-change audit",
+              u.id,
+              aq.question,
+              ad.decision,
+              ad,
+              await appendLedger(`ledger ${aq.unit}`, "Decide", aq.unit, aq.question, ad),
+            );
+            if (au && au.confirmed) {
+              await rescue({
+                wt: wtOf(line),
+                label: u.id,
+                tag: "skip",
+                phase: "Implement",
+                why: "An audit confirmed that the unit needs no change",
+                fb: u.id,
+                lane,
+                event: "a unit that needs no change",
+              });
+              report.skipped.push({
+                unit: u.id,
+                reason: r.noChangeReason || r.report,
+                audit: au.summary,
+                evidence: au.evidence,
+                resultFile: au.resultFile,
+              });
+              finished = finish({ unit: u.id, lane, skipped: true });
+              return [];
+            }
+            return [
+              {
+                question: "You judged that the unit needs no change.",
+                decision: au
+                  ? `An audit shows that a change is needed: ${au.change}`
+                  : "The audit gave no answer: build the unit as the design says.",
+                basis: au ? au.evidence : "",
+                provisional: !au,
+              },
+            ];
+          }
+          const devs = r.designDeviations || [];
+          const rejected: unknown[] = [];
+          for (const dv of devs) {
+            const d = await decide({
               unit: u.id,
-              what: dv.what,
-              section: dv.section,
-              reason: dv.reason,
-              evidence: dv.evidence,
-              accepted: ok,
-              decision: d.decision,
-              basis: d.basis,
-              provisional: d.provisional,
+              design: u.design,
+              fb: u.id,
+              kind: "deviation",
+              question: `The implementer of ${u.id} departs from the design ${u.design} section ${dv.section}: ${dv.what}. Its reason: ${dv.reason}. Its evidence: ${dv.evidence}. Is the departure accepted?`,
+              context: dv.evidence,
             });
-          if (!ok)
-            rejected.push({
-              question: `Your departure from the design: ${dv.what}`,
-              decision: d.decision,
-              basis: d.basis,
-              provisional: d.provisional,
-            });
-        }
-        return rejected;
-      },
-      max: MAX_RESTARTS,
-    });
-    if (finished) return finished;
+            const ok = d.approval === "yes";
+            if (!report.designDeviations.some((x) => x.unit === u.id && x.what === dv.what))
+              report.designDeviations.push({
+                unit: u.id,
+                what: dv.what,
+                section: dv.section,
+                reason: dv.reason,
+                evidence: dv.evidence,
+                accepted: ok,
+                decision: d.decision,
+                basis: d.basis,
+                provisional: d.provisional,
+              });
+            if (!ok)
+              rejected.push({
+                question: `Your departure from the design: ${dv.what}`,
+                decision: d.decision,
+                basis: d.basis,
+                provisional: d.provisional,
+              });
+          }
+          return rejected;
+        },
+        max: MAX_RESTARTS,
+      });
+      if (finished) return finished;
+      if (!res.halted) break;
+      // a halt goes to the decision agent: continue takes its answer into the next start of the
+      // implementer, anything else ends the unit as the choice says (a plan change among them)
+      const why = res.halted;
+      const given = [...carried, ...res.answers];
+      const c = await ask(
+        why,
+        head0,
+        haltContinues < MAX_HALT_CONTINUES ? ["continue", ...UNIT_CHOICES] : UNIT_CHOICES,
+        `answers and advice given: ${JSON.stringify(given)}`,
+        res.last ? `its last report: ${res.last.report}` : "",
+      );
+      if (c.choice !== "continue") return endUnit(c, why, head0);
+      haltContinues++;
+      carried.push(...res.answers, {
+        question: `The script stopped you here: ${why}`,
+        decision: c.reason,
+        basis: c.basis,
+      });
+      stall = 0;
+      haltWhy = "";
+      seen.clear();
+    }
     const { answers, last: lastImpl } = res;
     if (res.out) impl = res.out;
     else {
@@ -669,7 +757,14 @@ Final reply: the schema (the commands you ran with their exit codes).`,
       report.failures.push({ stage: u.id, what, choice: c.choice, reason: c.reason });
       impl = lastImpl
         ? { ...lastImpl, questions: [] }
-        : { report: "", changedPaths: [], outsideFiles: [], questions: [], commands: [] };
+        : {
+            report: "",
+            changedPaths: [],
+            outsideFiles: [],
+            questions: [],
+            commands: [],
+            blocked: "",
+          };
     }
     if (u.bench === "baseline") {
       const bl = await run(
@@ -686,6 +781,12 @@ Final reply: the schema (the commands you ran with their exit codes).`,
         });
     }
     if (u.kind !== "commit") return finish({ unit: u.id, lane, kind: u.kind });
+    // what the worktree holds is not committed as this unit when the implementer reports nothing of
+    // its own: the edits of an earlier try are not its work (the decision agent decides)
+    if (!(impl.changedPaths || []).length && !(impl.outsideFiles || []).length) {
+      const what = `the implementer of ${u.id} reported no changed path, so nothing is committed as the unit`;
+      return endUnit(await ask(what, head0), what, head0);
+    }
     parent = headBefore && isSha(headBefore.sha) ? headBefore.sha : "(unknown)";
     if (impl.neededSpecs && impl.neededSpecs.length) {
       const sp = await call(

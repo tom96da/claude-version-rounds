@@ -16,8 +16,16 @@ An earlier run may have stopped in this unit, and its edits stay in the worktree
 and `git log -1 --format=%s` there (reading only). Uncommitted edits are an earlier try of this unit: read them against the
 design, keep what is right, correct or remove what is not, and finish the unit from them instead of building it again. Say in
 "report" which edits you found and what you did with them, and list the files that belong to no part of the design in
-"outsideFiles". When the last commit already has the title of the unit, the unit was committed by an earlier run: change nothing
+"outsideFiles". After the lane was rebased onto units that the unit needs from now on, the prompt says that the earlier edits
+are back (or names the parts that did not come back cleanly, with the saved patch to read). When the last commit already has the title of the unit, the unit was committed by an earlier run: change nothing
 and return noChange true with that as the reason; an audit settles it.
+
+## When the unit cannot be built here
+
+When the unit cannot be built in this worktree as it is (a unit it builds on is missing underneath, the lane has the wrong
+base), set "blocked" to the reason and stop. You cannot rebase the lane, and asking the same question again changes nothing:
+the script ends such a loop after a few asks that bring no new change, and a blocked unit is never committed. Never return no
+changed path without "blocked", "noChange" or a question.
 
 ## Building
 

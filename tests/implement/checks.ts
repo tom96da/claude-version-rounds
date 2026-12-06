@@ -34,6 +34,7 @@ const ROLE_OF: Record<string, string> = {
   integrate: "integrator",
   discard: "recovery",
   leaveout: "recovery",
+  restore: "recovery",
   commit: "committer",
   settle: "committer",
   fixup: "committer",
@@ -75,6 +76,7 @@ const PHASE_OF: Record<string, string> = {
   recover: "Recover",
   discard: "Recover",
   leaveout: "Recover",
+  restore: "Recover",
   sync: "Integrate",
   integrate: "Integrate",
   bench: "Measure",
@@ -508,7 +510,7 @@ function expectRunners(run: ImplementRun, none: None): void {
   const base = (x: string) => x.replace(/ retry$/, "");
   const guarded = [
     ...new Set(
-      labels.filter((x) => /^(recover|discard|leaveout|sync|integrate) /.test(x)).map(base),
+      labels.filter((x) => /^(recover|discard|leaveout|restore|sync|integrate) /.test(x)).map(base),
     ),
   ];
   none(
@@ -516,7 +518,7 @@ function expectRunners(run: ImplementRun, none: None): void {
     guarded.filter((x) => !labels.some((y, i) => y === `guard ${x}` && i > labels.indexOf(x))),
   );
   const recCalls = labels.filter(
-    (x) => /^(recover|discard|leaveout) /.test(x) && !x.endsWith(" retry"),
+    (x) => /^(recover|discard|leaveout|restore) /.test(x) && !x.endsWith(" retry"),
   );
   expect({
     recovery: out?.recovery.length,

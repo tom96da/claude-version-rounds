@@ -9,10 +9,12 @@ import { args } from "./input.ts";
 import {
   clone,
   closureAll,
+  dependentsOf,
   deferIn,
   derive,
   lanes,
   lineOf,
+  needIn,
   plan,
   PLAN_RUN,
   planWarnings,
@@ -83,6 +85,8 @@ export interface PlanAnswer {
   target?: string;
   /** For defer, the unit it goes behind. */
   after?: string;
+  /** For need, the units that go into the needs of the target. */
+  addNeeds?: string[];
   /** For move, the lane it moves to. */
   lane?: string;
   /** For move, the PR it moves to. */
@@ -215,6 +219,25 @@ export async function planCandidate(d: PlanAnswer, t: Ticket): Promise<PlanResul
     if (!unitById[behind] || behind === target)
       return { problem: `defer names no other unit of the plan to go behind (after: "${behind}")` };
     notes.push(`${target} goes behind ${behind}`, deferIn(units, prs, target, behind));
+  }
+  if (d.choice === "need") {
+    const adds = [...new Set((d.addNeeds || []).map((n) => String(n).trim()).filter(Boolean))];
+    if (!adds.length)
+      return { problem: "need names no unit to add to the needs (addNeeds is empty)" };
+    const unknown = adds.filter((n) => !unitById[n]);
+    if (unknown.length)
+      return { problem: `need names units that are not in the plan: ${unknown.join(", ")}` };
+    if (adds.includes(target)) return { problem: `${target} cannot need itself` };
+    const have = adds.filter((n) => x.needs.includes(n));
+    if (have.length === adds.length)
+      return { problem: `${target} needs ${have.join(", ")} already` };
+    const cyc = adds.filter((n) => dependentsOf(target).some((d) => d.unit === n));
+    if (cyc.length)
+      return { problem: `${cyc.join(", ")} depend on ${target}, so ${target} cannot need them` };
+    notes.push(
+      `${target} needs ${adds.join(", ")} (its lane is rebased onto their commits)`,
+      needIn(units, prs, target, adds),
+    );
   }
   if (d.choice === "move") {
     const lane = String(d.lane || "").trim() || x.lane;

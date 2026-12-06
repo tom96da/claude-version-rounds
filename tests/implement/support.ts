@@ -20,6 +20,7 @@ export interface Unit {
   model: string;
   lane: string;
   needs: string[];
+  after?: string[];
   kind: string;
   title: string;
   files: string[];
@@ -303,6 +304,7 @@ export const consultAnswer = (c: Call, fields: Reply): Reply => ({
   lane: "",
   pr: "",
   parts: [],
+  addNeeds: [],
   ...fields,
   ...(c.opts.schema?.properties?.["dependents"]
     ? {
@@ -533,6 +535,7 @@ function defaults(run: {
       },
     },
     { on: /^discard /, reply: { ok: true, note: "/tmp/x.patch" } },
+    { on: /^restore /, reply: { ok: true, note: "", detail: [] } },
     { on: /^wait /, reply: () => summary(run.steps) },
     {
       on: /^audit /,

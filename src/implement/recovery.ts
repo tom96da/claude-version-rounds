@@ -314,6 +314,51 @@ Final reply: ok true only when git status --porcelain prints nothing at the end,
   return r;
 }
 /**
+ * Puts back the edits that `rescue` saved before a rebase. The patch is applied with a three-way
+ * merge and the untracked files are copied back; what does not apply stays in the saved place.
+ *
+ * @param ctx - the place of the edits
+ * @param saved - where `rescue` saved them (the patch, or the directory beside it)
+ * @returns the reply of the recovery agent, or null when it gave none; "detail" lists the paths
+ *   that could not be put back
+ */
+export async function restoreSaved(ctx: SaveContext, saved: string) {
+  const at = saved.replace(/\.patch$/, "");
+  const label = `restore ${ctx.label}`;
+  const r = await call(
+    RECOVERY_MODEL,
+    `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
+Event: restore. The edits of ${ctx.label} were saved to ${at}.patch (and the untracked files under ${at}/) before its lane was rebased onto the units it needs from now on. Put them back: apply the patch with git apply --3way, and copy the untracked files from ${at}/ to the same paths of the worktree. Leave the saved files where they are. Commit nothing.
+Final reply: ok true when every part is back; otherwise ok false and the paths that could not be put back as "detail" (a patch that does not apply cleanly stays in place for the implementer to read). The paths you put back are in "note".`,
+    {
+      label,
+      role: "recovery",
+      schema: GIT_SCHEMA,
+      reads: readList("recovery", ctx.fb),
+      scope: ctx.fb,
+    },
+  );
+  await logRecovery({
+    event: "restore",
+    unit: ctx.fb,
+    lane: ctx.lane,
+    what: `the edits saved to ${at} are put back after the rebase`,
+    ok: !!(r && r.ok),
+    actions: r
+      ? [
+          {
+            what: `applied ${at}.patch with a three-way merge and copied the untracked files back`,
+            why: "the lane was rebased onto the units that the unit needs from now on",
+            check: r.ok ? "every part is back" : `not back: ${(r.detail || []).join(", ")}`,
+          },
+        ]
+      : [],
+    note: r ? r.note : "the recovery agent gave no answer",
+  });
+  await guard(label, ctx.lane, ctx.phase);
+  return r;
+}
+/**
  * Leaves out the part of the uncommitted edits that the decision agent named (the choice partial),
  * saved as a patch. The rest stays.
  *

@@ -296,6 +296,18 @@ test("a unit that follows by after gives no such warning", async () => {
   expect(r.warnings).toEqual([]);
 });
 
+test("an after on another lane warns that it brings no code", async () => {
+  const r = await check([unit("B-1", "W2"), unit("A-1", "W1", { after: ["B-1"] })]);
+  expect(r.warnings).toContain(
+    "A-1 (lane W1) is after B-1 of lane W2: after only orders the start and brings no code; use needs when A-1 builds on the code of B-1",
+  );
+});
+
+test("an after on a unit of its own lane gives no such warning", async () => {
+  const r = await check([unit("A-1", "W"), unit("A-2", "W", { after: ["A-1"] })]);
+  expect(r.warnings.filter((w) => w.includes("is after"))).toEqual([]);
+});
+
 test("the critical path and the width of each step are reported", async () => {
   const r = await check([
     unit("A-1", "W1"),

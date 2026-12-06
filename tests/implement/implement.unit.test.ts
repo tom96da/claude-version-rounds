@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mostAtOnce } from "../support/checks.ts";
 import type { Reply, Rule } from "../support/runtime.ts";
 import { cleanupCommands, expectEveryImplementCheck } from "./checks.ts";
-import { asking, built, C3DEPS, dead, isExec, labels, reviewed, way } from "./facts.ts";
+import { asking, built, C3DEPS, dead, isExec, labels, promptOf, reviewed, way } from "./facts.ts";
 import { DECIDED, PARENT0, consultAnswer, removeTemps, runImplement } from "./support.ts";
 
 afterAll(removeTemps);
@@ -36,7 +36,7 @@ describe("an implementer that asks past maxAskRounds", () => {
         reply: () =>
           built({
             report: "r",
-            changedPaths: [],
+            changedPaths: [`a${n + 1}.rs`],
             questions: [{ question: `q ${++n}`, context: "c" }],
           }),
       },
@@ -61,6 +61,107 @@ describe("an implementer that asks past maxAskRounds", () => {
     expectEveryImplementCheck(run);
     expect(failed(run)).not.toContain("A-1");
     expect(run.out?.leftOutParts).toHaveLength(1);
+  });
+});
+
+describe("an implementer that stops without building", () => {
+  const consultWith = (choice: string): Rule => ({
+    on: /^consult A-1/,
+    reply: (c) => consultAnswer(c, { choice }),
+  });
+
+  test("goes to the decision agent after three asks that change nothing, and commits nothing", async () => {
+    const run = await runImplement({
+      rules: [{ on: /^impl A-1$/, reply: () => asking("Is F-4 under C-2?") }, consultWith("skip")],
+    });
+    expectEveryImplementCheck(run);
+    const ls = labels(run);
+    expect(ls.filter((l) => l === "impl A-1")).toHaveLength(3);
+    expect(ls).toContain("consult A-1");
+    expect(ls).not.toContain("commit A-1");
+    expect(failed(run)).toContain("A-1");
+  });
+
+  test("is not stopped while each ask brings a new change", async () => {
+    let n = 0;
+    const run = await runImplement({
+      rules: [
+        { on: /^impl A-1$/, nth: [1, 2, 3, 4, 5], reply: () => asking(`q${++n}?`, `a${n}.rs`) },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(labels(run).filter((l) => l === "impl A-1")).toHaveLength(6);
+    expect(labels(run).some((l) => l.startsWith("consult A-1"))).toBe(false);
+  });
+
+  test("takes continue away from the choices after two continues", async () => {
+    const run = await runImplement({
+      rules: [
+        { on: /^impl A-1$/, reply: () => asking("Is F-4 under C-2?") },
+        {
+          on: /^consult A-1/,
+          reply: (c) =>
+            consultAnswer(c, {
+              choice: c.opts.schema?.properties?.["choice"]?.enum?.includes("continue")
+                ? "continue"
+                : "stop",
+            }),
+        },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    const consults = run.calls.filter((c) => c.label.startsWith("consult A-1"));
+    expect(consults).toHaveLength(3);
+    expect(consults[2]?.opts.schema?.properties?.["choice"]?.enum).not.toContain("continue");
+    expect(labels(run)).not.toContain("commit A-1");
+  });
+
+  test("with blocked goes to the decision agent and is not committed", async () => {
+    const run = await runImplement({
+      rules: [
+        {
+          on: /^impl A-1$/,
+          reply: () => built({ changedPaths: [], blocked: "the lane lacks the commits of F-4" }),
+        },
+        consultWith("skip"),
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(promptOf(run, "consult A-1")).toContain("is blocked: the lane lacks the commits of F-4");
+    expect(labels(run)).not.toContain("commit A-1");
+  });
+
+  test("with no changed path, no question and no claim is not committed", async () => {
+    const run = await runImplement({
+      rules: [
+        { on: /^impl A-1$/, reply: () => built({ report: "not built", changedPaths: [] }) },
+        consultWith("skip"),
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(promptOf(run, "consult A-1")).toContain("the unit is not built (its report: not built)");
+    expect(labels(run)).not.toContain("commit A-1");
+  });
+
+  test("with an empty last report is not committed after a continue at the limit", async () => {
+    const run = await runImplement({
+      args: { maxAskRounds: 1 },
+      rules: [
+        {
+          on: /^impl A-1$/,
+          nth: [1, 2],
+          reply: (c) => asking(`q ${c.label}?`, c.label.endsWith("A-1") ? "a1.rs" : undefined),
+        },
+        {
+          on: /^impl A-1$/,
+          nth: 3,
+          reply: () => built({ changedPaths: [], questions: [{ question: "q?", context: "c" }] }),
+        },
+        { on: /^consult A-1/, reply: (c) => consultAnswer(c, { choice: "skip" }) },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(labels(run)).not.toContain("commit A-1");
   });
 });
 
@@ -118,7 +219,11 @@ test("an implementer without a limit on asking is restarted after every answer",
   let n = 0;
   const run = await runImplement({
     rules: [
-      { on: /^impl A-1$/, nth: [1, 2, 3, 4, 5, 6], reply: () => asking(`Question ${++n} of A-1?`) },
+      {
+        on: /^impl A-1$/,
+        nth: [1, 2, 3, 4, 5, 6],
+        reply: () => asking(`Question ${++n} of A-1?`, `a${n}.rs`),
+      },
     ],
   });
   expectEveryImplementCheck(run);

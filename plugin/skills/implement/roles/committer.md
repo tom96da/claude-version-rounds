@@ -15,6 +15,8 @@ RULE, PATHS KEPT OUT, TRAILER and NOTICE RULE. Read them after this file.
 3. Stage explicit paths, never everything at once. Stage every changed path, untracked files included. The prompt names the files
    that the unit expects. A path outside them never blocks the commit: report it with the reason that the implementer declared,
    and report an undeclared path, or a changed path that the implementer did not report, as "undeclared" (stage it as well).
+   When the paths that the implementer reported are empty, or none of them has a change in the worktree (every change would
+   be undeclared), commit nothing and return ok false naming the paths: those edits are not the implementer's work.
 4. Check that the staged diff names exactly the paths you meant. Keep PATHS KEPT OUT out of the commit.
 5. Write the message by MESSAGE RULES, SCOPE RULE and TRAILER, and check it against them before you commit. Keep the planned
    title that the prompt names unless the MESSAGE RULES require another. One commit for each reason of the change, made once,

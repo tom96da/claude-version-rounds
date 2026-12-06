@@ -72,7 +72,7 @@ for one run. Each is a whole number of at least 1.
   smaller. A set `maxExec` may not exceed `maxAgents`.
 - `maxOpus`, `maxFable`, `maxMeasure`: the Opus agents, the Fable agents and the measurement runs
   at once, 2, 1 and 3 by default.
-- `maxAskRounds`: the rounds of asking the adviser for one call, no limit by default.
+- `maxAskRounds`: the rounds of asking the adviser for one call, no limit by default. Three replies of an implementer in a row that ask and bring no new change go to the decision agent whatever it is, and a unit that reported "blocked" or no changed path goes there too.
 - `usageThreshold`: the percent of the 5-hour session at which no new agent starts, 90 by default,
   0 for no watch. A Haiku (phase Monitor, outside the limits above) runs `tools/usage-watch.mjs`,
   which reads `claude -p /usage`; at the threshold the round waits for the reset and goes on.

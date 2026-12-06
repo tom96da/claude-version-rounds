@@ -9,7 +9,7 @@ CHANGELOG RULES. Read them after this file.
 ## What you own
 
 - **The units**: the id, the design and its section, the files that the unit touches, `needs` (the units whose code it needs),
-  `after` (units that should finish first without a code need), the commands of the checks, the requests that are measured
+  `after` (units that should finish first without a code need; a unit that calls code of a unit in another lane needs it, because an `after` on another lane brings no code and the lane is not rebased onto it), the commands of the checks, the requests that are measured
   first, the kind, and `model`.
 - **The lanes**: a lane is a line of code dependency, not a feature. A PR is a group of similar changes and may hold several
   lanes. Units that depend on each other stay together as one chain; never cut a chain into lanes that then cherry-pick from each

@@ -11,6 +11,8 @@ export interface AskLoop<R> {
   serve: (out: R) => Promise<unknown[]>;
   /** The rounds of serving, Infinity for no limit. */
   max: number;
+  /** Ends the loop at once with the reason it returns, checked after each reply and each serve. */
+  halt?: () => string;
 }
 
 /** What an ask loop ends with. */
@@ -23,6 +25,8 @@ export interface AskResult<R> {
   answers: unknown[];
   /** Whether the last reply still asked when the limit came. */
   limited: boolean;
+  /** Why `halt` ended the loop, when it did. */
+  halted?: string;
 }
 
 /**
@@ -40,10 +44,14 @@ export async function askLoop<R>(loop: AskLoop<R>): Promise<AskResult<R>> {
     const out = await loop.ask(answers, round);
     if (out === null) return { out: null, last, answers, limited: false };
     last = out;
+    const stopped = loop.halt?.();
+    if (stopped) return { out: null, last, answers, limited: false, halted: stopped };
     if (!loop.asks(out)) return { out, last, answers, limited: false };
     if (round >= loop.max) return { out: null, last, answers, limited: true };
     const more = await loop.serve(out);
-    if (!more.length) return { out, last, answers, limited: false };
     answers.push(...more);
+    const after = loop.halt?.();
+    if (after) return { out: null, last, answers, limited: false, halted: after };
+    if (!more.length) return { out, last, answers, limited: false };
   }
 }

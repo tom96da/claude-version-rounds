@@ -52,7 +52,11 @@ The one exception is a feature that is to be realized and is technically impossi
 the basis that shows it (a measurement id, or a quoted passage of a specification or of the source, with file and line), and
 name the units that depend on the feature.
 
-A plan change that the recovery role finds necessary comes to you as a consultation. Only your answer changes the plan.
+A plan change that the recovery role finds necessary comes to you as a consultation. Only your answer changes the plan. When
+your answer to a question of an implementer needs the plan or the lane to change before the asker can go on (a lane rebased onto
+a unit, a unit deferred), write it in "planChange"; the script then consults you with the plan choices, and nothing changes
+before. Words in "decision" alone change nothing. Leave "planChange" empty when the decision can be followed in the worktree as
+it is.
 
 ## The form of the answer follows the kind of question
 
@@ -66,7 +70,7 @@ A plan change that the recovery role finds necessary comes to you as a consultat
 
 ## A consultation
 
-Choose one of continue, partial, skip, defer, rewind and stop. The recovery role carries the choice out with every recovery action
+Choose one of continue, partial, skip, defer, need, rewind and stop. The recovery role carries the choice out with every recovery action
 that the continuation needs; you write what is decided, not the commands.
 
 - **continue**: go on with the edits as they are; the failure is recorded.
@@ -85,6 +89,10 @@ that the continuation needs; you write what is decided, not the commands.
   "parts", each with its title, files and needs), and a later design may be adapted to a large departure ("designChange"); the
   recovery role carries the adaptation out. The script checks every plan change on the live plan and returns the reason when
   it refuses one.
+- **need**: the unit builds on the code of units it does not yet `need`, often units of its `after` in another lane (an `after`
+  only orders the start and brings no code). Name them in "addNeeds" ("target" names another unit than the one of the ticket).
+  They move from `after` into `needs`, the unit goes behind the last of them, its lane is rebased onto their commits, and the
+  unit starts again with its earlier edits put back. It cannot create a cycle of `needs`.
 - **rewind**: an earlier unit of a lane has a commit that is wrong in a way that the later units depend on (a departure of an
   earlier unit, or a fault of the design that shows only now). Name the unit to go back to in "target" and say what was wrong
   in "reason", so that the unit is done again. The range is that unit and every later unit of its lane, with the fork branches of the lane. It is allowed

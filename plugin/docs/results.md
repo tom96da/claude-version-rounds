@@ -54,7 +54,7 @@ A run that ends returns these keys.
 - `recovery` (act): every call of the recovery agent, with the event and its actions.
 - `impossible` (act): the features found technically impossible, with the basis and the units that
   depend on them.
-- `planChanges`: every change of the live plan, such as a defer, a move, a split, a rewind and
+- `planChanges`: every change of the live plan, such as a defer, a move, a split, a need, a rewind and
   the dependents of a skip.
 - `planWarnings`: the warnings of those changes and of the lane queue, a lane started over the
   limit included.
@@ -72,7 +72,7 @@ A run that ends returns these keys.
 - `escalatedDecisions`, `claimDecisions`: the findings the reviewers escalated, and the decisions
   on a reviewer's claim about reference behaviour that no measurement answered.
 - `consultations`: each failure that went to the decision agent, with the choice (continue,
-  partial, skip, defer, move, split, rewind, stop).
+  partial, skip, defer, move, split, need, rewind, stop).
 - `needsMac`: the measurements and decisions that need a run on a Mac.
 - `needsSpecs`: the standards submodules an implementer needed that could not be added.
 - `designDeviations`: the departures from a design that an implementer declared.

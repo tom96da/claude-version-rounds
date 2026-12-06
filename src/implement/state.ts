@@ -186,6 +186,11 @@ export const baseOf: Record<string, string> = {};
 export let guardStart: Snapshot | null = null;
 /** The reason of a rewind, by the unit that is done again; its implementer reads it. */
 export const rewound: Record<string, string> = {};
+/**
+ * The place where the edits of an unit are saved, by the unit that goes on after its lane was
+ * rebased onto a unit it needs now (the plan choice need); they are put back after the rebase.
+ */
+export const restoreOf: Record<string, string> = {};
 /** The throwaway worktrees of the audits, removed with force at the end without their edits. */
 export const audits = new Set<string>();
 /**

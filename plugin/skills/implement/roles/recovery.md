@@ -57,11 +57,18 @@ failing step that is not a test (lint, type check, build) is not touched.
 
 ### The plan, as the decision agent answered
 
-Carry out the plan changes that the decision agent answered: defer or reorder units, the way the dependents go on after a
+Carry out the plan changes that the decision agent answered: defer or reorder units, put units into the needs of another, the way the dependents go on after a
 skip, a split of a unit (the new units with their files, needs and title), a moved unit, a large departure
 accepted and the later designs adapted (you edit those design files). When you find that the plan has to change, ask the
 decision agent in your report; you do not change the plan on your own. A change of the purpose or the specification of a
 design is applied and flagged "report afterwards". The script checks the plan after every change.
+
+### Restore an earlier try
+
+When the event is "restore", the edits of a unit were saved (a patch and the untracked files) before its lane was rebased onto
+the units it needs from now on. Apply the patch with `git apply --3way` and copy the untracked files back to their paths.
+Leave the saved files where they are and commit nothing. When a part does not apply cleanly, put the rest back, return ok
+false with the paths that did not come back in "detail", and leave the patch in place for the implementer to read.
 
 ### Disk space
 
