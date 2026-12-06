@@ -115,6 +115,19 @@ BASIS_JSON`;
 }
 
 /**
+ * The text that tells an agent to search the record before it asks or decides. The tool sits beside
+ * verify-basis.mjs.
+ *
+ * @param dir - the output directory of the version, where the measure results are
+ * @returns the text, starting with a line break
+ */
+export function searchText(dir: string) {
+  const tool = place.tool.replace(/[^/]*$/, "search-record.mjs");
+  return `
+Before you ask or decide, search the record for the same case: run \`node ${tool} ${dir} --record ${place.file} <the words of your question>\`. It prints the best matches among the decisions and the measure results (add \`--kind decisions\` or \`--kind measures\` to look at one of them), and \`--show <id>\` prints one entry whole. Hashes and decision ids in your words are ignored. A decision of the record is followed when the case is the same and its basis still holds: do not ask or decide it again, and name its id. A measure result that answers a request is cited, not measured again.`;
+}
+
+/**
  * Has a runner append a decision with verify-basis.mjs, which checks the basis, locks the record
  * and picks the id.
  *

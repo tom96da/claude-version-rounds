@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { NO_ANSWER, appendText, createDecider, fan, qKey, reportReasons } from "#core";
+import { NO_ANSWER, appendText, createDecider, fan, qKey, reportReasons, searchText } from "#core";
 import type { FromSchema, Model, ObjectSchema, WithSchema } from "#core";
 
 import { advise } from "./advice.ts";
@@ -134,7 +134,7 @@ Question from design ${q.letter} (${q.kind}): ${q.question}
 The goal of the round is in ${GOAL}: read it whole.${chapterText(q.letter)}
 ${q.context ? "Context: " + q.context : ""}
 ${earlier.length ? "Decisions already taken for design " + q.letter + " (when the question is the same one, give the same answer): " + JSON.stringify(earlier) : ""}
-${extra || ""}
+${extra || ""}${searchText(DIR)}
 ${SKIP_MEASURE ? "Measuring is off in this run, so a request for a measurement is answered without the result and you decide provisionally." : "A request for a measurement is run now and you are asked again with the result."} Name the kind of the question in "questionKind".
 ${appendText(`design ${q.letter} (${q.kind})`, q.question).slice(1)}
 Final reply: the schema.`;
@@ -143,6 +143,7 @@ Final reply: the schema.`;
 export function measurePrompt(q: DesignQuestion, requests: unknown[], n: number) {
   return `${measurerHead}
 Case: requests of the decision agent for design ${q.letter}. The requests: ${JSON.stringify(requests)}. The measure-requests file is ${DIR}/measure-requests-${q.letter}.md. Write the answers to ${DIR}/measure-results-decide${n}-${q.letter}.md.${environmentsText}
+${searchText(DIR).slice(1)}
 Final reply: the schema.`;
 }
 export function applyPrompt(d: DesignSpec, items: unknown[]) {

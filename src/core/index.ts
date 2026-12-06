@@ -11,7 +11,7 @@ export { DECIDE_FIELDS, decideLast, qKey, reportReasons } from "./decision.ts";
 export { fan } from "./fan.ts";
 export { copyFor, feedbackFailures, feedbackOf, setFeedback } from "./feedback.ts";
 export { PREVIOUS, SCORE_MIN, SECOND_OPUS_AT, isHeavy } from "./findings.ts";
-export { appendLedger, appendText, setLedger } from "./ledger.ts";
+export { appendLedger, appendText, searchText, setLedger } from "./ledger.ts";
 export type { LedgerAnswer } from "./ledger.ts";
 export { limit, oneFile, readLimits, setLimits } from "./limit.ts";
 export type { Model } from "./limit.ts";

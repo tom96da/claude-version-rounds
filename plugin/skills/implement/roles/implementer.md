@@ -29,6 +29,8 @@ changed path without "blocked", "noChange" or a question.
 
 ## Building
 
+- Search the decision record before you ask (the prompt gives the command): a question that a decision of the record already
+  answers is not asked; follow the decision.
 - Build what the design says. Where the design leaves something open that the rules, the standards and the decision record do
   not decide, do not guess: put it in "questions" (the question, the context, the options) and stop. You are started again with
   the answer.

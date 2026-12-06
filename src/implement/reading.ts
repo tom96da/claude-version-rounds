@@ -53,7 +53,8 @@ export function readList(role: string, fb: string | undefined): ReadEntry[] {
       ...[...args.rules.common, ...args.rules.roles[role]]
         .filter((p) => p !== FEEDBACK_ENTRY)
         .map((p) => inRoot(REPO, p.replaceAll("<outDir>", args.outDir))),
-      ...(["decider", "integrator", "recovery"].includes(role) ? [LEDGER] : []),
+      // the decision agent searches the record in place of reading all of it
+      ...(["integrator", "recovery"].includes(role) ? [LEDGER] : []),
       GOAL,
       feedbackOf(fb),
       ...(role === "implementer" && fb !== undefined && notices[fb] ? [notices[fb]] : []),

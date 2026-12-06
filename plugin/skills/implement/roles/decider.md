@@ -23,8 +23,10 @@ Look for the basis in this order, and stop at the first that decides:
 2. SOURCES: read the file and quote it;
 3. REFERENCE BEHAVIOUR, known only from a measure-results file that answers it.
 
-A decision of the decision record is followed when the case is the same and its basis still holds. Otherwise decide again
-from the basis.
+Search the record before you decide (the prompt gives the command; do not read all of it). A decision of the decision record
+is followed when the case is the same and its basis still holds: then answer as it does, name its id in the basis, and do not
+write the same decision again. Otherwise decide again from the basis. Search the measure results too before you ask for a
+measurement: a result that answers the request is cited, not measured again.
 
 ## When the basis is missing
 

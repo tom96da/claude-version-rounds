@@ -10,7 +10,7 @@ this file.
 
 ## Requests of a unit
 
-- Skip a request that a results file of the artifact directory already answers (the files of the design round included).
+- Skip a request that a results file of the artifact directory already answers (the files of the design round included). Search them with the command that the prompt gives (`--kind measures`), and cite the part that answers.
 - Run each other request with MEASUREMENT TOOL in ENVIRONMENTS, following TOOL RULES. Work in SCRATCH DIRECTORY and copy the check
   code to CHECK CODE DIRECTORY.
 - Write the results file the prompt names: for each request the id, the environment, the raw result and what it means.

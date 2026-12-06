@@ -16,6 +16,21 @@ const decides = (reply: Rule["reply"]): Rule => ({ on: /^decide/, reply });
 const decideCalls = (run: Awaited<ReturnType<typeof runImplement>>) =>
   labels(run).filter((l) => l.startsWith("decide"));
 
+test("the decision agent searches the record and the implementer is told to", async () => {
+  const run = await runImplement({
+    rules: [{ on: /^impl A-1$/, nth: 1, reply: asking("Which name?", "a1.rs") }],
+  });
+  expectEveryImplementCheck(run);
+  const cmd = /node \S+\/search-record\.mjs \S+ --record \S+ </;
+  expect(promptOf(run, "decide A-1 0")).toMatch(cmd);
+  expect(promptOf(run, "impl A-1")).toMatch(cmd);
+  // the decision agent does not read all of the record any more
+  const told = /Read these files whole first, in this order: (.*?)\. The decision record is/.exec(
+    promptOf(run, "decide A-1 0") ?? "",
+  )?.[1];
+  expect(told).not.toContain("DECISIONS.md");
+});
+
 test("an advice request asked twice goes to Opus, then to Fable", async () => {
   let n = 0;
   const run = await runImplement({

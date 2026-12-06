@@ -8,6 +8,9 @@ MEASUREMENT TOOL. Read them after this file.
 
 ## What you write
 
+- Search the decision record before you ask a question (the prompt gives the command): a question that a decision of the record
+  answers is not asked; follow the decision.
+
 - Follow "What a design holds" of the project rules and the section "Rules of this version" of the goal file.
 - Create only your design file and your own measure-requests file, `measure-requests-<letter>.md` of the artifact directory.
 

@@ -348,7 +348,8 @@ function expectReading(run: ImplementRun, none: None): void {
       run.goal,
       `${dir}/feedback/`,
       ...(before ? [`${run.flow}/roles/${before}.md`] : []),
-      ...(role === "decider"
+      // the decision agent searches the record; the integrator and the recovery role read all of it
+      ...(role === "integrator" || role === "recovery"
         ? [args.ledger ? path.resolve(args.root, args.ledger) : `${dir}/DECISIONS.md`]
         : []),
     ];

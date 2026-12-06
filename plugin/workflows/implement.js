@@ -576,6 +576,10 @@ node ${place$1.tool} ${place$1.root} --append ${place$1.file} <<'BASIS_JSON'
 {"citations": [...], "measurements": [...], "entry": {"from": ${JSON.stringify(from)}, "question": ${JSON.stringify(question)}, "decision": "...", "basis": "...", "provisional": false, "importantKind": "...", "approval": "...", "designChange": "...", "options": [...], "proposedStandard": "...", "impossible": false}}
 BASIS_JSON`;
 }
+function searchText(dir) {
+	return `
+Before you ask or decide, search the record for the same case: run \`node ${place$1.tool.replace(/[^/]*$/, "search-record.mjs")} ${dir} --record ${place$1.file} <the words of your question>\`. It prints the best matches among the decisions and the measure results (add \`--kind decisions\` or \`--kind measures\` to look at one of them), and \`--show <id>\` prints one entry whole. Hashes and decision ids in your words are ignored. A decision of the record is followed when the case is the same and its basis still holds: do not ask or decide it again, and name its id. A measure result that answers a request is cited, not measured again.`;
+}
 async function appendLedger(label, phase, from, question, d, reasons = []) {
 	const input = {
 		citations: d.citations || [],
@@ -1151,11 +1155,7 @@ function readList(role, fb) {
 		...(ROLE_BEFORE[role] || []).map((r) => `${FLOW}/roles/${r}.md`),
 		`${FLOW}/roles/${ROLE_FILE[role] || role}.md`,
 		...[...input.rules.common, ...input.rules.roles[role]].filter((p) => p !== FEEDBACK_ENTRY).map((p) => inRoot(REPO, p.replaceAll("<outDir>", input.outDir))),
-		...[
-			"decider",
-			"integrator",
-			"recovery"
-		].includes(role) ? [LEDGER] : [],
+		...["integrator", "recovery"].includes(role) ? [LEDGER] : [],
 		GOAL,
 		feedbackOf(fb),
 		...role === "implementer" && fb !== void 0 && notices[fb] ? [notices[fb]] : []
@@ -2540,7 +2540,7 @@ The design to read: ${q.design || DIR + "/PLAN.md"}
 ${q.options && q.options.length ? "Options: " + q.options.join(" | ") : ""}
 ${earlier && earlier.length ? "Decisions already taken in this run for " + q.unit + " (when the question is the same one, give the same answer): " + JSON.stringify(earlier) : ""}
 ${results ? "Measurement results and advice so far:\n" + results : ""}
-${extra || ""}
+${extra || ""}${searchText(DIR)}
 ${q.claim ? "This question is a claim of a reviewer: the change of the code goes in \"codeChange\", empty when the code already follows the behaviour." : ""}
 Name the kind of the question in "questionKind".${appendText(q.unit, q.question)}
 Final reply: the schema.`;
@@ -2549,7 +2549,7 @@ function measurePrompt(requests, tag, fb) {
 	return `Work in ${REPO}. You are the measurer of the implementation round of ${input.version}: the requests that a unit needs answered.
 ${readingText(readList("measurer", fb), fb)}
 The requests: ${JSON.stringify(requests)}.${PINNED ? ` Run them under taskset -c ${REST_CPUS} (the cores ${BENCH_CPUS} are kept for the bench).` : ""}
-The artifact directory: ${DIR}. The results file: ${DIR}/measure-results-impl-${tag}.md.
+The artifact directory: ${DIR}. The results file: ${DIR}/measure-results-impl-${tag}.md.${searchText(DIR)}
 Final reply: the schema.`;
 }
 const decide = createDecider({
@@ -4699,7 +4699,7 @@ async function runUnit(u) {
 ${readingText(readList("implementer", u.id), u.id)}
 Read the design ${u.design}, section ${u.section}, whole, and the entry of the unit in ${DIR}/UNITS.md. The unit: ${JSON.stringify(u)}.
 Edits that an earlier run left in this worktree are an earlier try of this unit (the role file says what to do with them).
-${measureNote}
+${measureNote}${searchText(DIR)}
 ${specNotes[u.id] ? `The integration before this unit met conflicts between two designs and kept the behaviour of the base, so the other design's behaviour is missing or broken in the tree you start from: ${specNotes[u.id]}. Build the unit so that both designs hold; declare every path you change for it outside ${JSON.stringify(u.files)} in outsideFiles.\n` : ""}${rewound[u.id] ? `This unit is done again after a rewind: ${rewound[u.id]}. Its earlier work is saved in ${DIR}/rescued/ (rewind-${slug(u.id)}-*).\n` : ""}${restored}${given.length ? "Decisions and advice already given to you (follow them and do not ask a question that they answer again; continue the work from the files as you left them): " + JSON.stringify(given) : ""}
 Build the unit as the design says. ${P.standards.what} are in the submodules of ${REPO}/${P.standards.dir}; when one that you need is missing, list it in neededSpecs (path under ${P.standards.dir}/, url, reason) and go on. ${ENV(targetOf(line))}. Run ${P.formatCommands.join(" and ")} before you finish (a file of an earlier commit that a formatter changes is yours to leave: say so in outsideFiles), keep zero warnings, run the tests and checks of the files you touched and these commands: ${JSON.stringify(u.checks)}. Run no git command and start no agent. When the unit cannot be built in this worktree as it is (a unit it builds on is missing underneath, the lane has the wrong base), say why in blocked and stop: you cannot rebase the lane, and asking the same question again changes nothing. Never return no changed path without blocked, noChange or a question. Return noChange true, with the reason in noChangeReason, only when the unit needs no change at all, and only after you tried to make the problem happen in more than one way (an Opus agent audits that claim). Follow the design. When you build something in another way than the design says, declare it in designDeviations (what, the section, the reason, the evidence: a test that shows the same behaviour, a measurement of memory or speed, or why it is simpler); the decision agent accepts it or not. Declare every path outside ${JSON.stringify(u.files)} in outsideFiles with a one-line reason (a section of a design or a line of code). When the design leaves something open and you cannot decide it by the design, the standards or the decision record, do not guess: put it in questions (the question, the context, the options) and stop; you are started again with the answer.
 ${u.kind === "commit" ? "" : "This unit commits nothing: " + (u.kind === "measure" ? "run its measurement and write the results where the design says." : "do the task of the unit.")}

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { appendText, call, createDecider, NO_ANSWER, reportReasons } from "#core";
+import { appendText, call, createDecider, NO_ANSWER, reportReasons, searchText } from "#core";
 import type { FromSchema } from "#core";
 
 import { advise } from "./advice.ts";
@@ -92,7 +92,7 @@ The design to read: ${q.design || DIR + "/PLAN.md"}
 ${q.options && q.options.length ? "Options: " + q.options.join(" | ") : ""}
 ${earlier && earlier.length ? "Decisions already taken in this run for " + q.unit + " (when the question is the same one, give the same answer): " + JSON.stringify(earlier) : ""}
 ${results ? "Measurement results and advice so far:\n" + results : ""}
-${extra || ""}
+${extra || ""}${searchText(DIR)}
 ${q.claim ? 'This question is a claim of a reviewer: the change of the code goes in "codeChange", empty when the code already follows the behaviour.' : ""}
 Name the kind of the question in "questionKind".${appendText(q.unit, q.question)}
 Final reply: the schema.`;
@@ -103,7 +103,7 @@ export function measurePrompt(requests: unknown, tag: string, fb: string) {
   return `Work in ${REPO}. You are the measurer of the implementation round of ${args.version}: the requests that a unit needs answered.
 ${readingText(readList("measurer", fb), fb)}
 The requests: ${JSON.stringify(requests)}.${PINNED ? ` Run them under taskset -c ${REST_CPUS} (the cores ${BENCH_CPUS} are kept for the bench).` : ""}
-The artifact directory: ${DIR}. The results file: ${DIR}/measure-results-impl-${tag}.md.
+The artifact directory: ${DIR}. The results file: ${DIR}/measure-results-impl-${tag}.md.${searchText(DIR)}
 Final reply: the schema.`;
 }
 

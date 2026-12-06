@@ -569,6 +569,10 @@ node ${place$1.tool} ${place$1.root} --append ${place$1.file} <<'BASIS_JSON'
 {"citations": [...], "measurements": [...], "entry": {"from": ${JSON.stringify(from)}, "question": ${JSON.stringify(question)}, "decision": "...", "basis": "...", "provisional": false, "importantKind": "...", "approval": "...", "designChange": "...", "options": [...], "proposedStandard": "...", "impossible": false}}
 BASIS_JSON`;
 }
+function searchText(dir) {
+	return `
+Before you ask or decide, search the record for the same case: run \`node ${place$1.tool.replace(/[^/]*$/, "search-record.mjs")} ${dir} --record ${place$1.file} <the words of your question>\`. It prints the best matches among the decisions and the measure results (add \`--kind decisions\` or \`--kind measures\` to look at one of them), and \`--show <id>\` prints one entry whole. Hashes and decision ids in your words are ignored. A decision of the record is followed when the case is the same and its basis still holds: do not ask or decide it again, and name its id. A measure result that answers a request is cited, not measured again.`;
+}
 async function appendLedger(label, phase, from, question, d, reasons = []) {
 	const input = {
 		citations: d.citations || [],
@@ -1820,7 +1824,7 @@ Question from design ${q.letter} (${q.kind}): ${q.question}
 The goal of the round is in ${GOAL}: read it whole.${chapterText(q.letter)}
 ${q.context ? "Context: " + q.context : ""}
 ${earlier.length ? "Decisions already taken for design " + q.letter + " (when the question is the same one, give the same answer): " + JSON.stringify(earlier) : ""}
-${extra || ""}
+${extra || ""}${searchText(DIR)}
 ${SKIP_MEASURE ? "Measuring is off in this run, so a request for a measurement is answered without the result and you decide provisionally." : "A request for a measurement is run now and you are asked again with the result."} Name the kind of the question in "questionKind".
 ${appendText(`design ${q.letter} (${q.kind})`, q.question).slice(1)}
 Final reply: the schema.`;
@@ -1828,6 +1832,7 @@ Final reply: the schema.`;
 function measurePrompt(q, requests, n) {
 	return `${measurerHead}
 Case: requests of the decision agent for design ${q.letter}. The requests: ${JSON.stringify(requests)}. The measure-requests file is ${DIR}/measure-requests-${q.letter}.md. Write the answers to ${DIR}/measure-results-decide${n}-${q.letter}.md.${environmentsText}
+${searchText(DIR).slice(1)}
 Final reply: the schema.`;
 }
 function applyPrompt(d, items) {
@@ -2240,7 +2245,7 @@ async function runLanes() {
 function writerPrompt(d) {
 	return `Work in ${REPO}. You are the writer of ${DIR}/${d.file} (letter ${d.letter}). Scope: ${d.scope}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/writer.md whole, then the project rules of your role: ${WRITER_RULES.join(", ")}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
+The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${input.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.${searchText(DIR)}
 Final reply: the schema.`;
 }
 async function main() {

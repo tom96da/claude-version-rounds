@@ -32,6 +32,20 @@ test("two open questions of one reply are decided at once", async () => {
   expect(b?.start ?? Infinity).toBeLessThan(a?.end ?? 0);
 });
 
+test("a decision agent and a writer are told to search the record, not to read all of it", async () => {
+  const run = await runDesign({
+    rules: [{ on: /^write A /, reply: { openQuestions: [{ title: "Which event comes first?" }] } }],
+  });
+  expectEveryDesignCheck(run);
+  const decide = run.calls.find((c) => c.label.startsWith("decide A "))?.prompt ?? "";
+  const write = run.calls.find((c) => c.label.startsWith("write A "))?.prompt ?? "";
+  for (const p of [decide, write]) {
+    expect(p).toMatch(/node \S+\/search-record\.mjs \S+ --record \S+ </);
+    expect(p).toContain("Before you ask or decide, search the record");
+  }
+  expect(decide).not.toMatch(/Read the design and \S+DECISIONS\.md whole/);
+});
+
 test("a Fable decision that changes an appended Opus one supersedes its entry", async () => {
   const run = await runDesign({
     rules: [
