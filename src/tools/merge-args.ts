@@ -8,7 +8,9 @@
  * rules file and the project file as `project`.
  *
  * usage: node merge-args.mjs [--impl] <designs.json or units.json>
- * --impl marks the implementation round. Nothing is printed when a chapter check fails.
+ * --impl marks the implementation round. Nothing is printed when a chapter that the input names is
+ * no heading of the plan (`<outDir>/PLAN.md`, the design round) or of the goal file (the
+ * implementation round), or that file is missing.
  */
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -45,6 +47,8 @@ interface Args {
   projectFile?: string;
   /** The goal file. */
   goal?: string;
+  /** The artifact directory, which holds the plan. */
+  outDir?: string;
   /** The round's own rules. */
   rules?: Rules;
   designs?: Chapter[];
@@ -92,8 +96,9 @@ async function mergeRules(args: Args) {
 }
 
 /**
- * Exits with an error unless every chapter that designs.json names, a design's and the units',
- * is a heading of the goal file.
+ * Exits with an error unless every chapter that the input names, a design's and the units', is a
+ * heading of its file: the plan (`<outDir>/PLAN.md`) in the design round, the goal file in the
+ * implementation round (where it may be the plan).
  *
  * @param args - designs.json or units.json
  */
@@ -102,11 +107,13 @@ async function checkChapters(args: Args) {
     (d) => d.chapter,
   );
   if (!chapters.length) return;
+  const place = IMPL ? String(args.goal ?? "") : path.join(args.outDir || ".", "PLAN.md");
+  const name = IMPL ? "the goal file" : "the plan";
   let goal: string;
   try {
-    goal = await fs.readFile(path.resolve(args.root || ".", String(args.goal ?? "")), "utf8");
+    goal = await fs.readFile(path.resolve(args.root || ".", place), "utf8");
   } catch {
-    console.error(`the goal file ${args.goal} does not exist`);
+    console.error(`${name} ${place} does not exist`);
     process.exit(1);
   }
   const headings = new Set<string | undefined>(
@@ -115,9 +122,7 @@ async function checkChapters(args: Args) {
   const missing = chapters.filter((d) => !headings.has(d.chapter));
   if (missing.length) {
     for (const d of missing)
-      console.error(
-        `${d.letter || d.file}: the chapter "${d.chapter}" is no heading of ${args.goal}`,
-      );
+      console.error(`${d.letter || d.file}: the chapter "${d.chapter}" is no heading of ${place}`);
     process.exit(1);
   }
 }

@@ -2343,7 +2343,7 @@ ${readingText(readList("decider", t.fb), t.fb)}
 Where: ${t.unit} (worktree ${t.wt}). What happened: ${t.what}
 What was tried: ${t.tried || "nothing more"}
 Evidence: ${t.evidence || "none"}
-The diff: run git -C ${t.wt} status and git -C ${t.wt} diff ${t.base || "HEAD"} yourself. The design: ${t.design || DIR + "/PLAN.md"}${t.section ? ", section " + t.section : ""}.
+The diff: run git -C ${t.wt} status and git -C ${t.wt} diff ${t.base || "HEAD"} yourself. The design: ${t.design || GOAL}${t.section ? ", section " + t.section : ""}.
 Choose one of ${JSON.stringify(t.choices)}.${t.skipMeans ? ` At this place skip means: ${t.skipMeans}.` : ""}${t.choices.some((c) => PLAN_CHOICES.includes(c)) ? ` The live plan is ${PLAN_RUN} when the plan changed in this run, otherwise ${DIR}/units.json.` : ""}${t.choices.includes("need") ? ` need: ${t.unit} (or "target") builds on the code of units it does not yet need, often units of its after in another lane: name them in addNeeds. They go from after into needs, its lane is rebased onto their commits, and the unit starts again with its earlier edits put back.` : ""}
 ${(t.dependents || []).length ? `The units that depend on ${t.unit} through needs ("direct": their needs name ${t.unit}): ${JSON.stringify(t.dependents)}.` : ""}
 Final reply: the schema.`;
@@ -2536,7 +2536,7 @@ function decidePrompt(q, results, extra, earlier) {
 ${readingText(readList("decider", q.fb), q.fb)}
 Question from ${q.unit}${q.kind ? " (" + q.kind + ")" : ""}: ${q.question}
 Context: ${q.context || ""}
-The design to read: ${q.design || DIR + "/PLAN.md"}
+The design to read: ${q.design || GOAL}
 ${q.options && q.options.length ? "Options: " + q.options.join(" | ") : ""}
 ${earlier && earlier.length ? "Decisions already taken in this run for " + q.unit + " (when the question is the same one, give the same answer): " + JSON.stringify(earlier) : ""}
 ${results ? "Measurement results and advice so far:\n" + results : ""}
@@ -3186,7 +3186,7 @@ async function fixPass(ctx, findings) {
 function reviewPrompt(ctx, round, model, previous) {
 	return `Work in the worktree ${ctx.wt}. You review ${ctx.diff}, round ${round}, as a ${model} reviewer. You are read-only. Run git diff and git log yourself.
 ${readingText(readList(reviewRole(ctx, model), ctx.fb), ctx.fb)}
-The design: ${ctx.design || DIR + "/PLAN.md"}. ${ctx.known ? "Known and already diagnosed (do not look for the cause again): " + JSON.stringify(ctx.known) : ""}
+The design: ${ctx.design || GOAL}. ${ctx.known ? "Known and already diagnosed (do not look for the cause again): " + JSON.stringify(ctx.known) : ""}
 ${ctx.benchState ? "Reference data: the bench table " + ctx.benchState.file + " (medians before and after, measured before this review). It is data, not a finding by itself; use it where the numbers point at a slower or a faster way." : ""}
 ${ctx.kind === "commit" ? "Review only the head commit of the lane (git show HEAD); every finding names it as its commit." : ""}
 ${ctx.kind === "pr" ? "Every finding names a commit of this PR branch (git log " + ctx.base + "..HEAD)." : ""}

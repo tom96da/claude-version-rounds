@@ -36,17 +36,19 @@ async function mergeRules(args) {
 async function checkChapters(args) {
 	const chapters = [...args.designs || [], ...args.units ? [args.units] : []].filter((d) => d.chapter);
 	if (!chapters.length) return;
+	const place = IMPL ? String(args.goal ?? "") : path.join(args.outDir || ".", "PLAN.md");
+	const name = IMPL ? "the goal file" : "the plan";
 	let goal;
 	try {
-		goal = await fs.readFile(path.resolve(args.root || ".", String(args.goal ?? "")), "utf8");
+		goal = await fs.readFile(path.resolve(args.root || ".", place), "utf8");
 	} catch {
-		console.error(`the goal file ${args.goal} does not exist`);
+		console.error(`${name} ${place} does not exist`);
 		process.exit(1);
 	}
 	const headings = new Set([...goal.matchAll(/^#+[ \t]+(.*?)[ \t]*$/gm)].map((m) => m[1]));
 	const missing = chapters.filter((d) => !headings.has(d.chapter));
 	if (missing.length) {
-		for (const d of missing) console.error(`${d.letter || d.file}: the chapter "${d.chapter}" is no heading of ${args.goal}`);
+		for (const d of missing) console.error(`${d.letter || d.file}: the chapter "${d.chapter}" is no heading of ${place}`);
 		process.exit(1);
 	}
 }

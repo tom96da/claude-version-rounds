@@ -105,22 +105,25 @@ function expectTold(run: DesignRun): void {
   }
   expectNone("phasesMatchRoles", phase);
 
-  // a writer, fixer, reviewer and decision agent of a design are told the goal file and its chapter
-  const goal: string[] = [];
+  // a writer, fixer, reviewer and decision agent of a design are told the plan and the chapter of the design
+  const plan: string[] = [];
+  const planFile = at(`${args.outDir}/PLAN.md`);
   for (const c of calls) {
     const m = /^(write|fix|review|decide) (\w+)\b/.exec(c.label);
     if (!m || !c.prompt) continue;
+    if (!new RegExp(`plan[^\\n]*${esc(planFile)}`).test(c.prompt))
+      plan.push(`${c.label}: the prompt does not say that ${planFile} is the plan`);
+    if (/goal file|The goal of the round/.test(c.prompt))
+      plan.push(`${c.label}: the prompt names a goal file`);
     const ch = args.designs.find((d) => d.letter === m[2])?.chapter;
-    if (!new RegExp(`goal[^\\n]*${esc(at(args.goal))}`).test(c.prompt))
-      goal.push(`${c.label}: the prompt does not say that ${at(args.goal)} is the goal`);
     if (
       ch &&
       !c.prompt.includes(`The chapter of this design is "${ch}"`) &&
       !c.label.startsWith("review whole")
     )
-      goal.push(`${c.label}: the prompt does not name the chapter "${ch}"`);
+      plan.push(`${c.label}: the prompt does not name the chapter "${ch}"`);
   }
-  expectNone("goalGiven", goal);
+  expectNone("planGiven", plan);
 
   expectNone(
     "toolsFromToolsDir",
@@ -212,7 +215,7 @@ function expectUnits(run: DesignRun): void {
     for (const f of [
       `${at(args.flowDir)}/roles/units-writer.md`,
       ...(args.rules.roles["unitsWriter"] ?? []).map(at),
-      at(args.goal),
+      at(`${args.outDir}/PLAN.md`),
     ])
       if (!exp.includes(f)) units.push(`${c.label}: the reading check does not expect ${f}`);
   }

@@ -5,16 +5,17 @@ import { UNITS_TOOL_SCHEMA, runTool } from "#core";
 
 import { call } from "./asks.ts";
 import {
+  chapterText,
   DIR,
   FLOW,
-  GOAL,
+  PLAN,
   PLAN_LIMITS,
+  PLAN_LINE,
   REPO,
   TOOLS,
   U,
   UNITS_JSON,
   UNITS_RULES,
-  chapterText,
 } from "./config.ts";
 import { unrouted } from "./fix.ts";
 import { args } from "./input.ts";
@@ -25,7 +26,7 @@ import { absorb, fail, live, newState, states } from "./state.ts";
 /** The start of every prompt of the units writer. */
 export const UNITS_HEAD = `Work in ${REPO}. You are the units writer of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/units-writer.md whole, then the project rules of your role: ${UNITS_RULES.join(", ")}.
-${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
+${PLAN_LINE}
 The implementation round is expected to run about ${PLAN_LIMITS[0]} agents at once, ${PLAN_LIMITS[1]} of them running code. This is a hint for the size of the useful parallelism, not a target: plan the parallelism that the dependencies allow, whatever these numbers are.`;
 /**
  * The reading list of the units writer, with the files of the call.
@@ -38,7 +39,7 @@ export function unitsReads(...files: string[]) {
     `${FLOW}/roles/common.md`,
     `${FLOW}/roles/units-writer.md`,
     ...UNITS_RULES,
-    GOAL,
+    PLAN,
     ...files,
   ].map((file) => ({ file }));
 }
@@ -59,7 +60,7 @@ export function designFiles() {
 }
 export function unitsPrompt(d: DesignSpec, unrouted: unknown[]) {
   return `${UNITS_HEAD}
-You write ${DIR}/${d.file} (letter ${d.letter}): ${d.scope}. The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} The design files of the round: ${designFiles().join(", ")}. The units file of the previous version is the model of the layout.
+You write ${DIR}/${d.file} (letter ${d.letter}): ${d.scope}.${chapterText(d.letter)} The design files of the round: ${designFiles().join(", ")}. The units file of the previous version is the model of the layout.
 ${UNITS_JSON_SPEC}
 ${unrouted.length ? `The reviews before you named the units in these findings; take them into account: ${JSON.stringify(unrouted)}` : ""}
 Create only ${DIR}/${d.file} and ${UNITS_JSON}.
@@ -111,7 +112,7 @@ export async function checkUnits() {
     await call(
       args.units.model,
       `${UNITS_HEAD}
-You fix ${UNITS_JSON} and, where the cause is there, ${DIR}/${args.units.file}. The goal of the round is in ${GOAL}: read it whole.${chapterText(U)} The check of the table printed these errors:
+You fix ${UNITS_JSON} and, where the cause is there, ${DIR}/${args.units.file}.${chapterText(U)} The check of the table printed these errors:
 ${unitsCheck.errors.map((e) => "- " + e).join("\n")}
 ${UNITS_JSON_SPEC}
 Edit only those two files. Keep them equal. Final reply: the schema.`,

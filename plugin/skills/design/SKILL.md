@@ -11,42 +11,42 @@ conversation has not named the place of the version's `designs.json`, ask the us
 
 ## Inputs
 
-The round reads the project file, the rules file, and in the artifact directory `PLAN.md`,
-`designs.json`, the goal file and `FEEDBACK.md`. `${CLAUDE_PLUGIN_ROOT}/docs/inputs.md` describes
-every file and key. Report a missing `PLAN.md` and stop.
+`${CLAUDE_PLUGIN_ROOT}/docs/inputs.md` describes every file and key, and `docs/reading.md` what
+each role reads. The round needs the project
+file, the rules file, and in the artifact directory `PLAN.md`, `designs.json` and `FEEDBACK.md`.
+The plan says what each feature must do and how it is to be realized, with a chapter for each
+design (`chapter` in `designs.json`): report a missing `PLAN.md` and stop. There is no goal file
+yet; the implementation round uses the plan, or a goal file written after this round.
 
-When another input is missing or incomplete, work it out with the user. Read the project and the
-inputs that exist, ask the user only what the project does not tell, draft the file by
-`docs/inputs.md` (the goal file from `${CLAUDE_PLUGIN_ROOT}/tools/GOAL.template.md`), show the
-draft, and write it once the user agrees. Make an empty `FEEDBACK.md` when it does not exist.
+Work out any other missing or incomplete input with the user: read the project, ask only what it
+does not tell, draft the file by `docs/inputs.md`, show the draft, and write it once the user agrees.
+Make an empty `FEEDBACK.md` when it is missing.
 
 ## Before the call
 
-1. Check `ListAgents` for agents that still run, and that no other `Workflow` run of this skill
-   is active.
-2. Check the free disk space. A full disk truncates the last line of the run's journal.
-3. Run `node ${CLAUDE_PLUGIN_ROOT}/tools/merge-args.mjs <designs.json>`. It prints the input of the
-   round. When it fails (a missing goal file, a `chapter` that is no heading of it), report its
-   error and settle the input with the user as above.
-4. Add to that JSON object `flowDir` set to `${CLAUDE_SKILL_DIR}`, `toolsDir` set to
+1. Check `ListAgents` for agents that still run, and that no other `Workflow` run of this skill is
+   active. Check the free disk space: a full disk truncates the last line of the journal.
+2. Run `node ${CLAUDE_PLUGIN_ROOT}/tools/merge-args.mjs <designs.json>`. It prints the input of the
+   round. When it fails (a `chapter` that is no heading of the plan), report the error and settle the
+   input with the user as above.
+3. Add to that JSON object `flowDir` set to `${CLAUDE_SKILL_DIR}`, `toolsDir` set to
    `${CLAUDE_PLUGIN_ROOT}/tools`, and `nonce`, the output of `node -p 'crypto.randomUUID()'`, made
    fresh for each run.
 
 ## The call
 
-Call `Workflow` with `name: "version-rounds:design-round@tom96da"` and `args` set to that JSON object (an object,
-not a string).
+Call `Workflow` with `name: "version-rounds:design-round@tom96da"` and `args` set to that JSON
+object (an object, not a string).
 
 ## After the run
 
 - Report the result by "The design round" of `${CLAUDE_PLUGIN_ROOT}/docs/results.md`, the items
   for the user to act on first.
-- The decision record `<outDir>/DECISIONS.md` belongs to this version. Read it after the round. A
-  decision that should last goes to the user, who decides where it goes. Change no rule file
-  without the user's word.
+- Read `<outDir>/DECISIONS.md`. A decision that should last goes to the user, who decides where it
+  goes. Change no rule file without the user's word.
 - Never start implementation, a commit or a push from this skill.
-- Resume only when the user asks for it in so many words. The message that starts a run is passed
+- Resume only when the user asks for it in so many words: the message that starts a run is passed
   to every agent as the user's voice, so a resume from an unclear message steers them wrong. After
-  an API error resume with `resumeFromRunId` and the same script and args, from the working
-  directory of the first call. A resume from another directory runs every agent again. Check the
-  free space first and cut a truncated last line of the journal.
+  an API error, check the free space, cut a truncated last line of the journal, and resume with
+  `resumeFromRunId` and the same script and args, from the working directory of the first call (a
+  resume from another directory runs every agent again).

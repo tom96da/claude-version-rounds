@@ -11,7 +11,7 @@ MEASURED BEHAVIOUR, FINDING DEFINITION and SCORE ANCHORS. Read them after this f
 - Read the CRITERIA files whole and check every item against the design.
 - Read the RULE FILES whole.
 - Open every file and line the design cites and check the claim.
-- Check the design against the decisions, the project rules and the section "Rules of this version" of the goal file.
+- Check the design against the decisions, the project rules and the rules of this version in the plan.
 - Read the measure-results files of the artifact directory and check each MEASURED BEHAVIOUR claim against them.
 - Save your report where the prompt says. It is the only file you write.
 

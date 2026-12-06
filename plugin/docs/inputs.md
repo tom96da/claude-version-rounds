@@ -16,16 +16,23 @@ and the rules file for every version. Each version has its own artifact director
 | --- | --- | --- |
 | project file (`projectFile`) | the project | both rounds |
 | rules file (`rulesFile`) | the project | both rounds |
-| `<outDir>/PLAN.md` | the planning | both rounds |
-| goal file (`goal`) | the planning, from `tools/GOAL.template.md` | both rounds |
+| `<outDir>/PLAN.md` | the user, with the assistant, before the design round | the design round, and the implementation round when there is no goal file |
 | `<outDir>/designs.json` | the planning | the design round |
+| goal file (`goal`), optional | the user and the assistant, after the design round, from `tools/GOAL.template.md` | the implementation round |
 | `<outDir>/FEEDBACK.md` | the user | both rounds |
 | design files, `UNITS.md`, `units.json` | the design round | the implementation round |
 | `<outDir>/DECISIONS.md` | the decision agents | the user, and the agents (`search-record`) |
 
-The goal file has the sections of the template: "Common goal", "Rules of this version" and
-"Designs" with one chapter per design. The `chapter` of a design is the full text of its heading
-(`A: Foo`); a chapter that is no heading of the goal file is refused.
+`PLAN.md` says what each feature must do and how it is to be realized, and states the decisions and
+the rules that hold for the version, with one chapter for each design. The `chapter` of a design is
+the full text of its heading in the plan (`A: Foo`); a chapter that is no heading of it is refused.
+The design round reads the plan.
+
+The goal file is optional: an absolute goal of the implementation round, narrower than the plan, so
+that its judgments do not drift. It is written from the plan and the designs after the design round,
+with the sections of the template ("Common goal", "Rules of this version", and a chapter for each
+design). Without it the implementation round takes `PLAN.md` as the goal file, and the chapters are
+those of the plan.
 
 `FEEDBACK.md` holds the user's remarks to the agents. An entry has a date, the user's words, a scope
 and a status (active or applied); a later entry wins. It is copied at the start of each design
@@ -57,7 +64,7 @@ the default. Limits are whole numbers of at least 1.
 | `skipMeasure` | | ✓ | | false | no measurement runs and nothing is handed out |
 | `environments` | | ✓ | | the measurer's rules | where the measurer runs |
 | `criteria` | | ✓ | | the reviewer rules | text that replaces the finding definition and the score anchors |
-| `decisions` | | ✓ | | `PLAN.md` | the decisions that hold |
+| `decisions` | | ✓ | | the plan | the decisions that hold |
 | `ledger` | | | ✓ | `<outDir>/DECISIONS.md` | another path for the decision record |
 | `benchFrom` | | | ✓ | none | the bench app of an earlier version, copied when `<outDir>/bench` is missing |
 | `sharedFiles` | | | ✓ | none | paths that two units that can run at once both edit |
@@ -159,7 +166,6 @@ The input of the design round.
   "version": "<version>",
   "root": "<absolute path of the project>",
   "outDir": "<artifact directory>",
-  "goal": "<outDir>/GOAL.md",
   "rulesFile": "<the rules file>",
   "projectFile": "<the project file>",
   "rules": { "common": [], "roles": {} },
@@ -172,7 +178,7 @@ The input of the design round.
 
 | Key | Meaning |
 | --- | --- |
-| `root`, `outDir`, `goal`, `projectFile` | required, as is the `chapter` of every design (the units may have one) |
+| `root`, `outDir`, `projectFile` | required, as is the `chapter` of every design in the plan (the units may have one) |
 | `rules` | rule files for this version, added to those of the rules file, in the shape of `common` and `roles` |
 | `designs` | each with a one-character `letter`, its `file` under `outDir`, the `model` of its writer (`opus` or `sonnet`) and a `scope` (what it holds, the decisions it follows) |
 | `units` | the units table, with the letter `U` |
@@ -182,8 +188,9 @@ The optional settings are in the table above.
 ## units.json
 
 The input of the implementation round. The units writer writes it, and the skill adds the places of
-`designs.json` (`root`, `outDir`, `goal`, `rulesFile`, `projectFile`, and `designs` with the `file`
-and `chapter` of each). `tools/check-units.mjs` checks every rule below.
+`designs.json` (`root`, `outDir`, `rulesFile`, `projectFile`, and `designs` with the `file` and the
+`chapter` of each) and sets `goal` to the goal file, or to `PLAN.md` without one. `tools/check-units.mjs`
+checks every rule below.
 
 ```json
 {

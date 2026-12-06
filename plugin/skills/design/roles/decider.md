@@ -17,7 +17,7 @@ tells you where to read.
 
 Look for the basis in this order, and stop at the first that decides:
 
-1. the goal file (with its rules of this version), the plan, the designs and the decision record of the round;
+1. the plan (with its rules of this version), the designs and the decision record of the round;
 2. SOURCES: read the file and quote it;
 3. REFERENCE BEHAVIOUR, known only from a measure-results file of the artifact directory that answers it.
 

@@ -8,20 +8,21 @@ import { advise } from "./advice.ts";
 import { call } from "./asks.ts";
 import type { DesignCallOptions } from "./asks.ts";
 import {
+  chapterText,
   DECIDER_RULES,
   DIR,
+  environmentsText,
   FIXER_RULES,
   FLOW,
-  GOAL,
   LEDGER,
   MAX_ROUNDS,
   MEASURE_LOOP_MAX,
+  PLAN,
+  PLAN_LINE,
   REPO,
   SKIP_MEASURE,
   U,
   UNITS_JSON,
-  chapterText,
-  environmentsText,
 } from "./config.ts";
 import { fixCall, unrouted } from "./fix.ts";
 import { args } from "./input.ts";
@@ -129,9 +130,8 @@ export function decidePrompt(
 ) {
   return `Work in ${REPO}. You are the decision agent of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/decider.md whole, then the project rules of your role: ${DECIDER_RULES.join(", ")}.
-The files of this version are ${DIR}/PLAN.md, the design files of ${DIR} and the decision record ${LEDGER}. ${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
+The other files of this version are the design files of ${DIR} and the decision record ${LEDGER}. ${PLAN_LINE}${chapterText(q.letter)}
 Question from design ${q.letter} (${q.kind}): ${q.question}
-The goal of the round is in ${GOAL}: read it whole.${chapterText(q.letter)}
 ${q.context ? "Context: " + q.context : ""}
 ${earlier.length ? "Decisions already taken for design " + q.letter + " (when the question is the same one, give the same answer): " + JSON.stringify(earlier) : ""}
 ${extra || ""}${searchText(DIR)}
@@ -149,7 +149,7 @@ Final reply: the schema.`;
 export function applyPrompt(d: DesignSpec, items: unknown[]) {
   return `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
+${PLAN_LINE}${chapterText(d.letter)}
 Case: decisions of the decision agent. Read the design and ${LEDGER} whole.
 The decisions, each with its id: ${JSON.stringify(items)}${d.letter === U ? ` Also edit ${UNITS_JSON} and keep it equal to the units file.` : ""}
 Final reply: the schema.`;
@@ -170,7 +170,7 @@ export function askDecider<const S extends ObjectSchema>(
   return call(model, prompt, {
     ...opts,
     role: "decider",
-    reads: [...DECIDER_READS, GOAL].map((file) => ({ file })),
+    reads: [...DECIDER_READS, PLAN].map((file) => ({ file })),
   });
 }
 /**

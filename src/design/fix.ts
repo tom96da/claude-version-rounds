@@ -2,8 +2,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { call } from "./asks.ts";
-import { DIR, FIXER_RULES, FLOW, GOAL, REPO, U, UNITS_JSON, chapterText } from "./config.ts";
-import { args } from "./input.ts";
+import {
+  chapterText,
+  DIR,
+  FIXER_RULES,
+  FLOW,
+  PLAN,
+  PLAN_LINE,
+  REPO,
+  U,
+  UNITS_JSON,
+} from "./config.ts";
 import type { DesignSpec } from "./input.ts";
 import { FIX_SCHEMA } from "./schemas.ts";
 import type { DesignReply, DesignState, Finding } from "./state.ts";
@@ -28,7 +37,7 @@ export const unrouted: (Finding & { report: string })[] = [];
 export function fixPrompt(d: DesignSpec, reports: string[], findings: Finding[]) {
   return `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
+${PLAN_LINE}${chapterText(d.letter)}
 Case: after a review. Read the design and ${reports.join(", ")} whole.
 The findings your design must answer, with their ids: ${JSON.stringify(findings)}${d.letter === U ? ` Also edit ${UNITS_JSON} and keep it equal to the units file.` : ""}
 Final reply: the schema.`;
@@ -36,7 +45,7 @@ Final reply: the schema.`;
 export function classifyPrompt(d: DesignSpec, reports: string[], findings: { id: string }[]) {
   return `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
+${PLAN_LINE}${chapterText(d.letter)}
 Case: when your reply left findings without a resolution. Read the design and ${reports.join(", ")} whole.
 Your last reply gave no resolution for these findings: ${JSON.stringify(findings)}${d.letter === U ? ` Also edit ${UNITS_JSON} and keep it equal to the units file.` : ""}
 Final reply: the schema.`;
@@ -65,7 +74,7 @@ export async function fixCall(
     `${FLOW}/roles/common.md`,
     `${FLOW}/roles/fixer.md`,
     ...FIXER_RULES,
-    GOAL,
+    PLAN,
     `${DIR}/${st.file}`,
     ...reports,
   ].map((file) => ({ file }));

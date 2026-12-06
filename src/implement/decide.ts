@@ -5,7 +5,7 @@ import { appendText, call, createDecider, NO_ANSWER, reportReasons, searchText }
 import type { FromSchema } from "#core";
 
 import { advise } from "./advice.ts";
-import { BENCH_CPUS, DIR, LEDGER, PINNED, REPO, REST_CPUS } from "./config.ts";
+import { BENCH_CPUS, DIR, GOAL, LEDGER, PINNED, REPO, REST_CPUS } from "./config.ts";
 import { heavy } from "./heavy.ts";
 import { args } from "./input.ts";
 import { readList, readingText } from "./reading.ts";
@@ -88,7 +88,7 @@ export function decidePrompt(
 ${readingText(readList("decider", q.fb), q.fb)}
 Question from ${q.unit}${q.kind ? " (" + q.kind + ")" : ""}: ${q.question}
 Context: ${q.context || ""}
-The design to read: ${q.design || DIR + "/PLAN.md"}
+The design to read: ${q.design || GOAL}
 ${q.options && q.options.length ? "Options: " + q.options.join(" | ") : ""}
 ${earlier && earlier.length ? "Decisions already taken in this run for " + q.unit + " (when the question is the same one, give the same answer): " + JSON.stringify(earlier) : ""}
 ${results ? "Measurement results and advice so far:\n" + results : ""}

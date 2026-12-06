@@ -23,20 +23,26 @@ if (!args || !args.version || !Array.isArray(args.designs) || !args.units) {
 }
 
 // Where things are comes from the input: root (the project, absolute), outDir (the artifacts of
-// the round), flowDir (this workflow), toolsDir (the tools both rounds share) and goal (the goal
-// file of the round), each relative to root or absolute.
+// the round), flowDir (this workflow) and toolsDir (the tools both rounds share), each relative to
+// root or absolute; the plan is <outDir>/PLAN.md.
 for (const k of ["root", "outDir", "flowDir", "toolsDir"] as const)
   if (typeof args[k] !== "string" || !args[k])
     throw new Error(`args.${k} is required (designs.json carries it)`);
-if (typeof args.goal !== "string" || !args.goal)
-  throw new Error(
-    "args.goal is required: the one file of the round that states the common goal, with a chapter for each design",
-  );
 export const REPO = args.root;
 export const DIR = inRoot(REPO, args.outDir);
 export const FLOW = inRoot(REPO, args.flowDir);
-/** One goal file for the round, with a chapter for each design (the units may have one). */
-export const GOAL = inRoot(REPO, args.goal);
+/** The plan of the round: what each feature must do, and how it is to be realized. */
+export const PLAN = `${DIR}/PLAN.md`;
+for (const d of args.designs)
+  if (typeof d.chapter !== "string" || !d.chapter)
+    throw new Error(`design ${d.letter} needs a "chapter": its chapter in the plan`);
+/** The sentence that names the chapter of a design or the units in the plan, empty when it has none. */
+export function chapterText(letter: string | undefined) {
+  const c = [...args.designs, args.units].find((d) => d.letter === letter)?.chapter;
+  return c ? ` The chapter of this design is "${c}".` : "";
+}
+/** The sentence of a prompt that names the plan and the decisions that hold. */
+export const PLAN_LINE = `The plan of the round is in ${PLAN}: read it whole. ${args.decisions || "The decisions of " + PLAN} are FINAL.`;
 /** The directory of the tools both rounds share. */
 export const TOOLS = inRoot(REPO, args.toolsDir);
 export const LEDGER = `${DIR}/DECISIONS.md`;
@@ -51,15 +57,6 @@ if (typeof args.nonce !== "string" || !args.nonce)
 setReadCheck(REPO, `${TOOLS}/check-reads.mjs`, args.nonce);
 setLedger({ tool: `${TOOLS}/verify-basis.mjs`, root: REPO, file: LEDGER });
 setFeedback(REPO, DIR);
-
-for (const d of args.designs)
-  if (typeof d.chapter !== "string" || !d.chapter)
-    throw new Error(`design ${d.letter} needs a "chapter": its chapter in the goal file`);
-/** The sentence that names the chapter of a design or the units, empty when it has none. */
-export function chapterText(letter: string | undefined) {
-  const c = [...args.designs, args.units].find((d) => d.letter === letter)?.chapter;
-  return c ? ` The chapter of this design is "${c}".` : "";
-}
 
 if (
   !args.project ||

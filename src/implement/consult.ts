@@ -4,7 +4,7 @@
 import { appendLedger, call, limit } from "#core";
 import type { FromSchema } from "#core";
 
-import { DIR, REPO } from "./config.ts";
+import { DIR, GOAL, REPO } from "./config.ts";
 import { args } from "./input.ts";
 import { PLAN_RUN, clone, deferIn, plan, planWarnings, unitById } from "./plan.ts";
 import { readList, readingText } from "./reading.ts";
@@ -87,7 +87,7 @@ ${readingText(readList("decider", t.fb), t.fb)}
 Where: ${t.unit} (worktree ${t.wt}). What happened: ${t.what}
 What was tried: ${t.tried || "nothing more"}
 Evidence: ${t.evidence || "none"}
-The diff: run git -C ${t.wt} status and git -C ${t.wt} diff ${t.base || "HEAD"} yourself. The design: ${t.design || DIR + "/PLAN.md"}${t.section ? ", section " + t.section : ""}.
+The diff: run git -C ${t.wt} status and git -C ${t.wt} diff ${t.base || "HEAD"} yourself. The design: ${t.design || GOAL}${t.section ? ", section " + t.section : ""}.
 Choose one of ${JSON.stringify(t.choices)}.${t.skipMeans ? ` At this place skip means: ${t.skipMeans}.` : ""}${t.choices.some((c) => PLAN_CHOICES.includes(c)) ? ` The live plan is ${PLAN_RUN} when the plan changed in this run, otherwise ${DIR}/units.json.` : ""}${t.choices.includes("need") ? ` need: ${t.unit} (or "target") builds on the code of units it does not yet need, often units of its after in another lane: name them in addNeeds. They go from after into needs, its lane is rebased onto their commits, and the unit starts again with its earlier edits put back.` : ""}
 ${(t.dependents || []).length ? `The units that depend on ${t.unit} through needs ("direct": their needs name ${t.unit}): ${JSON.stringify(t.dependents)}.` : ""}
 Final reply: the schema.`;

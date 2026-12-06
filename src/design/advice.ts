@@ -4,7 +4,7 @@
 import { ADVICE_SCHEMA, advise as askAdviser, call, feedbackOf, oneFile, run } from "#core";
 import type { Advice } from "#core";
 
-import { ADVISER_RULES, DIR, FLOW, GOAL, REPO, chapterText } from "./config.ts";
+import { ADVISER_RULES, chapterText, DIR, FLOW, PLAN, PLAN_LINE, REPO } from "./config.ts";
 import { args } from "./input.ts";
 
 /** One adviser call, for the final report. */
@@ -75,7 +75,7 @@ export function advise(
         model,
         `Work in ${REPO}. You are the adviser of the design round of ${args.version}.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/adviser.md whole, then the project rules of your role: ${ADVISER_RULES.join(", ")}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(letter)} ${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
+${PLAN_LINE}${chapterText(letter)}
 Kind: ${kind}. Who asks: ${who}. Question: ${question}
 Context: ${context || ""}
 Follow the active entries of the user's feedback in ${feedbackOf(letter)}.
@@ -90,7 +90,7 @@ Final reply: the schema.`,
             `${FLOW}/roles/common.md`,
             `${FLOW}/roles/adviser.md`,
             ...ADVISER_RULES,
-            GOAL,
+            PLAN,
             feedbackOf(letter),
           ].map((file) => ({ file })),
         },

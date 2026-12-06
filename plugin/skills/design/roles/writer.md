@@ -1,7 +1,7 @@
 # Writer
 
-You write one design of the round. The prompt names its file, its letter and its scope; your chapter in the goal file says
-the same.
+You write one design of the round. The prompt names its file, its letter and its scope; your chapter in the plan says what
+the features of the design must do and how they are to be realized.
 
 The project rules for this role (named in the prompt) fill the slots written in capitals below: MEASURED BEHAVIOUR and
 MEASUREMENT TOOL. Read them after this file.
@@ -11,7 +11,7 @@ MEASUREMENT TOOL. Read them after this file.
 - Search the decision record before you ask a question (the prompt gives the command): a question that a decision of the record
   answers is not asked; follow the decision.
 
-- Follow "What a design holds" of the project rules and the section "Rules of this version" of the goal file.
+- Follow "What a design holds" of the project rules and the rules of this version in the plan.
 - Create only your design file and your own measure-requests file, `measure-requests-<letter>.md` of the artifact directory.
 
 ## An earlier try

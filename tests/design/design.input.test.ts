@@ -24,7 +24,6 @@ test("every prompt takes its places from the input", async () => {
       outDir: "/r/oot/out/v",
       flowDir: "/r/oot/flow",
       toolsDir: "/r/oot/tools",
-      goal: "out/v/GOAL.md",
     },
   });
   expectEveryDesignCheck(run);
@@ -42,7 +41,7 @@ test("every prompt takes its places from the input", async () => {
     "node /r/oot/tools/check-units.mjs /r/oot/out/v/units.json /r/oot",
   );
   const all = run.calls.map((c) => c.prompt).join("\n");
-  for (const f of ["/r/oot/out/v/DECISIONS.md", "/r/oot/out/v/GOAL.md", "/r/oot/flow/roles/"])
+  for (const f of ["/r/oot/out/v/DECISIONS.md", "/r/oot/out/v/PLAN.md", "/r/oot/flow/roles/"])
     expect(all).toContain(f);
 });
 

@@ -8,7 +8,7 @@ MEASURED BEHAVIOUR, FINDING DEFINITION, SCORE ANCHORS and SET CHECKS. Read them 
 
 ## What you read and check
 
-- Read every design file, the plan and the goal whole.
+- Read every design file and the plan whole.
 - Read the CRITERIA files whole and check every item.
 - Check across the designs:
   - every item that one design hands to another ("handed to", "left to", "owned by") has a viewpoint or row in the receiving

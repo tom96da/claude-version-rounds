@@ -11,7 +11,7 @@ export interface DesignSpec {
   model: "opus" | "fable" | "sonnet" | "haiku";
   /** What the design covers. */
   scope: string;
-  /** Its chapter in the goal file. */
+  /** Its chapter in the plan: the full text of its heading. */
   chapter?: string;
 }
 
@@ -67,8 +67,6 @@ export interface DesignArgs {
   flowDir: string;
   /** The tools both rounds share, relative to root or absolute. */
   toolsDir: string;
-  /** The goal file of the round, relative to root or absolute. */
-  goal: string;
   /** A random nonce of the run, which the token of each reading check is derived from. */
   nonce: string;
   /** The designs. */

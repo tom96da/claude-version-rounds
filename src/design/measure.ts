@@ -3,19 +3,19 @@
 
 import { call } from "./asks.ts";
 import {
+  chapterText,
   DIR,
+  environmentsText,
   FIXER_RULES,
   FLOW,
-  GOAL,
-  MEASURER_RULES,
   MEASURE_LOOP_MAX,
+  MEASURER_RULES,
+  PLAN,
+  PLAN_LINE,
   REPO,
   SKIP_MEASURE,
   U,
-  chapterText,
-  environmentsText,
 } from "./config.ts";
-import { args } from "./input.ts";
 import type { DesignSpec } from "./input.ts";
 import { APPLY_MEASURE_SCHEMA, MEASURE_SCHEMA } from "./schemas.ts";
 import type { DesignState } from "./state.ts";
@@ -31,13 +31,13 @@ export const gateSeq: Record<string, number> = {};
 /** The start of every prompt of the measurer. */
 export const measurerHead = `Work in ${REPO}. You are the measurer of the round.
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/measurer.md whole, then the project rules of your role: ${MEASURER_RULES.join(", ")}.
-The goal of the round is in ${GOAL}: read it whole.`;
+The plan of the round is in ${PLAN}: read it whole.`;
 /** The reading list of the measurer. */
 export const measurerReads = [
   `${FLOW}/roles/common.md`,
   `${FLOW}/roles/measurer.md`,
   ...MEASURER_RULES,
-  GOAL,
+  PLAN,
 ].map((file) => ({ file }));
 export function measurePrompt(d: DesignSpec, tag: string) {
   return `${measurerHead}
@@ -47,7 +47,7 @@ Final reply: the schema.`;
 export function applyMeasurePrompt(d: DesignSpec, file: string) {
   return `Work in ${REPO}. You are the fixer of ${DIR}/${d.file} (letter ${d.letter}).
 Read ${FLOW}/roles/common.md and ${FLOW}/roles/fixer.md whole${FIXER_RULES.length ? `, then the project rules of your role: ${FIXER_RULES.join(", ")}` : ""}.
-The goal of the round is in ${GOAL}: read it whole.${chapterText(d.letter)} ${args.decisions || "The decisions of " + DIR + "/PLAN.md"} are FINAL.
+${PLAN_LINE}${chapterText(d.letter)}
 Case: measured results. Read the design and ${file} whole.
 Final reply: the schema.`;
 }
@@ -98,7 +98,7 @@ export async function measureOne(st: DesignState) {
         `${FLOW}/roles/common.md`,
         `${FLOW}/roles/fixer.md`,
         ...FIXER_RULES,
-        GOAL,
+        PLAN,
         `${DIR}/${st.file}`,
         m.resultFile,
       ].map((file) => ({ file })),

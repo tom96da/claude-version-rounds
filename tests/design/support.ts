@@ -25,7 +25,6 @@ export interface DesignArgs {
   outDir: string;
   flowDir: string;
   toolsDir: string;
-  goal: string;
   nonce?: string;
   skipWrite: boolean;
   skipMeasure: boolean;
@@ -228,12 +227,11 @@ export async function runDesign(scenario: DesignScenario = {}): Promise<DesignRu
       design: ["test platform", "library source", "code reading", "browser or standard text"],
     },
   };
-  args.goal ??= `${args.outDir}/purpose.md`;
   args.nonce ??= "run nonce";
+  for (const d of args.designs) d.chapter ||= `Chapter ${d.letter}`;
   // the usage watch runs in the tests of its own
   args["usageThreshold"] ??= 0;
   args["usageWeekThreshold"] ??= 0;
-  for (const d of args.designs) d.chapter ||= `Chapter ${d.letter}`;
 
   let entries = 0;
   const superseded = new Set<string>();
