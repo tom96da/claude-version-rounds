@@ -34,7 +34,7 @@ draft, and write it once the user agrees. Make an empty `FEEDBACK.md` when it do
 
 ## The call
 
-Call `Workflow` with `name: "version-rounds:design-round"` and `args` set to that JSON object (an object,
+Call `Workflow` with `name: "version-rounds:design-round@tom96da"` and `args` set to that JSON object (an object,
 not a string).
 
 ## After the run
