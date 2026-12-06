@@ -213,3 +213,28 @@ test("a helper defined by two designs is decided once and fixed in each", async 
   expectEveryDesignCheck(run);
   expect(run.out?.decisions?.filter((d) => d.kind === "shared")).toHaveLength(1);
 });
+
+describe("the model of the reconciler", () => {
+  const model = async (args: Parameters<typeof runDesign>[0] extends infer S ? S : never) => {
+    const run = await runDesign(args);
+    return run.calls.find((c) => c.label === "reconcile")?.opts.model;
+  };
+  const project = (reconcilerModel: string) => ({
+    reconcilerModel,
+    askKinds: { design: ["test platform"] },
+  });
+
+  test("is sonnet unless the input or the project file says opus", async () => {
+    expect(await model({})).toBe("sonnet");
+    expect(await model({ args: { project: project("opus") } })).toBe("opus");
+  });
+
+  test("is the one of the input when both set it, and a name that is none is passed over", async () => {
+    expect(await model({ args: { reconcilerModel: "sonnet", project: project("opus") } })).toBe(
+      "sonnet",
+    );
+    expect(await model({ args: { reconcilerModel: "gpt", project: project("opus") } })).toBe(
+      "opus",
+    );
+  });
+});

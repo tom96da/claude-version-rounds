@@ -960,8 +960,8 @@ const SKIP_WRITE = input.skipWrite === true;
 const SKIP_MEASURE = input.skipMeasure === true;
 const ENVIRONMENTS = Array.isArray(input.environments) ? input.environments : [];
 const environmentsText = ENVIRONMENTS.length ? ` The environments: ${ENVIRONMENTS.join(", ")}.` : "";
-const MEASURE_LOOP_MAX = Number.isInteger(input.measureLoopMax) && (input.measureLoopMax ?? 0) > 0 ? input.measureLoopMax ?? null : null;
-const RECONCILER_MODEL = input.reconcilerModel === "opus" || input.reconcilerModel === "sonnet" ? input.reconcilerModel : "sonnet";
+const MEASURE_LOOP_MAX = [input.measureLoopMax, input.project.measureLoopMax].find((v) => Number.isInteger(v) && v > 0) ?? null;
+const RECONCILER_MODEL = [input.reconcilerModel, input.project.reconcilerModel].find((v) => v === "opus" || v === "sonnet") ?? "sonnet";
 
 // src/design/advice.ts
 const adviceLog = [];

@@ -45,6 +45,10 @@ export interface DesignProject {
    * The rounds of asking the adviser for one call, unless the input sets it; no limit when absent.
    */
   maxAskRounds?: number;
+  /** The upper bound of the measurement loop, unless the input sets it. */
+  measureLoopMax?: number;
+  /** The model of the reconciler (opus or sonnet), unless the input sets it. */
+  reconcilerModel?: string;
 }
 
 /** The input of the design round: designs.json merged with the project rules. */

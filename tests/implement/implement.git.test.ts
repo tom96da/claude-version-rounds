@@ -415,6 +415,41 @@ describe("the clean of a lane target", () => {
     expect(prs).toBe("P1:true,P2:true,P3:true");
   });
 
+  test("with cleanTarget none in the project file removes nothing, and the input wins", async () => {
+    const { run, lane } = await runLane(() => [], {
+      before: target,
+      edit: (a) => {
+        a.project.cleanTarget = "none";
+      },
+    });
+    expectOneLane(run);
+    for (const f of [...FAKE.gone, ...FAKE.stay]) expect(await inTarget(lane, f)).toBe(true);
+    const own = await runLane(() => [], {
+      before: target,
+      args: { cleanTarget: "all" },
+      edit: (a) => {
+        a.project.cleanTarget = "none";
+      },
+    });
+    for (const f of FAKE.gone) expect(await inTarget(own.lane, f)).toBe(false);
+  });
+
+  test("below minFreeGB of the project file stops the lane after the recovery role", async () => {
+    const { run, prs } = await runLane(() => [], {
+      before: target,
+      edit: (a) => {
+        a.project.minFreeGB = 1e6;
+      },
+    });
+    expectOneLane(run);
+    expect(prs).toBe("P1:false,P2:false,P3:false");
+    expect(
+      run.out?.stoppedLanes.some(
+        (x) => x.unit === "L-1" && /below minFreeGB 1000000/.test(x.reason),
+      ),
+    ).toBe(true);
+  });
+
   test("below minFreeGB stops the lane after the recovery role", async () => {
     const { run, lane, prs } = await runLane(() => [], {
       before: target,

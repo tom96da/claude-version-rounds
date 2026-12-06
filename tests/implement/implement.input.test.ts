@@ -4,7 +4,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { cleanupCommands, expectEveryImplementCheck } from "./checks.ts";
-import { dead, isHeavy, labels, way } from "./facts.ts";
+import { dead, isHeavy, labels, promptOf, way } from "./facts.ts";
 import { REPO, removeTemps, runImplement } from "./support.ts";
 import type { ImplementArgs, Table } from "./support.ts";
 
@@ -109,4 +109,38 @@ test("benchAlone runs the bench with no other heavy job", async () => {
   );
   expect(beside.map((c) => c.label)).toEqual([]);
   expect(cleanupCommands(run).length).toBeGreaterThan(0);
+});
+
+test("benchAlone in the project file runs the bench with no other heavy job", async () => {
+  const run = await runImplement({
+    edit: (a) => {
+      a.project.benchAlone = true;
+    },
+  });
+  expectEveryImplementCheck(run);
+  expect(promptOf(run, "impl A-1")).not.toContain("taskset");
+  const input = await runImplement({
+    args: { benchAlone: false },
+    edit: (a) => {
+      a.project.benchAlone = true;
+    },
+  });
+  expect(promptOf(input, "impl A-1")).toContain("taskset");
+});
+
+test("the branch of the project file is where the lanes start from, and the input wins", async () => {
+  const run = await runImplement({
+    edit: (a) => {
+      a.project.base = "trunk";
+    },
+  });
+  expectEveryImplementCheck(run);
+  expect(promptOf(run, "worktree WA")).toContain("WA trunk");
+  const input = await runImplement({
+    args: { base: "dev" },
+    edit: (a) => {
+      a.project.base = "trunk";
+    },
+  });
+  expect(promptOf(input, "worktree WA")).toContain("WA dev");
 });

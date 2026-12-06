@@ -155,7 +155,7 @@ export const OUT = `${ROOT}/chk`;
  * lane branch ({"<unit>": {lane, sha, extra}}) are not run again, and their commits are picked into
  * the PR as they are.
  */
-export const BASE = args.base || "main";
+export const BASE = args.base || P.base || "main";
 /** The review rounds of a commit. */
 export const UNIT_ROUNDS = 3;
 /** The Sonnet rounds that confirm the fixes after an Opus or Fable review. */
@@ -189,7 +189,7 @@ export const RECOVERY_MODEL = "sonnet";
 export const BENCH_CPUS = P.benchCpus;
 export const REST_CPUS = P.restCpus;
 /** Whether the bench has cores of its own. */
-export const PINNED = !args.benchAlone;
+export const PINNED = ![args.benchAlone, P.benchAlone].find((v) => typeof v === "boolean");
 /** The files that two units that can run at the same time edit. */
 export const sharedFiles = args.sharedFiles || [];
 /** The model that wrote a commit is named in its trailer. */

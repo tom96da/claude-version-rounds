@@ -334,7 +334,7 @@ function expectMeasured(run: DesignRun): void {
 
   // a pass that answered something is followed by another pass of the same design
   const settled: string[] = [];
-  if (!args.skipMeasure && !args.measureLoopMax)
+  if (!args.skipMeasure && !args.measureLoopMax && !args.project.measureLoopMax)
     for (const c of gate) {
       const [, x, n] = /^measure (\w) g(\d+)$/.exec(c.label) ?? [];
       if (

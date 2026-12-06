@@ -1,8 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
+import type { Rule } from "../support/runtime.ts";
 import { expectEveryDesignCheck } from "./checks.ts";
 import { runDesign } from "./support.ts";
 
@@ -12,6 +13,34 @@ test("a pass that answers is followed by another pass", async () => {
   });
   expectEveryDesignCheck(run);
   expect(run.calls.some((c) => c.label === "measure A g3")).toBe(true);
+});
+
+describe("the bound of the measurement loop", () => {
+  /** Every pass answers, so only the bound ends a loop; the passes of all rounds are counted. */
+  const answering: Rule = { on: /^measure A g\d+$/, reply: { answered: 1, resultFile: "m.md" } };
+  const passes = async (args: NonNullable<Parameters<typeof runDesign>[0]>["args"]) => {
+    const run = await runDesign({ rules: [answering], args });
+    expectEveryDesignCheck(run);
+    return run.calls.filter((c) => /^measure A g\d+$/.test(c.label)).length;
+  };
+  const project = (measureLoopMax: number) => ({
+    measureLoopMax,
+    askKinds: { design: ["test platform"] },
+  });
+
+  test("is read from the project file as it is from the input", async () => {
+    const one = await passes({ measureLoopMax: 1 });
+    const two = await passes({ measureLoopMax: 2 });
+    expect(two).toBeGreaterThan(one);
+    expect(await passes({ project: project(1) })).toBe(one);
+    expect(await passes({ project: project(2) })).toBe(two);
+  });
+
+  test("is the one of the input when both set it", async () => {
+    expect(await passes({ measureLoopMax: 1, project: project(2) })).toBe(
+      await passes({ measureLoopMax: 1 }),
+    );
+  });
 });
 
 test("a request that needs a real keyboard goes to the handout", async () => {

@@ -55,6 +55,10 @@ export interface ImplementArgs {
     runDirPrefix: string;
     checkSteps: string[];
     maxOpus?: number;
+    base?: string;
+    minFreeGB?: number;
+    cleanTarget?: string;
+    benchAlone?: boolean;
     tools: { checks: string };
   };
   [key: string]: unknown;

@@ -136,8 +136,8 @@ export async function cleanStep(tag: string, unitId: string | null, lane: string
     runPrefix: P.runDirPrefix,
     regenerable: TOOL.regenerable,
     repo: REPO,
-    mode: mode || args.cleanTarget || "regenerable",
-    minFreeGB: typeof args.minFreeGB === "number" ? args.minFreeGB : null,
+    mode: mode || args.cleanTarget || P.cleanTarget || "regenerable",
+    minFreeGB: [args.minFreeGB, P.minFreeGB].find((v) => typeof v === "number") ?? null,
     laneTarget: targetOf(lane),
     laneBranch: `lane/${args.version}/${lane}`,
     audits: own.map((n) => ({

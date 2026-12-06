@@ -186,14 +186,14 @@ export const environmentsText = ENVIRONMENTS.length
  * unset, the loop ends when a pass answers nothing new.
  */
 export const MEASURE_LOOP_MAX =
-  Number.isInteger(args.measureLoopMax) && (args.measureLoopMax ?? 0) > 0
-    ? (args.measureLoopMax ?? null)
-    : null;
+  [args.measureLoopMax, args.project.measureLoopMax].find(
+    (v): v is number => Number.isInteger(v) && (v as number) > 0,
+  ) ?? null;
 /**
  * The reconciler compares the designs for shared items before their first review (designs.json
  * `reconcilerModel`).
  */
 export const RECONCILER_MODEL =
-  args.reconcilerModel === "opus" || args.reconcilerModel === "sonnet"
-    ? args.reconcilerModel
-    : "sonnet";
+  [args.reconcilerModel, args.project.reconcilerModel].find(
+    (v): v is "opus" | "sonnet" => v === "opus" || v === "sonnet",
+  ) ?? "sonnet";

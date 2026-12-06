@@ -112,6 +112,14 @@ export interface ImplementProject {
    * The rounds of asking the adviser for one call, unless the input sets it; no limit when absent.
    */
   maxAskRounds?: number;
+  /** The branch the lanes start from, unless the input sets it; main when absent. */
+  base?: string;
+  /** The free disk below which a lane stops, in GB, unless the input sets it. */
+  minFreeGB?: number;
+  /** What a clean removes from a lane target, unless the input sets it. */
+  cleanTarget?: string;
+  /** The bench gets the whole machine, unless the input sets it. */
+  benchAlone?: boolean;
 }
 
 /** The input of the implementation round: units.json merged with the project file and rules. */

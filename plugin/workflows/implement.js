@@ -967,7 +967,7 @@ for (const r of ROLES) if (!Array.isArray(input.rules.roles[r]) || !input.rules.
 const V = input.version.replace(/\./g, "");
 const ROOT = `${P.runDirPrefix}${V}`;
 const OUT = `${ROOT}/chk`;
-const BASE = input.base || "main";
+const BASE = input.base || P.base || "main";
 function limitArg(k) {
 	const v = input[k] === void 0 ? 4 : input[k];
 	if (!Number.isInteger(v) || v < 1) throw new Error(`args.${k} is a whole number of at least 1 (default 4)`);
@@ -979,7 +979,7 @@ const MAX_HEAVY = limitArg("maxHeavy");
 const RECOVERY_MODEL = "sonnet";
 const BENCH_CPUS = P.benchCpus;
 const REST_CPUS = P.restCpus;
-const PINNED = !input.benchAlone;
+const PINNED = ![input.benchAlone, P.benchAlone].find((v) => typeof v === "boolean");
 const sharedFiles = input.sharedFiles || [];
 const TRAILER = {
 	sonnet: "Claude Sonnet 5.5",
@@ -3641,8 +3641,8 @@ async function cleanStep(tag, unitId, lane, mode) {
 		runPrefix: P.runDirPrefix,
 		regenerable: TOOL.regenerable,
 		repo: REPO,
-		mode: mode || input.cleanTarget || "regenerable",
-		minFreeGB: typeof input.minFreeGB === "number" ? input.minFreeGB : null,
+		mode: mode || input.cleanTarget || P.cleanTarget || "regenerable",
+		minFreeGB: [input.minFreeGB, P.minFreeGB].find((v) => typeof v === "number") ?? null,
 		laneTarget: targetOf(lane),
 		laneBranch: `lane/${input.version}/${lane}`,
 		audits: own.map((n) => ({

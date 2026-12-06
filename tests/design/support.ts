@@ -35,11 +35,14 @@ export interface DesignArgs {
   maxFable?: number;
   maxAskRounds?: number;
   measureLoopMax?: number;
+  reconcilerModel?: string;
   project: {
     maxOpus?: number;
     maxFable?: number;
     planMaxAgents?: number;
     planMaxExec?: number;
+    measureLoopMax?: number;
+    reconcilerModel?: string;
     askKinds: Record<string, string[]>;
   };
   rules: { common: string[]; roles: Record<string, string[]> };

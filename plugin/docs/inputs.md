@@ -73,6 +73,9 @@ for one run. Each is a whole number of at least 1.
 - `maxOpus`, `maxFable`, `maxMeasure`: the Opus agents, the Fable agents and the measurement runs
   at once, 2, 1 and 3 by default.
 - `maxAskRounds`: the rounds of asking the adviser for one call, no limit by default. Three replies of an implementer in a row that ask and bring no new change go to the decision agent whatever it is, and a unit that reported "blocked" or no changed path goes there too.
+- `base`, `minFreeGB`, `cleanTarget`, `benchAlone` (implementation round) and `measureLoopMax`,
+  `reconcilerModel` (design round): the settings of the sections below, which the project file may
+  set as well; `designs.json` or `units.json` wins.
 - `usageThreshold`: the percent of the 5-hour session at which no new agent starts, 90 by default,
   0 for no watch. A Haiku (phase Monitor, outside the limits above) runs `tools/usage-watch.mjs`,
   which reads `claude -p /usage`; at the threshold the round waits for the reset and goes on.
@@ -196,10 +199,10 @@ Optional keys, besides the limits of the project file:
 - `skipWrite`: the designs exist, so no writer runs and every design starts at its first review.
 - `skipMeasure`: no measurement runs and nothing is handed out to measure elsewhere.
 - `measureLoopMax`: the upper bound of the measurement loop, in passes of one design. Unset, the
-  loop ends when a pass answers nothing new.
+  loop ends when a pass answers nothing new. The project file may set it too (this file wins).
 - `environments`: where the measurer runs. Unset, the rules of the measurer name them.
 - `reconcilerModel`: the model that compares the designs for shared items, `sonnet` by default,
-  or `opus`.
+  or `opus`. The project file may set it too (this file wins).
 - `criteria`: text that replaces the definition of a finding and the score anchors of the reviewer
   rules for this round.
 
@@ -256,7 +259,7 @@ Optional keys of a run, besides the limits of the project file:
 
 - `maxLanes`, `maxUnits`, `maxHeavy`: the lanes in progress, the units running across all lanes
   and the heavy jobs (builds, checks, measurements, bench) at once, 4 each by default.
-- `base`: the branch the lanes start from, `main` by default.
+- `base`: the branch the lanes start from, `main` by default. The project file may set it too (this file wins).
 - `done`: the units of an earlier run that have commits, `{"<unit>": {lane, sha, extra,
   subject}}`. They are not run again. Without `subject` the PR check expects the unit's `title`.
   `tools/make-done.mjs` builds it from the journals of the earlier runs and the lane branches; the
@@ -283,8 +286,9 @@ Optional keys of a run, besides the limits of the project file:
   lanes); the history of the lane is checked from it. `tools/make-done.mjs` reads both from git.
 - `ledger`: another path for the decision record.
 - `benchFrom`: the bench app of an earlier version, copied when `<outDir>/bench` does not exist.
-- `benchAlone`: `true` gives the bench the whole machine, unpinned from `benchCpus`.
+- `benchAlone`: `true` gives the bench the whole machine, unpinned from `benchCpus`. The project file may set it too (this file wins).
 - `cleanTarget`: what the clean after each unit removes from the build output, `regenerable`
-  (default, what `tools.regenerable` names), `all` or `none`.
+  (default, what `tools.regenerable` names), `all` or `none`. The project file may set it too (this file wins).
 - `minFreeGB`: below this free space after a clean, the recovery agent cleans regenerable files
-  and the lane stops when that is not enough. Unset, the free space is only logged.
+  and the lane stops when that is not enough. Unset, the free space is only logged. The project file may
+  set it too (this file wins).
