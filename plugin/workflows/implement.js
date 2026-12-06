@@ -969,7 +969,7 @@ const ROOT = `${P.runDirPrefix}${V}`;
 const OUT = `${ROOT}/chk`;
 const BASE = input.base || P.base || "main";
 function limitArg(k) {
-	const v = input[k] === void 0 ? 4 : input[k];
+	const v = input[k] ?? P[k] ?? 4;
 	if (!Number.isInteger(v) || v < 1) throw new Error(`args.${k} is a whole number of at least 1 (default 4)`);
 	return v;
 }

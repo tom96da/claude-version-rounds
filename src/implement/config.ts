@@ -165,14 +165,14 @@ export const CHECK_ROUNDS = 3;
 /** The rounds of check and fix of a unit. */
 export const UNIT_CHECK_ROUNDS = 2;
 /**
- * The three limits of the run, each set by the input: lanes in progress, units running across all
- * lanes, heavy jobs at once.
+ * The three limits of the run, each set by the input or the project file (the input first): lanes
+ * in progress, units running across all lanes, heavy jobs at once.
  *
  * @param k - the name of the limit
  * @returns the limit, 4 by default
  */
 export function limitArg(k: "maxLanes" | "maxUnits" | "maxHeavy") {
-  const v = args[k] === undefined ? 4 : args[k];
+  const v = args[k] ?? P[k] ?? 4;
   if (!Number.isInteger(v) || v < 1)
     throw new Error(`args.${k} is a whole number of at least 1 (default 4)`);
   return v;

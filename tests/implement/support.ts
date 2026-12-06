@@ -56,6 +56,9 @@ export interface ImplementArgs {
     checkSteps: string[];
     maxOpus?: number;
     base?: string;
+    maxLanes?: number;
+    maxUnits?: number;
+    maxHeavy?: number;
     minFreeGB?: number;
     cleanTarget?: string;
     benchAlone?: boolean;

@@ -91,6 +91,27 @@ describe("the queues", () => {
     expect(integrated(run)).not.toContain(false);
   });
 
+  test("of units hold maxUnits of the project file, and the input wins", async () => {
+    const byProject = await runImplement({
+      table: queueTable(),
+      delay: slowHeavy,
+      edit: (a) => {
+        a.project.maxUnits = 2;
+      },
+    });
+    expectEveryImplementCheck(byProject);
+    expect(unitsAtOnce(byProject)).toBe(2);
+    const byInput = await runImplement({
+      table: queueTable(),
+      delay: slowHeavy,
+      args: { maxUnits: 1 },
+      edit: (a) => {
+        a.project.maxUnits = 2;
+      },
+    });
+    expect(unitsAtOnce(byInput)).toBe(1);
+  });
+
   test("of one unit at once still start every lane", async () => {
     const run = await runImplement({
       table: queueTable(),

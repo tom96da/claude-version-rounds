@@ -112,6 +112,12 @@ export interface ImplementProject {
    * The rounds of asking the adviser for one call, unless the input sets it; no limit when absent.
    */
   maxAskRounds?: number;
+  /** The lanes in progress at once, unless the input sets it; 4 when absent. */
+  maxLanes?: number;
+  /** The units running at once across all lanes, unless the input sets it; 4 when absent. */
+  maxUnits?: number;
+  /** The heavy jobs at once, unless the input sets it; 4 when absent. */
+  maxHeavy?: number;
   /** The branch the lanes start from, unless the input sets it; main when absent. */
   base?: string;
   /** The free disk below which a lane stops, in GB, unless the input sets it. */
