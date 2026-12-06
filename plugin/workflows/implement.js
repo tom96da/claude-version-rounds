@@ -1,7 +1,7 @@
 export const meta = {
-  name: "implement",
+  name: "implement-round",
   description:
-    "Implementation round of one version: units in parallel lanes with a Sonnet review loop per commit, a PR chain with whole-repo checks, an Opus review per PR, one Fable whole review, a decision agent for open questions, cleanup. Pushes nothing.",
+    "Started by the skill /version-rounds:implement <version>, which builds the input object; do not run this directly. Implementation round of one version: units in parallel lanes with a Sonnet review loop per commit, a PR chain with whole-repo checks, an Opus review per PR, one Fable whole review, a decision agent for open questions, cleanup. Pushes nothing.",
   phases: [
     { title: "Setup" },
     { title: "Implement" },
@@ -865,6 +865,7 @@ function inRoot(root, place) {
 }
 
 // src/implement/input.ts
+if (typeof args !== "object" || args === null || Array.isArray(args)) throw new Error(`this workflow is started by the skill: run /version-rounds:implement <version>, which builds the input object (got ${args === void 0 ? "no args" : Array.isArray(args) ? "an array" : args === null ? "null" : typeof args})`);
 const input = args;
 
 // src/implement/config.ts

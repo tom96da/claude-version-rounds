@@ -1,5 +1,6 @@
 ---
 name: design
+argument-hint: <version>
 description: Run the design round of one version, e.g. `/version-rounds:design <version>`. Use after a planning session has written the plan of the version. Writes, measures and reviews the designs and writes the units table that `/version-rounds:implement` reads.
 ---
 
@@ -33,7 +34,7 @@ draft, and write it once the user agrees. Make an empty `FEEDBACK.md` when it do
 
 ## The call
 
-Call `Workflow` with `name: "version-rounds:design"` and `args` set to that JSON object (an object,
+Call `Workflow` with `name: "version-rounds:design-round"` and `args` set to that JSON object (an object,
 not a string).
 
 ## After the run

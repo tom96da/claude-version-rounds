@@ -111,6 +111,10 @@ export interface DesignArgs {
 }
 
 /** The input of the Workflow call, checked by config.ts. */
+if (typeof args !== "object" || args === null || Array.isArray(args))
+  throw new Error(
+    `this workflow is started by the skill: run /version-rounds:design <version>, which builds the input object (got ${args === undefined ? "no args" : Array.isArray(args) ? "an array" : args === null ? "null" : typeof args})`,
+  );
 const input = args as DesignArgs;
 
 /** The export takes the name of the global, so a module that imports it reads the typed input. */

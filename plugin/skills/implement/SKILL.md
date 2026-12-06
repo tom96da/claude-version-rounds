@@ -1,5 +1,6 @@
 ---
 name: implement
+argument-hint: <version>
 description: Run the implementation round of one version, e.g. `/version-rounds:implement <version>`. Use after the design round has written the designs, UNITS.md and units.json of the version. Builds and reviews the units on local lane and PR branches, and pushes nothing.
 ---
 
@@ -70,7 +71,7 @@ holds only the longest unchanged prefix. Build `done` from what the run left ins
 
 ## The call
 
-Call `Workflow` with `name: "version-rounds:implement"` and `args` set to the whole content of
+Call `Workflow` with `name: "version-rounds:implement-round"` and `args` set to the whole content of
 `impl-args.json` as a JSON object (an object, not a string).
 
 ## After the run

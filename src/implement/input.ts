@@ -183,6 +183,10 @@ export interface ImplementArgs {
 }
 
 /** The input of the Workflow call, checked by config.ts. */
+if (typeof args !== "object" || args === null || Array.isArray(args))
+  throw new Error(
+    `this workflow is started by the skill: run /version-rounds:implement <version>, which builds the input object (got ${args === undefined ? "no args" : Array.isArray(args) ? "an array" : args === null ? "null" : typeof args})`,
+  );
 const input = args as ImplementArgs;
 
 /** The export takes the name of the global, so a module that imports it reads the typed input. */
