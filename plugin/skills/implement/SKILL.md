@@ -57,8 +57,8 @@ holds only the longest unchanged prefix. Build `done` from what the run left ins
    when its `record` and `clean` have a result) and the lane branches (the commit of a unit is the
    one with its recorded subject, or, when a review reworded it, the commit that follows the unit
    before it and changes the files of the unit), and changes nothing. A committed unit that went no further
-   carries `at`, the step it resumes at; a PR the earlier run finished comes in `donePrs`, and the units of other lanes that each line holds already in `covered`.
-3. Write its `done`, `donePrs` and `covered` to `<outDir>/impl-done.json` and into `impl-args.json`. Keep the
+   carries `at`, the step it resumes at; a PR the earlier run finished comes in `donePrs`, the units of other lanes that each line holds already in `covered`, the fork lines that exist in `madeLines` and the commit a rebased lane sits on in `baseOf`.
+3. Write its `done`, `donePrs`, `covered`, `madeLines` and `baseOf` to `<outDir>/impl-done.json` and into `impl-args.json`. Keep the
    `extra` of a unit as the tool leaves it unless a note says a submodule commit of the unit sits
    below its commit: then set `extra` to `<parent>..<last of those commits>`.
 4. A lane in `unfinished` holds commits above its last finished or resumable unit, and a unit

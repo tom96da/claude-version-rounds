@@ -34,8 +34,11 @@ git("branch", "lane/v/C+ui");
 git("switch", "-q", "main");
 git("switch", "-q", "-c", "lane/v/B");
 git("cherry-pick", "--allow-empty", f1);
+const copy = git("rev-parse", "HEAD");
 commit("feat b1");
 git("switch", "-q", "main");
+// the lane D was rebased onto F, and its first unit is not committed yet
+git("branch", "lane/v/D", f1);
 
 const unit = (id: string, lane: string, extra: object = {}) => ({
   id,
@@ -55,6 +58,7 @@ await fs.writeFile(
       unit("C-2", "C", { branch: "ui" }),
       unit("C-3", "C", { branch: "side" }),
       unit("B-1", "B"),
+      unit("D-1", "D"),
     ],
   }),
 );
@@ -78,7 +82,13 @@ await fs.writeFile(
 );
 const report = JSON.parse(
   execFileSync("node", [TOOL, units, repo, "--journal", journal], { encoding: "utf8" }),
-) as { done: Record<string, unknown>; covered: Record<string, string[]>; notes: string[] };
+) as {
+  done: Record<string, unknown>;
+  covered: Record<string, string[]>;
+  madeLines: string[];
+  baseOf: Record<string, string>;
+  notes: string[];
+};
 
 test("a lane that is rebased onto the commit of another lane holds that unit", () => {
   expect(report.done["F-1"]).toBeDefined();
@@ -96,4 +106,19 @@ test("a commit picked from another lane counts by its subject, since its sha is 
 
 test("a lane holds no unit of its own lane and none that it does not contain", () => {
   expect(report.covered["F"]).toBeUndefined();
+});
+
+test("the fork lines whose branch exists are listed, the others are not", () => {
+  expect(report.madeLines).toEqual(["C+ui"]);
+});
+
+test("a lane that sits on another commit than the base names it", () => {
+  // C-1 sits on F-1, B-1 on the picked copy of F-1, and D has no finished unit: its head
+  expect(report.baseOf["C"]).toBe(f1);
+  expect(report.baseOf["B"]).toBe(copy);
+  expect(report.baseOf["D"]).toBe(f1);
+});
+
+test("a lane that sits on the base names nothing", () => {
+  expect(report.baseOf["F"]).toBeUndefined();
 });

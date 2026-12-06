@@ -5495,6 +5495,8 @@ async function round() {
 		}
 	}
 	for (const [line, ids] of Object.entries(input.covered || {})) for (const id of ids) coveredOf(line).add(id);
+	for (const line of input.madeLines || []) madeLines.add(line);
+	Object.assign(baseOf, input.baseOf || {});
 	for (const [id, rec] of Object.entries(input.done || {})) {
 		if (rec.at) continue;
 		records[id] = {

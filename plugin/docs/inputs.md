@@ -277,6 +277,10 @@ Optional keys of a run, besides the limits of the project file:
   (a unit is held when its commit is an ancestor of the head of the line, or the line has a commit
   with its subject, as a commit picked from another lane is a copy). Without it a resumed run
   integrates those units into the line again.
+- `madeLines`: the fork lines (`<lane>+<branch>`) whose branch an earlier run made, so the last cleanup
+  removes them too, also when all their units are done. `baseOf`: `{"<lane>": "<sha>"}`, the commit
+  a lane sits on below its own commits when that is not the base branch (it was rebased onto other
+  lanes); the history of the lane is checked from it. `tools/make-done.mjs` reads both from git.
 - `ledger`: another path for the decision record.
 - `benchFrom`: the bench app of an earlier version, copied when `<outDir>/bench` does not exist.
 - `benchAlone`: `true` gives the bench the whole machine, unpinned from `benchCpus`.

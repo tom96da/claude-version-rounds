@@ -37,7 +37,7 @@ import { reviewStage } from "./review.ts";
 import type { UnitToolOutput } from "./runner.ts";
 import { unitCommit } from "./runner.ts";
 import { GIT_SCHEMA, LOG_SCHEMA } from "./schemas.ts";
-import { bump, joined, madeLines, prStarted, records, report, until } from "./state.ts";
+import { baseOf, bump, joined, madeLines, prStarted, records, report, until } from "./state.ts";
 
 /** Runs the round and returns its report; a week at its usage threshold ends it early, resumable. */
 export async function main() {
@@ -86,6 +86,10 @@ async function round() {
   // from git), so the first unit of a line does not integrate them again
   for (const [line, ids] of Object.entries(args.covered || {}))
     for (const id of ids) coveredOf(line).add(id);
+  // the fork lines that an earlier run made are removed by the last cleanup like the others, and a
+  // lane that was rebased starts its history from the commit it sits on
+  for (const line of args.madeLines || []) madeLines.add(line);
+  Object.assign(baseOf, args.baseOf || {});
   for (const [id, rec] of Object.entries(args.done || {})) {
     // a unit with a resume point is run again from that step, so it has no record yet
     if (rec.at) continue;

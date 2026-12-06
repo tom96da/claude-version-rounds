@@ -181,6 +181,16 @@ for (const line of lineNames) {
 	const held = Object.entries(done).filter(([id]) => byId.get(id)?.kind === "commit" && byId.get(id)?.lane !== lane).filter(([, d]) => tryGit("merge-base", "--is-ancestor", d.sha, head) !== null || subjects.has(d.subject)).map(([id]) => id);
 	if (held.length) covered[line] = held;
 }
+const madeLines = lineNames.filter((l) => l.includes("+") && tryGit("rev-parse", "--verify", `lane/${table.version}/${l}`) !== null);
+const baseOf = {};
+const baseSha = tryGit("rev-parse", "--verify", base);
+for (const lane of lanes) {
+	const head = tryGit("rev-parse", "--verify", branchOf(lane));
+	if (head === null) continue;
+	const first = table.units.find((u) => u.lane === lane && u.branch === void 0 && done[u.id]);
+	const below = first ? tryGit("rev-parse", "--verify", `${done[first.id].sha}^`) : head;
+	if (below !== null && below !== baseSha) baseOf[lane] = below;
+}
 const donePrs = {};
 const prs = table.prs ?? [];
 let below = base;
@@ -208,6 +218,8 @@ console.log(JSON.stringify({
 	done,
 	donePrs,
 	covered,
+	madeLines,
+	baseOf,
 	unfinished,
 	notes
 }));

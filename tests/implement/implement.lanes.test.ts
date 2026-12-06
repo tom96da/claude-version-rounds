@@ -505,3 +505,34 @@ describe("a fork branch of a lane that was rebased onto another lane", () => {
     expect(labels(run)).toContain("integrate L-2 rebase");
   });
 });
+
+describe("a resume of lines that an earlier run made", () => {
+  const done = (id: string) => ({ lane: "W", sha: `sha-${id}`, subject: `msg ${id}`, extra: "" });
+  const all = Object.fromEntries(["F-1", "F-2", "F-3", "F-4", "F-5"].map((i) => [i, done(i)]));
+
+  test("removes a fork line whose units are all done, as the last cleanup removes the others", async () => {
+    const run = await runImplement({ table: forkTable(), args: { done: all, madeLines: ["W+x"] } });
+    expectEveryImplementCheck(run);
+    const cmds = cleanupCommands(run);
+    expect(cmds.some((c) => /^git branch -D lane\/\S+\/W\+x$/.test(c))).toBe(true);
+  });
+
+  test("leaves it, as before, without the input that names it", async () => {
+    const run = await runImplement({ table: forkTable(), args: { done: all } });
+    expectEveryImplementCheck(run);
+    expect(cleanupCommands(run).some((c) => c.endsWith("W+x"))).toBe(false);
+  });
+
+  test("checks the history of a rebased lane from the commit it sits on", async () => {
+    const sha = "c".repeat(40);
+    const run = await runImplement({
+      table: planTable(),
+      args: {
+        done: Object.fromEntries(["P-1", "P-2", "P-3", "P-4"].map((i) => [i, done(i)])),
+        baseOf: { W3: sha },
+      },
+    });
+    expectEveryImplementCheck(run);
+    expect((unitJson(callOf(run, "history R-1")) as { head: string }).head).toBe(sha);
+  });
+});

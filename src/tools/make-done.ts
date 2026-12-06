@@ -8,8 +8,9 @@
  * of its runs, which tell the step each unit reached (a unit short of its last step carries `at`),
  * and the lane branches, which tell the commit each of them holds now. It also lists the PRs whose
  * branch an earlier run moved after their stage (`donePrs`), and, for each line, the units of other
- * lanes that its commits already hold (`covered`), so a resume does not integrate them again. It
- * writes nothing and changes no branch.
+ * lanes that its commits already hold (`covered`), so a resume does not integrate them again; the
+ * fork lines that exist (`madeLines`), so the last cleanup removes them; and the commit each lane
+ * sits on below its own commits (`baseOf`). It writes nothing and changes no branch.
  *
  * usage: node make-done.mjs <units.json> <repo root> [--base <branch>] [--done <file>]
  *   [--journal <journal.jsonl>]...
@@ -71,6 +72,14 @@ interface Report {
    * is a copy with another sha).
    */
   covered: Record<string, string[]>;
+  /** The fork lines whose branch exists: the round removes the lines it made, at its end. */
+  madeLines: string[];
+  /**
+   * The commit a lane sits on below its own commits (the parent of its first finished unit, or its
+   * head when none is finished), where it is not the base branch: the lane was rebased onto other
+   * lanes, and its history is checked from there.
+   */
+  baseOf: Record<string, string>;
   /** Lane branches with commits above their last finished unit; the user decides to rewind them. */
   unfinished: Unfinished[];
   /** What the tool could not settle by itself. */
@@ -314,6 +323,20 @@ for (const line of lineNames) {
   if (held.length) covered[line] = held;
 }
 
+// the fork lines that exist, and the commit each lane sits on below its own commits
+const madeLines = lineNames.filter(
+  (l) => l.includes("+") && tryGit("rev-parse", "--verify", `lane/${table.version}/${l}`) !== null,
+);
+const baseOf: Record<string, string> = {};
+const baseSha = tryGit("rev-parse", "--verify", base);
+for (const lane of lanes) {
+  const head = tryGit("rev-parse", "--verify", branchOf(lane));
+  if (head === null) continue;
+  const first = table.units.find((u) => u.lane === lane && u.branch === undefined && done[u.id]);
+  const below = first ? tryGit("rev-parse", "--verify", `${done[first.id]!.sha}^`) : head;
+  if (below !== null && below !== baseSha) baseOf[lane] = below;
+}
+
 // the PRs from the lowest that are done; the last PR is built again
 const donePrs: Record<string, DonePr> = {};
 const prs = table.prs ?? [];
@@ -346,4 +369,6 @@ for (const pr of prs.slice(0, -1)) {
   below = pr.branch;
 }
 
-console.log(JSON.stringify({ done, donePrs, covered, unfinished, notes } satisfies Report));
+console.log(
+  JSON.stringify({ done, donePrs, covered, madeLines, baseOf, unfinished, notes } satisfies Report),
+);

@@ -150,6 +150,13 @@ export interface ImplementArgs {
    * does not integrate them again.
    */
   covered?: Record<string, string[]>;
+  /** The fork lines that exist already, which the last cleanup removes with the others. */
+  madeLines?: string[];
+  /**
+   * The commit a lane sits on below its own commits where that is not the base branch (read from
+   * git by `tools/make-done.mjs`), which the history of the lane is checked from.
+   */
+  baseOf?: Record<string, string>;
   /** The designs, with their chapters in the goal file. */
   designs?: { file: string; chapter: string }[];
   /** The project rules of the roles. */
