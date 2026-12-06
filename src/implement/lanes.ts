@@ -8,7 +8,16 @@ import { BASE, DIR, MAX_LANES, MAX_UNITS, REPO, ROOT, FLOW, TOOL } from "./confi
 import type { Consulted } from "./consult.ts";
 import { args } from "./input.ts";
 import type { Unit } from "./input.ts";
-import { covered, coveredOf, held, integrate, prIndexOf, snaps, waitsForPr } from "./integrate.ts";
+import {
+  adoptPr,
+  covered,
+  coveredOf,
+  held,
+  integrate,
+  prIndexOf,
+  snaps,
+  waitsForPr,
+} from "./integrate.ts";
 import {
   ONE_LANE,
   histOf,
@@ -401,7 +410,17 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
     if (!u) break;
     taken.add(u.id);
     if (args.done && args.done[u.id] && records[u.id]) {
-      if (ONE_LANE && !st.broken && prAt[u.id]) st.broken = await prStage(u, lane);
+      if (ONE_LANE && !st.broken && prAt[u.id]) {
+        // a PR that an earlier run built and reviewed is taken as it is, as with several lanes (the
+        // lane may be past it, so its stage could not run again); the last PR is always built
+        const pr = prAt[u.id];
+        const at = plan.prs.indexOf(pr);
+        const done = args.donePrs?.[pr.id];
+        if (done && at < plan.prs.length - 1) {
+          adoptPr(pr, at, done.commits);
+          bump();
+        } else st.broken = await prStage(u, lane);
+      }
       continue;
     }
     // the child worktree of a fork branch starts at the head of its lane, the commit of the unit

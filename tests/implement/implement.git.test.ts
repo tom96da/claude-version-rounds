@@ -625,6 +625,58 @@ test("a unit resumed at its review, whose commit a fix pass rewords and folds, i
   expect(await lane.anc(oldSha, "feature/m-p1")).toBe(false);
 });
 
+describe("a resume of a one-lane round past the end of its first PR", () => {
+  /** Three commits of an earlier run, the PR of the first two built, the third stopped at its review. */
+  const resumed = (withDonePrs: boolean) =>
+    runLane(() => [], {
+      before: async (ctx) => {
+        const l = laneOf(ctx.runDir, ctx.table, ctx.args.project.runDirPrefix);
+        const done: Record<string, object> = {};
+        const commits: object[] = [];
+        for (const u of ctx.table.units.slice(0, 3)) {
+          for (const f of u.files)
+            await l.git(`mkdir -p $(dirname ${f}) && echo '${u.id} 0' >> ${f}`);
+          await l.git(`git add -A && git commit -qm '${u.title}'`);
+          const sha = await l.git("git rev-parse HEAD");
+          done[u.id] = {
+            lane: "L",
+            sha,
+            subject: u.title,
+            extra: "",
+            ...(u.id === "L-3" ? { at: "review" } : {}),
+          };
+          if (u.id !== "L-3") commits.push({ unit: u.id, sha, message: u.title });
+          // the branch of the first PR holds its two commits, as the earlier run left it
+          if (u.id === "L-2") await l.git(`git branch feature/m-p1 ${sha}`);
+        }
+        ctx.args["done"] = done;
+        if (withDonePrs) ctx.args["donePrs"] = { P1: { commits } };
+      },
+    });
+
+  test("takes the PR that an earlier run built as it is, and builds the later ones on it", async () => {
+    const { run, lane } = await resumed(true);
+    const ls = labels(run);
+    // the stage of P1 does not run again (the whole review at the end still names it)
+    expect(ls).not.toContain("point P1 before");
+    expect(ls).not.toContain("review P1 opus 1");
+    expect(ls).toContain("resume L-3");
+    expect(ls).toContain("point P2 before");
+    expect(run.out?.stoppedLanes).toEqual([]);
+    expect(run.out?.prs.map((p) => `${p.pr}:${p.integrated}`).join()).toBe(
+      "P1:true,P2:true,P3:true",
+    );
+    expect(await lane.anc("feature/m-p1", "feature/m-p2")).toBe(true);
+  });
+
+  test("stops at the stage of that PR without the input that names it", async () => {
+    const { run } = await resumed(false);
+    expect(run.out?.stoppedLanes.some((x) => /the PR stage of P1 failed/.test(x.reason))).toBe(
+      true,
+    );
+  });
+});
+
 test("a second run on the lane without the journal stops before the first unit", async () => {
   let pass = 0;
   let p1 = "";

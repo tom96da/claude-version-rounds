@@ -5330,7 +5330,15 @@ async function runLine(lane, line, st) {
 		if (!u) break;
 		taken.add(u.id);
 		if (input.done && input.done[u.id] && records[u.id]) {
-			if (ONE_LANE && !st.broken && prAt[u.id]) st.broken = await prStage(u, lane);
+			if (ONE_LANE && !st.broken && prAt[u.id]) {
+				const pr = prAt[u.id];
+				const at = plan.prs.indexOf(pr);
+				const done = input.donePrs?.[pr.id];
+				if (done && at < plan.prs.length - 1) {
+					adoptPr(pr, at, done.commits);
+					bump();
+				} else st.broken = await prStage(u, lane);
+			}
 			continue;
 		}
 		if (!st.broken && line !== lane && !madeLines.has(line)) {

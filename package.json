@@ -12,6 +12,7 @@
     "format:write": "oxfmt --write",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
+    "test": "pnpm run '/^test:.*/'",
     "test:tools": "vitest run",
     "test:rounds": "bun test --concurrent",
     "typecheck": "tsc -b"
