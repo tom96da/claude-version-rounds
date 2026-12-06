@@ -136,6 +136,20 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
       },
     },
     {
+      // a unit that resumes reads the head, its parent and the paths of its commit
+      on: /^resume /,
+      reply: async (c) => {
+        const cwd = lane.wtFor(c.label.split(" ")[1] ?? "");
+        const files = await lane.git("git show --name-only --format= HEAD", cwd);
+        return {
+          ok: true,
+          sha: await lane.git("git rev-parse HEAD^", cwd),
+          note: "",
+          detail: files.split("\n").filter(Boolean),
+        };
+      },
+    },
+    {
       on: /^tip /,
       reply: async (c) => ({
         ok: true,
@@ -508,6 +522,72 @@ test("a fold of a PR finding moves the PR branch to the folded commit", async ()
   expect(await lane.ref("feature/m-p1")).not.toBe(preFold);
   expect(await lane.ref("feature/m-p1")).toBe(await lane.sha("refactor(node): step 2"));
   expect(await lane.anc("feature/m-p1", "feature/m-p2")).toBe(true);
+});
+
+test("a unit resumed at its review, whose commit a fix pass rewords and folds, is recorded on the new head", async () => {
+  let oldSha = "";
+  const { run, lane } = await runLane(
+    (_ctx, l) => [
+      {
+        on: /^review L-2 sonnet 1$/,
+        nth: 1,
+        reply: reviewed({
+          id: "F1",
+          kind: "finding",
+          content: "bug",
+          evidence: "e",
+          commit: "HEAD",
+          score: 3,
+          scoreReason: "r",
+        }),
+      },
+      {
+        // the committer rewords the commit and folds the fix into it, so its sha changes
+        on: /^fixup L-2 /,
+        reply: async () => {
+          oldSha = await l.git("git rev-parse HEAD");
+          await l.git(
+            "echo fix >> mods/c2/src/lib.rs && git commit -qa --amend -m 'refactor(node): step 2, reworded'",
+          );
+          return { ok: true, note: "" };
+        },
+      },
+    ],
+    {
+      before: async (ctx) => {
+        // two commits of an earlier run; the last one stopped at its review
+        const l = laneOf(ctx.runDir, ctx.table, ctx.args.project.runDirPrefix);
+        const done: Record<string, object> = {};
+        for (const u of ctx.table.units.slice(0, 2)) {
+          for (const f of u.files)
+            await l.git(`mkdir -p $(dirname ${f}) && echo '${u.id} 0' >> ${f}`);
+          await l.git(`git add -A && git commit -qm '${u.title}'`);
+          done[u.id] = {
+            lane: "L",
+            sha: await l.git("git rev-parse HEAD"),
+            subject: u.title,
+            extra: "",
+            ...(u.id === "L-2" ? { at: "review" } : {}),
+          };
+        }
+        ctx.args["done"] = done;
+      },
+    },
+  );
+  expectOneLane(run);
+  const ls = labels(run);
+  // the resumed unit is recorded at the first try, with no recovery, on the head it has now
+  expect(ls.indexOf("resume L-2")).toBeLessThan(ls.indexOf("review L-2 sonnet 1"));
+  expect(ls).toContain("record L-2");
+  expect(ls).not.toContain("record L-2 again");
+  expect(ls.filter((x) => x.startsWith("recover "))).toEqual([]);
+  expect(run.out?.failedUnits).toEqual([]);
+  expect(oldSha).not.toBe("");
+  const reworded = await lane.sha("refactor(node): step 2, reworded");
+  expect(reworded).not.toBe(oldSha);
+  // the PR branch is built from the recorded commit, which is the folded one
+  expect(await lane.ref("feature/m-p1")).toBe(reworded);
+  expect(await lane.anc(oldSha, "feature/m-p1")).toBe(false);
 });
 
 test("a second run on the lane without the journal stops before the first unit", async () => {
