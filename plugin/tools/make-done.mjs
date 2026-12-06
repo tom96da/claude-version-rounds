@@ -103,11 +103,18 @@ for (const lane of lanes) {
 	const c = commitsOf(branchOf(lane));
 	if (c) onLane.set(lane, c);
 }
-for (const [id, f] of finished) {
-	const u = byId.get(id);
+const listsOf = (u) => {
 	const lists = [onLane.get(u.lane) ?? []];
 	if (u.branch !== void 0) lists.push(commitsOf(`${branchOf(u.lane)}+${u.branch}`) ?? []);
-	const found = lists.map((l) => l.filter((c) => c.subject === f.subject)).find((h) => h.length) ?? [];
+	return lists;
+};
+const touches = (sha, u) => {
+	return (tryGit("show", "--name-only", "--format=", sha) ?? "").split("\n").filter(Boolean).some((p) => (u.files ?? []).some((f) => p === f || p.startsWith(f.endsWith("/") ? f : `${f}/`)));
+};
+const reworded = [];
+for (const [id, f] of finished) {
+	const u = byId.get(id);
+	const found = listsOf(u).map((l) => l.filter((c) => c.subject === f.subject)).find((h) => h.length) ?? [];
 	if (found.length === 1) done[id] = {
 		lane: u.lane,
 		sha: found[0].sha,
@@ -115,7 +122,34 @@ for (const [id, f] of finished) {
 		subject: f.subject,
 		...f.at ? { at: f.at } : {}
 	};
+	else if (!found.length) reworded.push([id, f]);
 	else notes.push(found.length ? `${id}: ${found.length} commits of ${branchOf(u.lane)} have the subject "${f.subject}"; it is not done` : `${id}: no commit of ${branchOf(u.lane)} has the subject "${f.subject}"; it is not done`);
+}
+for (const [id, f] of reworded) {
+	const u = byId.get(id);
+	const lists = listsOf(u);
+	const same = (v) => v.lane === u.lane && v.branch === u.branch;
+	const before = table.units.slice(0, table.units.indexOf(u)).filter((v) => same(v) && done[v.id]).at(-1);
+	const taken = new Set(Object.values(done).map((d) => d.sha));
+	let found;
+	for (const list of lists) {
+		const at = before ? list.findIndex((c) => c.sha === done[before.id].sha) : -1;
+		const next = list[at + 1];
+		if ((before ? at >= 0 : true) && next && !taken.has(next.sha) && touches(next.sha, u)) {
+			found = next;
+			break;
+		}
+	}
+	if (found) {
+		done[id] = {
+			lane: u.lane,
+			sha: found.sha,
+			extra: "",
+			subject: found.subject,
+			...f.at ? { at: f.at } : {}
+		};
+		notes.push(`${id}: its commit was found by its parent and its files, as the subject changed from "${f.subject}" to "${found.subject}"`);
+	} else notes.push(`${id}: no commit of ${branchOf(u.lane)} has the subject "${f.subject}", and none that follows the unit before it changes its files; it is not done`);
 }
 const unfinished = [];
 for (const [lane, commits] of onLane) {

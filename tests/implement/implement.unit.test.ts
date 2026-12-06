@@ -6,7 +6,19 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mostAtOnce } from "../support/checks.ts";
 import type { Reply, Rule } from "../support/runtime.ts";
 import { cleanupCommands, expectEveryImplementCheck } from "./checks.ts";
-import { asking, built, C3DEPS, dead, isExec, labels, promptOf, reviewed, way } from "./facts.ts";
+import {
+  asking,
+  built,
+  C3DEPS,
+  callOf,
+  dead,
+  isExec,
+  labels,
+  promptOf,
+  reviewed,
+  unitJson,
+  way,
+} from "./facts.ts";
 import { DECIDED, PARENT0, consultAnswer, removeTemps, runImplement } from "./support.ts";
 
 afterAll(removeTemps);
@@ -332,11 +344,14 @@ describe("a unit that resumes at a step", () => {
   };
 
   test("at review goes on with the review and builds nothing", async () => {
-    const { ls } = await resumed("review");
+    const { run, ls } = await resumed("review");
     expect(ls).toContain("resume A-1");
     expect(ls.some((l) => /^(impl|commit) A-1/.test(l))).toBe(false);
     expect(ls).toContain("record A-1");
     expect(ls.some((l) => /^(review|checks)/.test(l))).toBe(true);
+    // the commit may have changed since the journal (a reword, a fold), so the record names the
+    // parent of the head and not the sha that the input holds for the unit
+    expect(unitJson(callOf(run, "record A-1")).parent).toBe(PARENT0);
   });
 
   test("at record only records", async () => {

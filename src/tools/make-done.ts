@@ -26,6 +26,8 @@ interface Unit {
   kind: string;
   title?: string;
   branch?: string;
+  /** The paths the unit may change. */
+  files?: string[];
 }
 
 /** One entry of the `done` input. */
@@ -176,11 +178,27 @@ for (const lane of lanes) {
   if (c) onLane.set(lane, c);
 }
 
-for (const [id, f] of finished) {
-  const u = byId.get(id)!;
+/** The commits of the branch of a unit's line, as the unit's commit is looked for in them. */
+const listsOf = (u: Unit) => {
   // a commit of a fork branch is on the branch of its line until the join cherry-picks it
   const lists = [onLane.get(u.lane) ?? []];
   if (u.branch !== undefined) lists.push(commitsOf(`${branchOf(u.lane)}+${u.branch}`) ?? []);
+  return lists;
+};
+/** Whether a commit changes a path that the unit may change. */
+const touches = (sha: string, u: Unit) => {
+  const changed = (tryGit("show", "--name-only", "--format=", sha) ?? "")
+    .split("\n")
+    .filter(Boolean);
+  return changed.some((p) =>
+    (u.files ?? []).some((f) => p === f || p.startsWith(f.endsWith("/") ? f : `${f}/`)),
+  );
+};
+/** The units that finished, whose subject no commit of their lane has any more. */
+const reworded: [string, { subject: string; at?: Done["at"] }][] = [];
+for (const [id, f] of finished) {
+  const u = byId.get(id)!;
+  const lists = listsOf(u);
   const hits = lists.map((l) => l.filter((c) => c.subject === f.subject));
   const found = hits.find((h) => h.length) ?? [];
   if (found.length === 1) {
@@ -191,6 +209,8 @@ for (const [id, f] of finished) {
       subject: f.subject,
       ...(f.at ? { at: f.at } : {}),
     };
+  } else if (!found.length) {
+    reworded.push([id, f]);
   } else {
     notes.push(
       found.length
@@ -198,6 +218,44 @@ for (const [id, f] of finished) {
         : `${id}: no commit of ${branchOf(u.lane)} has the subject "${f.subject}"; it is not done`,
     );
   }
+}
+
+// A commit whose subject changed (a reword in the fix pass of its review, and the fold after it) is
+// the commit that follows the last finished unit before it on its line and changes the files of the
+// unit. It is found that way, and its sha and subject are the ones it has now.
+for (const [id, f] of reworded) {
+  const u = byId.get(id)!;
+  const lists = listsOf(u);
+  const same = (v: Unit) => v.lane === u.lane && v.branch === u.branch;
+  const before = table.units
+    .slice(0, table.units.indexOf(u))
+    .filter((v) => same(v) && done[v.id])
+    .at(-1);
+  const taken = new Set(Object.values(done).map((d) => d.sha));
+  let found: Commit | undefined;
+  for (const list of lists) {
+    const at = before ? list.findIndex((c) => c.sha === done[before.id]!.sha) : -1;
+    const next = list[at + 1];
+    if ((before ? at >= 0 : true) && next && !taken.has(next.sha) && touches(next.sha, u)) {
+      found = next;
+      break;
+    }
+  }
+  if (found) {
+    done[id] = {
+      lane: u.lane,
+      sha: found.sha,
+      extra: "",
+      subject: found.subject,
+      ...(f.at ? { at: f.at } : {}),
+    };
+    notes.push(
+      `${id}: its commit was found by its parent and its files, as the subject changed from "${f.subject}" to "${found.subject}"`,
+    );
+  } else
+    notes.push(
+      `${id}: no commit of ${branchOf(u.lane)} has the subject "${f.subject}", and none that follows the unit before it changes its files; it is not done`,
+    );
 }
 
 // the commits above the last finished unit of each lane, and the commits between the finished ones

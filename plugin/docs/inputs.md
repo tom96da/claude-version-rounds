@@ -262,7 +262,13 @@ Optional keys of a run, besides the limits of the project file:
   `tools/make-done.mjs` builds it from the journals of the earlier runs and the lane branches; the
   skill describes the steps. A unit that is not a commit unit (kind measure or task) is not in
   `done` and runs again. An entry may carry `at` (`"review"`, `"checks"` or `"record"`): the commit is the
-  head of its lane, and the unit runs from that step on.
+  head of its lane, and the unit runs from that step on. The `sha` and the `subject` of an entry are
+  the ones its lane holds when `make-done` runs, not the ones of the journal: when a review of the
+  unit reworded its commit or folded a fixup into it, `make-done` finds the commit by the commit
+  before it on the lane and by the files of the unit, and says so in its notes. The resumed unit
+  takes the parent of the head as the head before the unit, so the record names the commit that is
+  there now. An input made before such a change, with the old `sha`, stops the unit at the resume
+  ("is not the head of the lane"): run `make-done` again.
 - `donePrs`: PRs that an earlier run built and reviewed, `{"<PR>": {commits: [{unit, sha,
   message}]}}`; their branches are taken as they are. Their units are in `done` without `at`. The
   last PR of the plan is always built.

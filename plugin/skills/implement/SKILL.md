@@ -55,7 +55,8 @@ holds only the longest unchanged prefix. Build `done` from what the run left ins
 2. Run `node ${CLAUDE_PLUGIN_ROOT}/tools/make-done.mjs <outDir>/units.json <root> --base <base>
    --journal <journal>... [--done <outDir>/impl-done.json]`. It reads the journals (a unit is done
    when its `record` and `clean` have a result) and the lane branches (the commit of a unit is the
-   one with its recorded subject), and changes nothing. A committed unit that went no further
+   one with its recorded subject, or, when a review reworded it, the commit that follows the unit
+   before it and changes the files of the unit), and changes nothing. A committed unit that went no further
    carries `at`, the step it resumes at; a PR the earlier run finished comes in `donePrs`, and the units of other lanes that each line holds already in `covered`.
 3. Write its `done`, `donePrs` and `covered` to `<outDir>/impl-done.json` and into `impl-args.json`. Keep the
    `extra` of a unit as the tool leaves it unless a note says a submodule commit of the unit sits
