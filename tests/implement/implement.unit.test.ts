@@ -26,6 +26,12 @@ test("a run without findings removes every lane and fixes nothing", async () => 
   // the last cleanup leaves the backups (references under refs/rounds/) where they are
   const last = run.calls.filter((c) => c.label === "cleanup remove").at(-1);
   expect(last?.prompt).toContain("refs/rounds/");
+  // every lane ended well, so the backup of each is deleted and no rewind is named
+  for (const lane of ["WD", "WC", "WB", "WA"])
+    expect(last?.prompt).toContain(
+      `git update-ref -d refs/rounds/${run.args.version}/backup/${lane}`,
+    );
+  expect(last?.prompt).not.toContain("/rewind/");
   for (const lane of ["WD", "WC", "WB", "WA", "WE"])
     expect(cmds).toContain(`git worktree remove --force ${run.runDir}/wt/${lane}`);
 });
@@ -180,6 +186,12 @@ describe("an implementer that gives no answer twice", () => {
     expect(blocked(run)).toContain("A-1");
     expect(run.out?.stoppedLanes.some((x) => x.lane === "WC")).toBe(true);
     expect(blocked(run).filter((b) => b.startsWith("E-"))).toEqual([]);
+    // the backup of the stopped lane stays, the others are deleted
+    const last = run.calls.filter((c) => c.label === "cleanup remove").at(-1)?.prompt ?? "";
+    const gone = (lane: string) =>
+      last.includes(`git update-ref -d refs/rounds/${run.args.version}/backup/${lane}"`);
+    expect(gone("WC")).toBe(false);
+    expect(gone("WA")).toBe(true);
   });
 
   test("goes to the decision agent after one retry", async () => {

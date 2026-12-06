@@ -17,6 +17,29 @@ export function gatherPrompt(names: string[], into: string) {
 Final reply: the schema.`;
 }
 
+/**
+ * The backup references of the lanes that ended well. A backup is kept for a lane that stopped and
+ * for a lane whose recovery could not go on, since the backup is where such a failure is looked at;
+ * the rewind references are never listed.
+ *
+ * @returns the names of the references to delete, under refs/rounds/<version>/backup/
+ */
+export function finishedBackups() {
+  const bad = new Set([
+    ...(report.stoppedLanes as { lane?: string }[]).map((s) => s.lane),
+    ...(report.recovery as { ok?: boolean; lane?: string }[])
+      .filter((r) => !r.ok)
+      .map((r) => r.lane),
+  ]);
+  const refs = new Set<string>();
+  for (const l of new Set([...lanes, ...madeLines])) {
+    if (bad.has(l)) continue;
+    refs.add(l);
+    refs.add(l.replace(/[^A-Za-z0-9-]+/g, "-"));
+  }
+  return [...refs].sort();
+}
+
 /** Every command is given with literal paths, so the agent removes only what the script names. */
 export function removePrompt(names: string[], final: boolean) {
   const cmds: string[] = [];
@@ -35,10 +58,12 @@ export function removePrompt(names: string[], final: boolean) {
       );
     for (const l of [...lanes, ...madeLines])
       if (!names.includes(l)) cmds.push(`rm -rf ${targetOf(l)}`);
+    for (const r of finishedBackups())
+      cmds.push(`git update-ref -d refs/rounds/${args.version}/backup/${r}`);
   }
   return `Work in ${REPO}. You remove what the implementation round made. The state of each worktree was checked already. Run these commands one by one, exactly as written, and go on after a command that fails: ${JSON.stringify(cmds)}. Run no other rm and no other git worktree command.
 
-${final ? `Delete no backup: leave every reference under refs/rounds/ and every branch whose name starts with backup (an earlier run made branches) where it is, and list none of them. Keep the logs in ${ROOT} and ${OUT}.` : ""}
+${final ? `The backup references of the lanes that ended well are deleted by the commands above. Leave every other reference under refs/rounds/ (the backups of a stopped lane or of a failed recovery, and every rewind) and every branch whose name starts with backup (an earlier run made branches) where it is, and list none of them. Keep the logs in ${ROOT} and ${OUT}.` : ""}
 Put in "kept" each command that failed, with the place and the reason; list nothing else. Never touch ${REPO} itself or any remote. Run no push.
 Final reply: the schema.`;
 }

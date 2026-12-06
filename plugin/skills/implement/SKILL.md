@@ -76,9 +76,10 @@ Call `Workflow` with `name: "version-rounds:implement-round@tom96da"` and `args`
 
 ## After the run
 
-- The backups are references under `refs/rounds/<version>/`, local only and not pushed (one latest backup for each lane,
-  and one for each rewind). They stay after the merge; tell the user how to list them (`git for-each-ref refs/rounds/`) and
-  how to remove them once the PRs are merged (`git for-each-ref --format='%(refname)' refs/rounds/<version>/ | xargs -n1 git update-ref -d`).
+- The round deletes the backup of each lane that ended well. What stays are references under `refs/rounds/<version>/`, local
+  only and not pushed: the backup of a lane that stopped or whose recovery failed, and one for each rewind. Tell the user how
+  to list them (`git for-each-ref refs/rounds/`) and how to remove them once they are not needed
+  (`git for-each-ref --format='%(refname)' refs/rounds/<version>/ | xargs -n1 git update-ref -d`).
 - Report the result by "The implementation round" of `${CLAUDE_PLUGIN_ROOT}/docs/results.md`, the
   items for the user to act on first.
 - The decision record belongs to this version. Read it after the round. A decision that should
