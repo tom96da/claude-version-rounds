@@ -51,6 +51,11 @@ interface Entry {
   recovery?: boolean;
   /** The id of the entry this one replaces. */
   supersedes?: string;
+  /**
+   * The id of the entry that decides the same case. The entry is then short: the question, that it
+   * is the same as that one (with the approval, if any) and no basis of its own.
+   */
+  sameAs?: string;
 }
 
 /** The input on stdin. */
@@ -180,6 +185,19 @@ async function takeLock(lock: string) {
  */
 function entryLines(basis: Basis, id: string, ok: boolean) {
   const e = basis.entry ?? {};
+  if (e.sameAs) {
+    const question = flat(e.question);
+    return [
+      `## ${id}`,
+      "",
+      `**Question** (from ${e.from ?? "?"}): ${question.length > 300 ? `${question.slice(0, 300).replace(/\s+\S*$/, "")} ...` : question}`,
+      "",
+      `**Decision:** same as ${e.sameAs}${e.approval === "yes" || e.approval === "no" ? `: ${e.approval}` : ""}`,
+      "",
+      `**Basis:** ${e.sameAs} (the same case; its basis holds)`,
+      ...(e.provisional ? ["", "PROVISIONAL"] : []),
+    ];
+  }
   const provisional = !!e.provisional || (!ok && !e.recovery);
   const given = [
     ...(e.reportAfterwards ?? []),
@@ -275,9 +293,65 @@ try {
   process.exit(1);
 }
 
+/**
+ * Checks the entry that a `sameAs` names: it is in the record and no later entry replaced it. A
+ * provisional entry passes its mark on.
+ *
+ * @param record - the path of the decision record
+ * @param id - the id of the entry
+ * @returns the verdict, and whether the entry is provisional
+ */
+async function checkSameAs(record: string, id: string) {
+  const text = (await read(record)) ?? "";
+  const head = new RegExp(`^## ${esc(id)}(?: \\(superseded by (D\\d+)\\))?[ \\t]*$`, "m").exec(
+    text,
+  );
+  const item = `sameAs ${id}`;
+  if (!head) return { verdict: { item, ok: false, reason: `the record has no ${id}` } };
+  if (head[1])
+    return {
+      verdict: { item, ok: false, reason: `${id} is superseded by ${head[1]}: name ${head[1]}` },
+    };
+  const rest = text.slice(head.index + head[0].length);
+  const section = rest.slice(
+    0,
+    rest.search(/\n## D\d+/) < 0 ? undefined : rest.search(/\n## D\d+/),
+  );
+  const short = /\*\*Decision:\*\* same as (D\d+)/.exec(section);
+  if (short)
+    return {
+      verdict: { item, ok: false, reason: `${id} only refers to ${short[1]}: name ${short[1]}` },
+    };
+  return {
+    verdict: { item, ok: true, reason: "" },
+    provisional: /\nPROVISIONAL\b/.test(section),
+  };
+}
+
 const items: Item[] = [];
-for (const c of basis.citations ?? []) items.push(await checkCitation(c));
-for (const m of basis.measurements ?? []) items.push(await checkMeasurement(m));
+const sameAs = basis.entry?.sameAs?.trim();
+if (ledger && sameAs) {
+  const same = await checkSameAs(ledger, sameAs);
+  if (!same.verdict.ok) {
+    console.log(
+      JSON.stringify({
+        ok: false,
+        items: [same.verdict],
+        errors: [same.verdict.reason],
+      } satisfies Output),
+    );
+    process.exit(1);
+  }
+  items.push(same.verdict);
+  basis.entry = {
+    ...basis.entry,
+    sameAs,
+    provisional: !!basis.entry?.provisional || same.provisional,
+  };
+} else {
+  for (const c of basis.citations ?? []) items.push(await checkCitation(c));
+  for (const m of basis.measurements ?? []) items.push(await checkMeasurement(m));
+}
 const ok = items.length > 0 && items.every((x) => x.ok);
 if (!ledger) {
   console.log(JSON.stringify({ ok, items } satisfies Output));

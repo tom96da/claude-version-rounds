@@ -31,7 +31,8 @@ function decisionsOf(text) {
 			basis,
 			from: q?.[1] ?? "",
 			provisional: /\nPROVISIONAL/.test(part),
-			...head[2] ? { superseded: head[2] } : {}
+			...head[2] ? { superseded: head[2] } : {},
+			.../^same as (D\d+)/.exec(decision) ? { sameAs: /^same as (D\d+)/.exec(decision)?.[1] } : {}
 		});
 	}
 	return docs;
@@ -144,7 +145,7 @@ async function main() {
 		}));
 		return;
 	}
-	const pool = docs.filter((d) => o.kind === "all" ? true : o.kind === `${d.kind}s`).filter((d) => o.all || !d.superseded);
+	const pool = docs.filter((d) => o.kind === "all" ? true : o.kind === `${d.kind}s`).filter((d) => o.all || !d.superseded && !d.sameAs);
 	const hits = rank(pool, o.query.join(" "), o.top).map((h) => ({
 		id: h.doc.id,
 		kind: h.doc.kind,

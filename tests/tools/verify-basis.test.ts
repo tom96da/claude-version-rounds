@@ -3,7 +3,7 @@
 
 // Each citation quotes a made-up file in a temporary directory.
 
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -161,4 +161,61 @@ test("an entry that supersedes another marks the heading of the old one and dele
   expect(text).toMatch(/^## D3 \(superseded by D4\)$/m);
   expect(text).toMatch(/\*\*Decision:\*\* keep it\n/);
   expect(text).toMatch(/\n## D4\n\n\*\*Question\*\* \(from A-1\): q\n\nSupersedes D3\n/);
+});
+
+test("an entry that is the same as another is short and cites nothing", async () => {
+  const old = "## D3\n\n**Question** (from A-1): q\n\n**Decision:** d\n\n**Basis:** b\n";
+  const { out, text } = await append(old, {
+    entry: {
+      from: "C-2",
+      question: "May the lane be rebased?  Same again.",
+      decision: "a long decision",
+      basis: "a long basis",
+      approval: "yes",
+      sameAs: "D3",
+    },
+  });
+  expect(out.ok).toBe(true);
+  expect(out.entry).toBe("D4");
+  const entry = text.slice(text.indexOf("## D4"));
+  expect(entry).toBe(
+    "## D4\n\n**Question** (from C-2): May the lane be rebased? Same again.\n\n**Decision:** same as D3: yes\n\n**Basis:** D3 (the same case; its basis holds)\n",
+  );
+});
+
+test("an entry that is the same as a provisional one is provisional", async () => {
+  const { text } = await append(
+    "## D3\n\n**Question** (from A-1): q\n\n**Decision:** d\n\n**Basis:** b\n\nPROVISIONAL\n",
+    { entry: { from: "C-2", question: "q", sameAs: "D3" } },
+  );
+  expect(text.slice(text.indexOf("## D4"))).toContain("\nPROVISIONAL");
+});
+
+test("an entry that is the same as one that the record lacks, replaced or short is refused", async () => {
+  const run = async (old: string, sameAs: string) => {
+    const ledger = await ledgerIn();
+    await fs.writeFile(ledger, old);
+    const r = spawnSync("node", [tool, here, "--append", ledger], {
+      input: JSON.stringify({ entry: { from: "C-2", question: "q", sameAs } }),
+      encoding: "utf8",
+    });
+    return {
+      status: r.status,
+      out: JSON.parse(r.stdout),
+      text: await fs.readFile(ledger, "utf8"),
+      old,
+    };
+  };
+  const full =
+    "## D3 (superseded by D5)\n\n**Decision:** d\n\n## D4\n\n**Decision:** same as D5: yes\n\n## D5\n\n**Decision:** e\n";
+  for (const [sameAs, reason] of [
+    ["D9", "the record has no D9"],
+    ["D3", "D3 is superseded by D5: name D5"],
+    ["D4", "D4 only refers to D5: name D5"],
+  ] as const) {
+    const r = await run(full, sameAs);
+    expect(r.status).toBe(1);
+    expect(r.out.items[0].reason).toBe(reason);
+    expect(r.text).toBe(full);
+  }
 });

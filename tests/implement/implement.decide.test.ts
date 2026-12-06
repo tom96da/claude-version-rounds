@@ -24,6 +24,8 @@ test("the decision agent searches the record and the implementer is told to", as
   const cmd = /node \S+\/search-record\.mjs \S+ --record \S+ </;
   expect(promptOf(run, "decide A-1 0")).toMatch(cmd);
   expect(promptOf(run, "impl A-1")).toMatch(cmd);
+  // a decision that follows one of the record is appended as a short entry that names it
+  expect(promptOf(run, "decide A-1 0")).toContain('"sameAs": ""');
   // the decision agent does not read all of the record any more
   const told = /Read these files whole first, in this order: (.*?)\. The decision record is/.exec(
     promptOf(run, "decide A-1 0") ?? "",

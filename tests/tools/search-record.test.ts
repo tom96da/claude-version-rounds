@@ -26,6 +26,7 @@ await fs.writeFile(
       "Yes.",
       "PROVISIONAL\n",
     ),
+    "## D5\n\n**Question** (from C-2): May the lane be rebased onto 3fa8ecf3 for publish_control_state? Same again.\n\n**Decision:** same as D1: yes\n\n**Basis:** D1 (the same case; its basis holds)\n",
   ].join("\n"),
 );
 await fs.writeFile(
@@ -75,6 +76,13 @@ test("a decision that a later one supersedes is left out unless --all is given",
   const q = "May the lane WC be rebased onto F-4?";
   expect(search("--kind", "decisions", q).hits.map((h) => h.id)).not.toContain("D3");
   expect(search("--kind", "decisions", "--all", q).hits.map((h) => h.id)).toContain("D3");
+});
+
+test("a short entry that is the same as another is ignored, unless --all is given", () => {
+  const q = "May the lane be rebased onto 3fa8ecf3 for publish_control_state? Same again.";
+  expect(search("--kind", "decisions", q).hits.map((h) => h.id)).not.toContain("D5");
+  expect(search("--kind", "decisions", q).hits[0]?.id).toBe("D1");
+  expect(search("--kind", "decisions", "--all", q).hits.map((h) => h.id)).toContain("D5");
 });
 
 test("a provisional decision is marked", () => {

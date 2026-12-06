@@ -13,7 +13,8 @@
  *
  * The entries of DECISIONS.md (one per `## D<n>`) and the parts of the measure-results-*.md files
  * (one per `## ` heading, without their code blocks) are ranked by the words they share with the
- * question (BM25). A decision that a later one supersedes is left out unless --all is given.
+ * question (BM25). A decision that a later one supersedes, and a short one that only says it is
+ * the same as another (`same as D12`), are left out unless --all is given.
  * Prints one JSON object.
  */
 import fs from "node:fs/promises";
@@ -38,6 +39,8 @@ interface Doc {
   from?: string;
   provisional?: boolean;
   superseded?: string;
+  /** For a decision that only refers to another (`same as D12`), the id of that one. */
+  sameAs?: string;
 }
 
 const STOP = new Set(
@@ -94,6 +97,9 @@ function decisionsOf(text: string): Doc[] {
       from: q?.[1] ?? "",
       provisional: /\nPROVISIONAL/.test(part),
       ...(head[2] ? { superseded: head[2] } : {}),
+      ...(/^same as (D\d+)/.exec(decision)
+        ? { sameAs: /^same as (D\d+)/.exec(decision)?.[1] }
+        : {}),
     });
   }
   return docs;
@@ -245,7 +251,7 @@ async function main() {
   }
   const pool = docs
     .filter((d) => (o.kind === "all" ? true : o.kind === `${d.kind}s`))
-    .filter((d) => o.all || !d.superseded);
+    .filter((d) => o.all || (!d.superseded && !d.sameAs));
   const hits = rank(pool, o.query.join(" "), o.top).map((h) => ({
     id: h.doc.id,
     kind: h.doc.kind,
