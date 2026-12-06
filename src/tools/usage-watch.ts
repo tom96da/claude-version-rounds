@@ -7,12 +7,14 @@
  * Watches the usage limit of the 5-hour session by running `claude -p /usage`.
  *
  * usage: node usage-watch.mjs watch <threshold %> [--week <threshold %>] [--interval <s>] [--max <s>]
- *        node usage-watch.mjs wait <ISO time> [--max <s>]
+ *        node usage-watch.mjs wait <ISO time> [--below <threshold %>] [--max <s>]
  * `watch` polls until the session is at the threshold (prints state "limit" and `resetAt`) or `--max`
  * seconds pass (state "ok"); with `--week` it prints state "week" (and the week's `resetAt`) first when
  * the week is at that threshold; it prints state "error" when the output cannot be read. `wait` sleeps
- * until a minute past the time (state "reached") or `--max` seconds (state "waiting"). Both print one
- * JSON line; `--max` stays below the 10 minutes a command may run.
+ * until a minute past the time (state "reached") or `--max` seconds (state "waiting"). With `--below` it
+ * reads the usage first and is "reached" at once when the session is below that threshold, since
+ * the limit may have lifted before the time it gave (an output that cannot be read does not end the
+ * wait). Both print one JSON line; `--max` stays below the 10 minutes a command may run.
  */
 import { execFileSync } from "node:child_process";
 
@@ -131,11 +133,19 @@ if (mode === "watch") {
     await sleep(interval);
   }
 } else if (mode === "wait") {
+  const started = Date.now();
   const until = Date.parse(target ?? "");
   if (Number.isNaN(until)) print({ state: "error", note: `not a time: ${target}` });
+  const below = opt("--below", 0);
+  if (below > 0) {
+    const u = poll();
+    if ("used" in u && u.used < below)
+      print({ state: "reached", used: u.used, note: "the session is below the threshold" });
+  }
   const left = (until + 60_000 - Date.now()) / 1000;
   if (left <= 0) print({ state: "reached" });
-  await sleep(Math.min(left, max));
+  // the reading above took time of the command, which may run for 10 minutes
+  await sleep(Math.max(0, Math.min(left, max - (Date.now() - started) / 1000)));
   const more = (until + 60_000 - Date.now()) / 1000;
   print(more <= 0 ? { state: "reached" } : { state: "waiting", secondsLeft: Math.ceil(more) });
 } else {

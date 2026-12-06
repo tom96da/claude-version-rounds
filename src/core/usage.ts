@@ -108,7 +108,10 @@ async function pause(resetAt: string | undefined) {
   closed = new Promise<void>((r) => (open = r));
   let bad = 0;
   while (resetAt && bad < GIVE_UP) {
-    const w = await ask("usage wait", `node ${tool} wait ${resetAt}`);
+    const w = await ask(
+      "usage wait",
+      `node ${tool} wait ${resetAt}${threshold > 0 ? ` --below ${threshold}` : ""}`,
+    );
     if (w && w.state === "reached") break;
     bad = !w || w.state === "error" ? bad + 1 : 0;
   }

@@ -86,3 +86,24 @@ test("a week at its threshold is reported with the reset of the week", async () 
   expect(tool(...args)).toEqual({ state: "week", used: 96, resetAt: t.toISOString() });
   expect(tool("watch", "90", "--interval", "1", "--max", "1").state).toBe("ok");
 });
+
+test("a wait that reads the usage ends at once when the session is below the threshold", async () => {
+  const later = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  await fs.writeFile(output, `Current session: 40% used · resets ${text(inHours(3))} (UTC)\n`);
+  expect(tool("wait", later, "--below", "90", "--max", "1")).toEqual({
+    state: "reached",
+    used: 40,
+    note: "the session is below the threshold",
+  });
+});
+
+test("a wait goes on while the session is at the threshold or the usage cannot be read", async () => {
+  const later = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  await fs.writeFile(output, `Current session: 91% used · resets ${text(inHours(3))} (UTC)\n`);
+  expect(tool("wait", later, "--below", "90", "--max", "1").state).toBe("waiting");
+  await fs.writeFile(output, "soon\n");
+  expect(tool("wait", later, "--below", "90", "--max", "1").state).toBe("waiting");
+  // without --below the usage is not read at all
+  await fs.writeFile(output, `Current session: 10% used · resets ${text(inHours(3))} (UTC)\n`);
+  expect(tool("wait", later, "--max", "1").state).toBe("waiting");
+});

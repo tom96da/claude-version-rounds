@@ -124,14 +124,24 @@ if (mode === "watch") {
 		await sleep(interval);
 	}
 } else if (mode === "wait") {
+	const started = Date.now();
 	const until = Date.parse(target ?? "");
 	if (Number.isNaN(until)) print({
 		state: "error",
 		note: `not a time: ${target}`
 	});
+	const below = opt("--below", 0);
+	if (below > 0) {
+		const u = poll();
+		if ("used" in u && u.used < below) print({
+			state: "reached",
+			used: u.used,
+			note: "the session is below the threshold"
+		});
+	}
 	const left = (until + 6e4 - Date.now()) / 1e3;
 	if (left <= 0) print({ state: "reached" });
-	await sleep(Math.min(left, max));
+	await sleep(Math.max(0, Math.min(left, max - (Date.now() - started) / 1e3)));
 	const more = (until + 6e4 - Date.now()) / 1e3;
 	print(more <= 0 ? { state: "reached" } : {
 		state: "waiting",

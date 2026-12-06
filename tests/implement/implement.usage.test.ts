@@ -24,7 +24,7 @@ test("no agent of the round starts while the session is at its limit", async () 
   expectEveryImplementCheck(run);
   const wait = run.calls.find((c) => c.label === "usage wait");
   expect(wait?.phase).toBe("Monitor");
-  expect(wait?.prompt).toContain("usage-watch.mjs wait 2026-12-05T11:09:00.000Z");
+  expect(wait?.prompt).toContain("usage-watch.mjs wait 2026-12-05T11:09:00.000Z --below 90");
   const held = run.calls.filter(
     (c) =>
       !c.label.startsWith("usage") &&
