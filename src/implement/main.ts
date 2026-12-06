@@ -20,7 +20,16 @@ import { checkLoop, nextCheckSeq } from "./checks.ts";
 import { cleanupLanes } from "./cleanup.ts";
 import { BASE, DIR, P, REPO, ROOT, TOOLS } from "./config.ts";
 import { args } from "./input.ts";
-import { STAGE_WT, adoptPr, cleaned, held, integrate, prOutcome, stageOf } from "./integrate.ts";
+import {
+  STAGE_WT,
+  adoptPr,
+  cleaned,
+  coveredOf,
+  held,
+  integrate,
+  prOutcome,
+  stageOf,
+} from "./integrate.ts";
 import { laneRuns, refusedRewinds, schedule } from "./lanes.ts";
 import { ONE_LANE, lanes, lineOf, plan, planWarnings } from "./plan.ts";
 import { errText, guardAtStart } from "./recovery.ts";
@@ -73,6 +82,10 @@ async function round() {
       if (v && v.lane === u.lane && v.branch !== undefined) joined.add(lineOf(v));
     }
   }
+  // the lines hold the commits of other lanes that an earlier run brought in (the input reads them
+  // from git), so the first unit of a line does not integrate them again
+  for (const [line, ids] of Object.entries(args.covered || {}))
+    for (const id of ids) coveredOf(line).add(id);
   for (const [id, rec] of Object.entries(args.done || {})) {
     // a unit with a resume point is run again from that step, so it has no record yet
     if (rec.at) continue;

@@ -144,6 +144,12 @@ export interface ImplementArgs {
   done?: Record<string, DoneUnit>;
   /** The PRs that an earlier run built and reviewed; never the last PR (the whole review needs its stage). */
   donePrs?: Record<string, DonePr>;
+  /**
+   * The units of other lanes whose commits a line already holds, by line (`<lane>`, or
+   * `<lane>+<branch>` for a fork branch). `tools/make-done.mjs` reads it from git, so a resumed run
+   * does not integrate them again.
+   */
+  covered?: Record<string, string[]>;
   /** The designs, with their chapters in the goal file. */
   designs?: { file: string; chapter: string }[];
   /** The project rules of the roles. */

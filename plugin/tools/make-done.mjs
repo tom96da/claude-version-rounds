@@ -131,6 +131,22 @@ for (const [lane, commits] of onLane) {
 	const between = commits.slice(0, last + 1).filter((c) => !shas.has(c.sha));
 	if (between.length) notes.push(`${branchOf(lane)} holds ${between.length} commit(s) between finished units that no unit names (${between.map((c) => c.subject).join("; ")}): a submodule commit belongs in the \`extra\` of its unit as <parent>..<last commit>; a copy picked from another lane does not`);
 }
+const covered = {};
+const lineOfUnit = (u) => u.branch === void 0 ? u.lane : `${u.lane}+${u.branch}`;
+const lineNames = [...new Set(table.units.map(lineOfUnit))];
+for (const line of lineNames) {
+	const lane = line.split("+")[0];
+	const fork = table.units.find((u) => lineOfUnit(u) === line && u.branch !== void 0);
+	let head = tryGit("rev-parse", "--verify", `lane/${table.version}/${line}`);
+	if (head === null && fork) {
+		const before = table.units.slice(0, table.units.indexOf(fork)).filter((u) => u.lane === lane && u.branch === void 0).at(-1);
+		head = before && done[before.id]?.sha || tryGit("rev-parse", "--verify", base);
+	}
+	if (head === null) continue;
+	const subjects = new Set((tryGit("log", "--format=%s", `${base}..${head}`) ?? "").split("\n").filter(Boolean));
+	const held = Object.entries(done).filter(([id]) => byId.get(id)?.kind === "commit" && byId.get(id)?.lane !== lane).filter(([, d]) => tryGit("merge-base", "--is-ancestor", d.sha, head) !== null || subjects.has(d.subject)).map(([id]) => id);
+	if (held.length) covered[line] = held;
+}
 const donePrs = {};
 const prs = table.prs ?? [];
 let below = base;
@@ -157,6 +173,7 @@ for (const pr of prs.slice(0, -1)) {
 console.log(JSON.stringify({
 	done,
 	donePrs,
+	covered,
 	unfinished,
 	notes
 }));

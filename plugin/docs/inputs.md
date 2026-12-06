@@ -266,6 +266,11 @@ Optional keys of a run, besides the limits of the project file:
 - `donePrs`: PRs that an earlier run built and reviewed, `{"<PR>": {commits: [{unit, sha,
   message}]}}`; their branches are taken as they are. Their units are in `done` without `at`. The
   last PR of the plan is always built.
+- `covered`: the units of other lanes whose commits a line already holds, `{"<line>": ["<unit>", ...]}`
+  (a line is a lane, or `<lane>+<branch>` for a fork branch). `tools/make-done.mjs` reads it from git
+  (a unit is held when its commit is an ancestor of the head of the line, or the line has a commit
+  with its subject, as a commit picked from another lane is a copy). Without it a resumed run
+  integrates those units into the line again.
 - `ledger`: another path for the decision record.
 - `benchFrom`: the bench app of an earlier version, copied when `<outDir>/bench` does not exist.
 - `benchAlone`: `true` gives the bench the whole machine, unpinned from `benchCpus`.

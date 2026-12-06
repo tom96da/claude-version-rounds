@@ -1,0 +1,99 @@
+// Copyright (c) 2026 tom96da
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+// The lane F holds F-1. The lane C is rebased onto it (C-1 sits on F-1), its fork line C+ui starts at
+// C-1, and the fork line C+side is not made yet. The lane B holds a copy of F-1 that was picked
+// (another sha, the same subject).
+
+import { execFileSync } from "node:child_process";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+import { expect, test } from "vitest";
+
+const TOOL = path.resolve(import.meta.dirname, "../../plugin/tools/make-done.mjs");
+const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "make-done-cov-")));
+const repo = path.join(dir, "repo");
+const git = (...a: string[]) =>
+  execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], {
+    encoding: "utf8",
+  }).trim();
+const commit = (subject: string) => {
+  git("commit", "-q", "--allow-empty", "-m", subject);
+  return git("rev-parse", "HEAD");
+};
+await fs.mkdir(repo);
+git("init", "-q", "-b", "main");
+git("commit", "-q", "--allow-empty", "-m", "base");
+git("switch", "-q", "-c", "lane/v/F");
+const f1 = commit("feat f1");
+git("switch", "-q", "-c", "lane/v/C");
+commit("feat c1");
+git("branch", "lane/v/C+ui");
+git("switch", "-q", "main");
+git("switch", "-q", "-c", "lane/v/B");
+git("cherry-pick", "--allow-empty", f1);
+commit("feat b1");
+git("switch", "-q", "main");
+
+const unit = (id: string, lane: string, extra: object = {}) => ({
+  id,
+  lane,
+  kind: "commit",
+  title: id,
+  ...extra,
+});
+const units = path.join(dir, "units.json");
+await fs.writeFile(
+  units,
+  JSON.stringify({
+    version: "v",
+    units: [
+      unit("F-1", "F"),
+      unit("C-1", "C"),
+      unit("C-2", "C", { branch: "ui" }),
+      unit("C-3", "C", { branch: "side" }),
+      unit("B-1", "B"),
+    ],
+  }),
+);
+const steps = (id: string, subject: string) => [
+  { type: "started", key: `r${id}`, label: `record ${id}` },
+  { type: "result", key: `r${id}`, result: { ok: true, sha: "stale", subject } },
+  { type: "started", key: `c${id}`, label: `clean ${id}` },
+  { type: "result", key: `c${id}`, result: { ok: true, stop: false } },
+];
+const journal = path.join(dir, "journal.jsonl");
+await fs.writeFile(
+  journal,
+  [
+    { type: "launched" },
+    ...steps("F-1", "feat f1"),
+    ...steps("C-1", "feat c1"),
+    ...steps("B-1", "feat b1"),
+  ]
+    .map((l) => JSON.stringify(l))
+    .join("\n"),
+);
+const report = JSON.parse(
+  execFileSync("node", [TOOL, units, repo, "--journal", journal], { encoding: "utf8" }),
+) as { done: Record<string, unknown>; covered: Record<string, string[]>; notes: string[] };
+
+test("a lane that is rebased onto the commit of another lane holds that unit", () => {
+  expect(report.done["F-1"]).toBeDefined();
+  expect(report.covered["C"]).toEqual(["F-1"]);
+});
+
+test("a fork line holds what the lane held at its start, made or not", () => {
+  expect(report.covered["C+ui"]).toEqual(["F-1"]);
+  expect(report.covered["C+side"]).toEqual(["F-1"]);
+});
+
+test("a commit picked from another lane counts by its subject, since its sha is another", () => {
+  expect(report.covered["B"]).toEqual(["F-1"]);
+});
+
+test("a lane holds no unit of its own lane and none that it does not contain", () => {
+  expect(report.covered["F"]).toBeUndefined();
+});

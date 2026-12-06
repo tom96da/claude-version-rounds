@@ -5491,6 +5491,7 @@ async function round() {
 			if (v && v.lane === u.lane && v.branch !== void 0) joined.add(lineOf(v));
 		}
 	}
+	for (const [line, ids] of Object.entries(input.covered || {})) for (const id of ids) coveredOf(line).add(id);
 	for (const [id, rec] of Object.entries(input.done || {})) {
 		if (rec.at) continue;
 		records[id] = {

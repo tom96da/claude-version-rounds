@@ -449,3 +449,42 @@ test("a resume keeps the fork units of a join that an earlier run made", async (
   const remap = unitJson(callOf(run, "remap PR1 W")) as { units: Array<{ unit: string }> };
   expect(remap.units.map((u) => u.unit).sort()).toEqual(["F-1", "F-2", "F-3", "F-4", "F-5"]);
 });
+
+describe("a resume of a lane that an earlier run rebased onto other lanes", () => {
+  const done = (id: string, lane: string) => ({
+    lane,
+    sha: `sha-${id}`,
+    subject: `msg ${id}`,
+    extra: "",
+  });
+  /** W3 was rebased onto the commits of W1 (R-1 needs P-4); only R-2 is left. */
+  const resume = (covered?: Record<string, string[]>) =>
+    runImplement({
+      table: planTable(),
+      args: {
+        done: {
+          "P-1": done("P-1", "W1"),
+          "P-2": done("P-2", "W1"),
+          "P-3": done("P-3", "W1"),
+          "P-4": done("P-4", "W1"),
+          "Q-1": done("Q-1", "W2"),
+          "Q-2": done("Q-2", "W2"),
+          "R-1": done("R-1", "W3"),
+        },
+        ...(covered ? { covered } : {}),
+      },
+    });
+
+  test("does not integrate the units that its line holds already", async () => {
+    const run = await resume({ W3: ["P-1", "P-2", "P-3", "P-4"] });
+    expectEveryImplementCheck(run);
+    expect(labels(run)).toContain("impl R-2");
+    expect(labels(run)).not.toContain("integrate R-2 rebase");
+  });
+
+  test("integrates them again without what the input says the line holds", async () => {
+    const run = await resume();
+    expectEveryImplementCheck(run);
+    expect(labels(run)).toContain("integrate R-2 rebase");
+  });
+});

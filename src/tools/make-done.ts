@@ -7,8 +7,9 @@
  * Builds the `done` input of the implementation round from what an earlier run left: the journals
  * of its runs, which tell the step each unit reached (a unit short of its last step carries `at`),
  * and the lane branches, which tell the commit each of them holds now. It also lists the PRs whose
- * branch an earlier run moved after their stage (`donePrs`). It writes nothing and changes no
- * branch.
+ * branch an earlier run moved after their stage (`donePrs`), and, for each line, the units of other
+ * lanes that its commits already hold (`covered`), so a resume does not integrate them again. It
+ * writes nothing and changes no branch.
  *
  * usage: node make-done.mjs <units.json> <repo root> [--base <branch>] [--done <file>]
  *   [--journal <journal.jsonl>]...
@@ -61,6 +62,13 @@ interface Report {
   /** The `done` input. */
   done: Record<string, Done>;
   donePrs: Record<string, DonePr>;
+  /**
+   * The units of other lanes whose commits a line holds below its own, by line (a lane, or a lane
+   * and a fork branch as `<lane>+<branch>`). A unit is held when its commit is an ancestor of the
+   * head of the line, or the line has a commit with its subject (a commit picked from another lane
+   * is a copy with another sha).
+   */
+  covered: Record<string, string[]>;
   /** Lane branches with commits above their last finished unit; the user decides to rewind them. */
   unfinished: Unfinished[];
   /** What the tool could not settle by itself. */
@@ -218,6 +226,36 @@ for (const [lane, commits] of onLane) {
     );
 }
 
+// the units of other lanes that each line holds already. A fork line that was not made yet starts at
+// the commit of the unit before the fork in its lane, so it holds what that commit holds
+const covered: Record<string, string[]> = {};
+const lineOfUnit = (u: Unit) => (u.branch === undefined ? u.lane : `${u.lane}+${u.branch}`);
+const lineNames = [...new Set(table.units.map(lineOfUnit))];
+for (const line of lineNames) {
+  const lane = line.split("+")[0]!;
+  const fork = table.units.find((u) => lineOfUnit(u) === line && u.branch !== undefined);
+  let head = tryGit("rev-parse", "--verify", `lane/${table.version}/${line}`);
+  if (head === null && fork) {
+    const before = table.units
+      .slice(0, table.units.indexOf(fork))
+      .filter((u) => u.lane === lane && u.branch === undefined)
+      .at(-1);
+    head = (before && done[before.id]?.sha) || tryGit("rev-parse", "--verify", base);
+  }
+  if (head === null) continue;
+  const subjects = new Set(
+    (tryGit("log", "--format=%s", `${base}..${head}`) ?? "").split("\n").filter(Boolean),
+  );
+  const held = Object.entries(done)
+    .filter(([id]) => byId.get(id)?.kind === "commit" && byId.get(id)?.lane !== lane)
+    .filter(
+      ([, d]) =>
+        tryGit("merge-base", "--is-ancestor", d.sha, head) !== null || subjects.has(d.subject),
+    )
+    .map(([id]) => id);
+  if (held.length) covered[line] = held;
+}
+
 // the PRs from the lowest that are done; the last PR is built again
 const donePrs: Record<string, DonePr> = {};
 const prs = table.prs ?? [];
@@ -250,4 +288,4 @@ for (const pr of prs.slice(0, -1)) {
   below = pr.branch;
 }
 
-console.log(JSON.stringify({ done, donePrs, unfinished, notes } satisfies Report));
+console.log(JSON.stringify({ done, donePrs, covered, unfinished, notes } satisfies Report));
