@@ -127,7 +127,7 @@ Final reply: the schema.`;
 export function leaveOutTestsPrompt(u: Unit, lane: string, parent: string, red: Step[]) {
   return `Work in the worktree ${wtOf(lane)}. You are the recovery agent of unit ${u.id} of ${args.version}. ${readingText(readList("recovery", u.id), u.id)}
 Event: a new test that stays red. The whole-repo checks of the unit stay red after the fix rounds: ${JSON.stringify(red)}. The logs are ${OUT}/${u.id}-c*.log. The commit of the unit: git diff ${parent}..HEAD. The patch of a test left out: ${DIR}/failing-tests/${u.id}.patch, the note of its cause: ${DIR}/failing-tests/${u.id}.md.
-${foldText({ base: parent, backupTag: `${lane}-${u.id}-tests`.replace(/[^A-Za-z0-9-]+/g, "-") })}
+${foldText({ base: parent, backupTag: lane.replace(/[^A-Za-z0-9-]+/g, "-") })}
 Final reply: ok, a note, the patch path ("" when nothing was left out), leftOut (test, cause) and existing (test, step).`;
 }
 

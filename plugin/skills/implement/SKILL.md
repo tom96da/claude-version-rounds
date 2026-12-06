@@ -38,7 +38,7 @@ does not exist.
    `${CLAUDE_PLUGIN_ROOT}/tools`, and `nonce`, the output of `node -p 'crypto.randomUUID()'`, made
    fresh for each run. A resumed run keeps the nonce of the run it resumes.
 6. Check `ListAgents` for agents that still run, and that no other `Workflow` run is active. Check
-   `git worktree list`, `git branch --list 'lane/<version>/*' 'backup*'` and the branches of `prs`
+   `git worktree list`, `git branch --list 'lane/<version>/*'`, `git for-each-ref refs/rounds/<version>/` and the branches of `prs`
    for what an earlier run of this version left. A fresh run fails on any of them. Report what is
    left and stop. The user decides to resume (see "Resuming an earlier run") or to remove it.
 7. Check the free disk space. A full disk truncates the last line of the run's journal.
@@ -64,7 +64,7 @@ holds only the longest unchanged prefix. Build `done` from what the run left ins
    with `at` resumes only when its commit is the head of its lane. Tell the user the lane, the
    commits and the `git status` of its worktree, and ask before anything is changed. With the
    user's word, save the uncommitted edits as a patch, keep the commits on a
-   `backup-rewind-<unit>` branch and reset the lane to that commit. A resume at `review` has lost
+   `refs/rounds/<version>/rewind/<unit>` reference (`git update-ref`) and reset the lane to that commit. A resume at `review` has lost
    the deviations the implementer declared.
 5. Write what was done, as a dated entry, into `FEEDBACK.md` of the version (the finished units
    with their lanes, the rewound commits and their backups), since every agent reads it.
@@ -76,6 +76,9 @@ Call `Workflow` with `name: "version-rounds:implement-round@tom96da"` and `args`
 
 ## After the run
 
+- The backups are references under `refs/rounds/<version>/`, local only and not pushed (one latest backup for each lane,
+  and one for each rewind). They stay after the merge; tell the user how to list them (`git for-each-ref refs/rounds/`) and
+  how to remove them once the PRs are merged (`git for-each-ref --format='%(refname)' refs/rounds/<version>/ | xargs -n1 git update-ref -d`).
 - Report the result by "The implementation round" of `${CLAUDE_PLUGIN_ROOT}/docs/results.md`, the
   items for the user to act on first.
 - The decision record belongs to this version. Read it after the round. A decision that should

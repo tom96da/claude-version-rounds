@@ -38,7 +38,7 @@ export function removePrompt(names: string[], final: boolean) {
   }
   return `Work in ${REPO}. You remove what the implementation round made. The state of each worktree was checked already. Run these commands one by one, exactly as written, and go on after a command that fails: ${JSON.stringify(cmds)}. Run no other rm and no other git worktree command.
 
-${final ? `Delete no backup branch: put each existing branch whose name starts with backup in "kept" with the reason "backup of a fold". Keep the logs in ${ROOT} and ${OUT}.` : ""}
+${final ? `Delete no backup: leave every reference under refs/rounds/ and every branch whose name starts with backup (an earlier run made branches) where it is, and list none of them. Keep the logs in ${ROOT} and ${OUT}.` : ""}
 Put in "kept" each command that failed, with the place and the reason; list nothing else. Never touch ${REPO} itself or any remote. Run no push.
 Final reply: the schema.`;
 }

@@ -23,7 +23,8 @@ the slots written in capitals below: INTEGRATION METHOD and COMMIT RULES. Read t
 
 ## Before and after
 
-- Make a branch `backup-join-<name>` at the head of the lane before the first command that moves it.
+- Make the backup of the lane before the first command that moves it: `git update-ref refs/rounds/<version>/backup/<lane> HEAD`
+  (a reference, not a branch; it replaces the earlier backup of the lane and stays after the job).
 - After the job compare the tree with what you expect: every commit follows the COMMIT RULES, the number of files of the
   tree (`git ls-tree -r --name-only HEAD | wc -l`) is not lower than the one of the commit it started from, and the units of the
   lane are in their table order. When a check fails, abort, restore the backup and report.

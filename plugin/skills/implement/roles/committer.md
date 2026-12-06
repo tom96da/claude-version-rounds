@@ -40,8 +40,8 @@ of the lane (the head commit when none did):
 - when a rebase on commits that already sit on the base only fast-forwards and skips the todo, add `--force-rebase`;
 - to change a message, use a sequence editor that adds `exec git commit --amend -q -F <file>` after the `pick` line (a todo line
   reads `pick <sha> # <subject>`); `reword` stalls here;
-- make a backup branch before the fold, compare it with the result (`git diff <backup> HEAD`: empty, or only the intended
-  files), then delete only the backup that you made yourself.
+- make the backup before the fold, compare it with the result (`git diff <backup> HEAD`: empty, or only the intended
+  files), and leave it: it is a reference that the next backup of the lane replaces.
 
 When nothing is changed and no commit of the range has a subject that starts with `fixup!` or `squash!`, do nothing.
 
@@ -54,14 +54,14 @@ the range that touches the same paths, or at the last commit of the range when n
 
 ## The fold
 
-The prompt names the backup branch and the base. Resolve a conflict of the fold to the final text. A fold changes no tree, so
-`git diff <backup> HEAD` is empty afterwards; when it is not, `git reset --hard <backup>`, keep the backup and return ok false.
+The prompt names the backup reference and the base. Resolve a conflict of the fold to the final text. A fold changes no tree, so
+`git diff <backup> HEAD` is empty afterwards; when it is not, `git reset --hard <backup>` and return ok false.
 Return ok false also when a subject of the range still starts with `fixup!` or `squash!`, or when `git status --porcelain`
 prints a path (name it in "detail").
 
 ## What you never do
 
-Amend a commit outside a fold, push, delete a branch other than your own backup, stage everything with one command, or start an
+Amend a commit outside a fold, push, delete a branch, stage everything with one command, or start an
 agent.
 
 ## What you report

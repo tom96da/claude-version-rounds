@@ -543,7 +543,7 @@ describe("an unexpected commit on the lane", () => {
         on: /^recover L-2 unexpected-git-history$/,
         reply: async () => {
           await l.git(
-            `git branch -f backup-L-2 HEAD && git reset -q --hard HEAD^${moveMain ? " && git branch -f main HEAD" : ""}`,
+            `git update-ref refs/rounds/vmock/backup/L HEAD && git reset -q --hard HEAD^${moveMain ? " && git branch -f main HEAD" : ""}`,
           );
           return {
             ok: true,
@@ -551,7 +551,7 @@ describe("an unexpected commit on the lane", () => {
               {
                 what: "reset the lane to the recorded sha",
                 why: "a stray commit",
-                check: "git diff backup-L-2 HEAD names stray.txt only",
+                check: "git diff refs/rounds/vmock/backup/L HEAD names stray.txt only",
               },
             ],
             consult: "",
@@ -599,7 +599,7 @@ test("a commit from a truncated index is rebuilt by the recovery role", async ()
         on: /^recover L-3 truncated-tree$/,
         reply: async () => {
           await l.git(
-            "git branch -f backup-L-3 HEAD && git checkout HEAD^ -- base.txt mods/c1 mods/c2 && git commit -q --amend --no-edit",
+            "git update-ref refs/rounds/vmock/backup/L HEAD && git checkout HEAD^ -- base.txt mods/c1 mods/c2 && git commit -q --amend --no-edit",
           );
           return recovered("rebuilt the commit with the full tree");
         },

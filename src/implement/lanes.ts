@@ -260,7 +260,7 @@ export async function doRewind(lane: string, u: Unit, c: Consulted | undefined) 
     wt: wtOf(lane),
     phase: "Implement",
     design: (unitById[target] || u).design,
-    what: `the decision agent chose to go back to ${target}: ${c.reason}. The range: ${range.join(", ")}. Save the uncommitted edits (the patch ${at}.patch, the untracked files under ${at}/) and the commits after ${resetTo} (under ${at}/commits), make the branch backup-rewind-${slug(target)} at the head of lane/${args.version}/${lane}${kids.length ? `, save the commits of the child worktrees ${kids.map(wtOf).join(", ")} under ${at}/commits as well and remove those worktrees and their branches` : ""}, and reset the worktree to ${resetTo}. ok is true only when the head is ${resetTo} and git status --porcelain prints nothing.`,
+    what: `the decision agent chose to go back to ${target}: ${c.reason}. The range: ${range.join(", ")}. Save the uncommitted edits (the patch ${at}.patch, the untracked files under ${at}/) and the commits after ${resetTo} (under ${at}/commits), make the reference refs/rounds/${args.version}/rewind/${slug(target)} (git update-ref, not a branch) at the head of lane/${args.version}/${lane}${kids.length ? `, save the commits of the child worktrees ${kids.map(wtOf).join(", ")} under ${at}/commits as well and remove those worktrees and their branches` : ""}, and reset the worktree to ${resetTo}. ok is true only when the head is ${resetTo} and git status --porcelain prints nothing.`,
   });
   if (!r || !r.ok) return false;
   rewinds[key] = (rewinds[key] || 0) + 1;

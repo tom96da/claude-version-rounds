@@ -5,7 +5,15 @@ import { afterAll, describe, expect, test } from "bun:test";
 
 import type { Reply, Rule } from "../support/runtime.ts";
 import { expectEveryImplementCheck } from "./checks.ts";
-import { built, dead, expectRecoveredAfterTwoFailures, labels, nth, reviewed } from "./facts.ts";
+import {
+  built,
+  dead,
+  expectRecoveredAfterTwoFailures,
+  labels,
+  nth,
+  promptOf,
+  reviewed,
+} from "./facts.ts";
 import { REPO, consultAnswer, removeTemps, runImplement } from "./support.ts";
 
 afterAll(removeTemps);
@@ -148,6 +156,11 @@ describe("an agent that gives no answer twice brings the recovery role", () => {
     expect(nth(run, "impl E-2", 1)).toBeGreaterThan(labels(run).indexOf("recover E-3 rewind"));
     expect(run.calls[nth(run, "impl E-2", 1)]?.prompt).toContain("done again after a rewind");
     expect(run.out?.stoppedLanes).toEqual([]);
+    // the saved head is a reference of the version, not a branch
+    expect(promptOf(run, "recover E-3 rewind")).toContain(
+      `refs/rounds/${run.args.version}/rewind/E-2`,
+    );
+    expect(promptOf(run, "recover E-3 rewind")).not.toContain("backup-rewind");
   });
 });
 

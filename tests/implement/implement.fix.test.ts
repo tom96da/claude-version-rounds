@@ -62,6 +62,10 @@ describe("a fixer that asks past maxAskRounds", () => {
     expectEveryImplementCheck(run);
     expect(labels(run).some((l) => l.startsWith("discard "))).toBe(false);
     expect(labels(run).some((l) => l.startsWith("settle "))).toBe(true);
+    // the fold backs up the lane in a reference of the version, not in a branch
+    const fold = run.calls.find((c) => c.label.startsWith("settle "))?.prompt ?? "";
+    expect(fold).toContain(`refs/rounds/${run.args.version}/backup/`);
+    expect(fold).not.toContain("backup branch");
     expect(run.out?.unresolved.some((u) => /fixer stopped \(/.test(u.reason))).toBe(false);
   });
 });

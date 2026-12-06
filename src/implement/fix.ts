@@ -9,6 +9,7 @@ import { ENV, MAX_RESTARTS, P } from "./config.ts";
 import { consult } from "./consult.ts";
 import { decide } from "./decide.ts";
 import { heavy } from "./heavy.ts";
+import { args } from "./input.ts";
 import { readList, readingText } from "./reading.ts";
 import { leaveOutPart, rescue, twoFailures } from "./recovery.ts";
 import { CHOICES, FIX_SCHEMA, GIT_SCHEMA } from "./schemas.ts";
@@ -69,7 +70,7 @@ export interface FixSite extends SettleSite {
   where: string;
   /** The build directory of the fixer. */
   target: string;
-  /** The backup branch of the fold. */
+  /** The lane the fold backs up: its backup reference is refs/rounds/<version>/backup/<backupTag>. */
   backupTag?: string;
   /** Runs after a fold that held. */
   afterFold?: ((resolutions: Resolution[], ctx: FixSite) => Promise<unknown>) | null;
@@ -96,7 +97,7 @@ Final reply: the schema.`;
 }
 
 export function foldText(ctx: Pick<FixSite, "backupTag" | "base" | "foldNote">) {
-  return `The fold: the backup branch backup-${ctx.backupTag}, the base ${ctx.base}. ${ctx.foldNote || ""}`;
+  return `The fold: the backup reference refs/rounds/${args.version}/backup/${ctx.backupTag} (git update-ref it at HEAD before the fold; it is not a branch), the base ${ctx.base}. ${ctx.foldNote || ""}`;
 }
 
 export function fixupPrompt(ctx: FixSite, changes: FixReply["changesByCommit"]) {
@@ -109,7 +110,13 @@ Final reply: ok, a note, and in detail the new sha of every commit that was chan
 export function settlePrompt(site: SettleSite, runFormat: boolean) {
   return `Work in the worktree ${site.wt}. You are the committer. ${readingText(readList("committer", site.fb), site.fb)}
 The job: settling the uncommitted changes in the range ${site.base}..HEAD${runFormat ? `, after the formatters ${P.formatCommands.join(" and ")}` : ""}.
-${foldText({ ...site, backupTag: `${(site.wt || "").split("/").pop()}-${site.label}-settle-${site.tag || "x"}`.replace(/[^A-Za-z0-9-]+/g, "-") })}
+${foldText({
+  ...site,
+  backupTag: (site.wt || "")
+    .split("/")
+    .pop()
+    ?.replace(/[^A-Za-z0-9-]+/g, "-"),
+})}
 Final reply: ok, and the remaining paths in "detail".`;
 }
 
@@ -412,10 +419,10 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
       fixupPrompt(
         {
           ...ctx,
-          backupTag: `${(ctx.wt || "").split("/").pop()}-${ctx.label}-${ctx.tag || "x"}`.replace(
-            /[^A-Za-z0-9]+/g,
-            "-",
-          ),
+          backupTag: (ctx.wt || "")
+            .split("/")
+            .pop()
+            ?.replace(/[^A-Za-z0-9-]+/g, "-"),
         },
         changes,
       ),

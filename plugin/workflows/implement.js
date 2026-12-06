@@ -2916,7 +2916,7 @@ Findings: ${JSON.stringify(findings)}
 Final reply: the schema.`;
 }
 function foldText(ctx) {
-	return `The fold: the backup branch backup-${ctx.backupTag}, the base ${ctx.base}. ${ctx.foldNote || ""}`;
+	return `The fold: the backup reference refs/rounds/${input.version}/backup/${ctx.backupTag} (git update-ref it at HEAD before the fold; it is not a branch), the base ${ctx.base}. ${ctx.foldNote || ""}`;
 }
 function fixupPrompt(ctx, changes) {
 	return `Work in the worktree ${ctx.wt}. You are the committer. ${readingText(readList("committer", ctx.fb), ctx.fb)}
@@ -2929,7 +2929,7 @@ function settlePrompt(site, runFormat) {
 The job: settling the uncommitted changes in the range ${site.base}..HEAD${runFormat ? `, after the formatters ${P.formatCommands.join(" and ")}` : ""}.
 ${foldText({
 		...site,
-		backupTag: `${(site.wt || "").split("/").pop()}-${site.label}-settle-${site.tag || "x"}`.replace(/[^A-Za-z0-9-]+/g, "-")
+		backupTag: (site.wt || "").split("/").pop()?.replace(/[^A-Za-z0-9-]+/g, "-")
 	})}
 Final reply: ok, and the remaining paths in "detail".`;
 }
@@ -3158,7 +3158,7 @@ async function fixPass(ctx, findings) {
 	if (changes.length) {
 		const g = await call("sonnet", fixupPrompt({
 			...ctx,
-			backupTag: `${(ctx.wt || "").split("/").pop()}-${ctx.label}-${ctx.tag || "x"}`.replace(/[^A-Za-z0-9]+/g, "-")
+			backupTag: (ctx.wt || "").split("/").pop()?.replace(/[^A-Za-z0-9-]+/g, "-")
 		}, changes), {
 			reads: readList("committer", ctx.fb),
 			scope: ctx.fb,
@@ -3581,7 +3581,7 @@ function removePrompt(names, final) {
 	}
 	return `Work in ${REPO}. You remove what the implementation round made. The state of each worktree was checked already. Run these commands one by one, exactly as written, and go on after a command that fails: ${JSON.stringify(cmds)}. Run no other rm and no other git worktree command.
 
-${final ? `Delete no backup branch: put each existing branch whose name starts with backup in "kept" with the reason "backup of a fold". Keep the logs in ${ROOT} and ${OUT}.` : ""}
+${final ? `Delete no backup: leave every reference under refs/rounds/ and every branch whose name starts with backup (an earlier run made branches) where it is, and list none of them. Keep the logs in ${ROOT} and ${OUT}.` : ""}
 Put in "kept" each command that failed, with the place and the reason; list nothing else. Never touch ${REPO} itself or any remote. Run no push.
 Final reply: the schema.`;
 }
@@ -4305,7 +4305,7 @@ function leaveOutTestsPrompt(u, lane, parent, red) {
 Event: a new test that stays red. The whole-repo checks of the unit stay red after the fix rounds: ${JSON.stringify(red)}. The logs are ${OUT}/${u.id}-c*.log. The commit of the unit: git diff ${parent}..HEAD. The patch of a test left out: ${DIR}/failing-tests/${u.id}.patch, the note of its cause: ${DIR}/failing-tests/${u.id}.md.
 ${foldText({
 		base: parent,
-		backupTag: `${lane}-${u.id}-tests`.replace(/[^A-Za-z0-9-]+/g, "-")
+		backupTag: lane.replace(/[^A-Za-z0-9-]+/g, "-")
 	})}
 Final reply: ok, a note, the patch path ("" when nothing was left out), leftOut (test, cause) and existing (test, step).`;
 }
@@ -5198,7 +5198,7 @@ async function doRewind(lane, u, c) {
 		wt: wtOf(lane),
 		phase: "Implement",
 		design: (unitById[target] || u).design,
-		what: `the decision agent chose to go back to ${target}: ${c.reason}. The range: ${range.join(", ")}. Save the uncommitted edits (the patch ${at}.patch, the untracked files under ${at}/) and the commits after ${resetTo} (under ${at}/commits), make the branch backup-rewind-${slug(target)} at the head of lane/${input.version}/${lane}${kids.length ? `, save the commits of the child worktrees ${kids.map(wtOf).join(", ")} under ${at}/commits as well and remove those worktrees and their branches` : ""}, and reset the worktree to ${resetTo}. ok is true only when the head is ${resetTo} and git status --porcelain prints nothing.`
+		what: `the decision agent chose to go back to ${target}: ${c.reason}. The range: ${range.join(", ")}. Save the uncommitted edits (the patch ${at}.patch, the untracked files under ${at}/) and the commits after ${resetTo} (under ${at}/commits), make the reference refs/rounds/${input.version}/rewind/${slug(target)} (git update-ref, not a branch) at the head of lane/${input.version}/${lane}${kids.length ? `, save the commits of the child worktrees ${kids.map(wtOf).join(", ")} under ${at}/commits as well and remove those worktrees and their branches` : ""}, and reset the worktree to ${resetTo}. ok is true only when the head is ${resetTo} and git status --porcelain prints nothing.`
 	});
 	if (!r || !r.ok) return false;
 	rewinds[key] = (rewinds[key] || 0) + 1;

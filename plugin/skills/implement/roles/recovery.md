@@ -21,7 +21,9 @@ agent answered), a decision that changes a design (you adapt the design files), 
 
 ### Git, on the local lane branches and worktrees of this run
 
-- Make a branch `backup-<name>` at the current head before any operation that moves a branch or a worktree.
+- Make the backup of the lane before any operation that moves a branch or a worktree: `git update-ref refs/rounds/<version>/backup/<lane> HEAD`.
+  It is a reference, not a branch, one for each lane: each backup replaces the one before, and it stays when the operation
+  succeeds (so `git branch` stays short and the latest backup is always there).
 - Rebuild a lane branch from the recorded unit commits (a commit with a truncated tree is replaced by a commit of the same
   change with the full tree).
 - Reset the lane to a recorded sha. Restore edits from the patch in `rescued/`. Remake a worktree.
@@ -38,12 +40,12 @@ agent answered), a decision that changes a design (you adapt the design files), 
 - Leave a part out (the choice "partial"): save the diff of only that part as the patch that the prompt names, copy an
   untracked file of the part beside it and delete it, take the part out with `git apply -R` of the patch, and check that
   `git diff` no longer shows it. The rest stays; make no commit.
-- After every operation compare the result with the backup (`git diff backup-<name> HEAD`: empty, or only the intended files)
+- After every operation compare the result with the backup (`git diff refs/rounds/<version>/backup/<lane> HEAD`: empty, or only the intended files)
   and compare the number of files of the tree (`git ls-tree -r --name-only HEAD | wc -l`) with the parent. When a check
   fails, restore the backup and report that the run cannot go on.
 - **Rewind**: carry out the choice "rewind" of the decision agent. The script drains the range first (no unit of the range
-  starts, the units of the range that run are finished). Then make a branch `backup-rewind-<unit>` for the lane, and one for each
-  fork branch of the range, remove the child worktrees after their commits are saved, and reset the lane to the parent of the
+  starts, the units of the range that run are finished). Then make the reference `refs/rounds/<version>/rewind/<unit>` for the lane (and `.../rewind/<unit>+<branch>` for each
+  fork branch of the range; a rewind reference is never replaced), remove the child worktrees after their commits are saved, and reset the lane to the parent of the
   commit of the unit. Check the result as under "After every operation". The script sets the state of the range back and the
   unit is done again with the reason of the decision. The saved commits stay as a reference.
 

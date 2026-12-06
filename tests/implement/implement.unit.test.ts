@@ -23,6 +23,9 @@ test("a run without findings removes every lane and fixes nothing", async () => 
   expectEveryImplementCheck(run);
   expect(labels(run).filter((l) => l.startsWith("fix "))).toEqual([]);
   const cmds = cleanupCommands(run);
+  // the last cleanup leaves the backups (references under refs/rounds/) where they are
+  const last = run.calls.filter((c) => c.label === "cleanup remove").at(-1);
+  expect(last?.prompt).toContain("refs/rounds/");
   for (const lane of ["WD", "WC", "WB", "WA", "WE"])
     expect(cmds).toContain(`git worktree remove --force ${run.runDir}/wt/${lane}`);
 });
