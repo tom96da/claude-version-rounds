@@ -242,6 +242,10 @@ const heredoc = (prompt: string, tag: string): unknown =>
   JSON.parse(new RegExp(`<<'${tag}'\\n(.*)\\n${tag}`, "s").exec(prompt)?.[1] ?? "{}");
 
 /** A decided answer of the fact form. */
+/** The sha of the head before a unit, and of the parent of a resumed unit. */
+export const HEAD0 = "a".repeat(40);
+export const PARENT0 = "b".repeat(40);
+
 export const DECIDED: Reply = {
   outcome: "decided",
   decision: "d",
@@ -340,8 +344,8 @@ function defaults(run: {
   return [
     { on: /^check units\.json$/, reply: { ok: true, errors: [], warnings: [] } },
     { on: /^(feedback|notice|advicelog|baseline check|worktree)/, reply: { ok: true, note: "" } },
-    { on: /^head /, reply: { ok: true, note: "head0" } },
-    { on: /^resume /, reply: { ok: true, note: "parent0", detail: ["a.rs"] } },
+    { on: /^head /, reply: { ok: true, sha: HEAD0, note: "" } },
+    { on: /^resume /, reply: { ok: true, sha: PARENT0, note: "", detail: ["a.rs"] } },
     {
       on: /^guard start$/,
       reply: {

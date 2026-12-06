@@ -22,13 +22,13 @@ import { BASE, DIR, P, REPO, ROOT, TOOLS } from "./config.ts";
 import { args } from "./input.ts";
 import { STAGE_WT, adoptPr, cleaned, held, integrate, prOutcome, stageOf } from "./integrate.ts";
 import { laneRuns, refusedRewinds, schedule } from "./lanes.ts";
-import { ONE_LANE, lanes, plan, planWarnings } from "./plan.ts";
+import { ONE_LANE, lanes, lineOf, plan, planWarnings } from "./plan.ts";
 import { errText, guardAtStart } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import type { UnitToolOutput } from "./runner.ts";
 import { unitCommit } from "./runner.ts";
 import { GIT_SCHEMA, LOG_SCHEMA } from "./schemas.ts";
-import { bump, madeLines, prStarted, records, report, until } from "./state.ts";
+import { bump, joined, madeLines, prStarted, records, report, until } from "./state.ts";
 
 /** Runs the round and returns its report; a week at its usage threshold ends it early, resumable. */
 export async function main() {
@@ -64,6 +64,15 @@ async function round() {
   await guardAtStart();
 
   // 3. the units, one chain per lane
+  // a unit that is done (or resumes at a later step) has its commit on the lane, so the fork
+  // branches it needs were joined by an earlier run: the join does not run again for it
+  for (const u of plan.units) {
+    if (!args.done?.[u.id]) continue;
+    for (const n of u.needs) {
+      const v = plan.units.find((x) => x.id === n);
+      if (v && v.lane === u.lane && v.branch !== undefined) joined.add(lineOf(v));
+    }
+  }
   for (const [id, rec] of Object.entries(args.done || {})) {
     // a unit with a resume point is run again from that step, so it has no record yet
     if (rec.at) continue;

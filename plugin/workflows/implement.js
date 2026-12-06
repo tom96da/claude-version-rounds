@@ -1493,6 +1493,22 @@ const GIT_SCHEMA = {
 	},
 	required: ["ok", "note"]
 };
+const SHA_SCHEMA = {
+	type: "object",
+	properties: {
+		ok: { type: "boolean" },
+		sha: {
+			type: "string",
+			pattern: "^([0-9a-f]{40})?$"
+		},
+		note: STR,
+		detail: STRS
+	},
+	required: ["ok", "sha"]
+};
+function isSha(s) {
+	return typeof s === "string" && /^[0-9a-f]{40}$/.test(s);
+}
 const INTEGRATE_SCHEMA = {
 	type: "object",
 	properties: {
@@ -4464,18 +4480,28 @@ async function runUnit(u) {
 	let parent;
 	let extra = "";
 	let head0;
-	if (resume) {
-		const r = await run("haiku", `Work in the worktree ${wtOf(line)}. Run git rev-parse HEAD, git rev-parse HEAD^ and git show --name-only --format= HEAD. Return ok true only when HEAD is ${resume.sha}; the sha of HEAD^ is "note" and the paths that the commit changes are "detail", one entry each.`, {
-			label: `resume ${u.id}`,
+	const shaStep = async (label, prompt) => {
+		const first = await run("haiku", prompt, {
+			label,
 			role: "runner",
 			phase: "Implement",
-			schema: GIT_SCHEMA
+			schema: SHA_SCHEMA
 		});
-		if (!r || !r.ok || !r.note) {
-			const what = `the commit ${resume.sha} of ${u.id}, where the run resumes at ${resume.at}, is not the head of the lane: ${r ? r.note : "no answer"}`;
+		if (!first || !first.ok || isSha(first.sha)) return first;
+		return run("haiku", `${prompt}\nYour last answer gave "${first.sha}" as the sha. The "sha" field holds only the 40 hexadecimal digits of the commit; anything else goes to "note".`, {
+			label: `${label} again`,
+			role: "runner",
+			phase: "Implement",
+			schema: SHA_SCHEMA
+		});
+	};
+	if (resume) {
+		const r = await shaStep(`resume ${u.id}`, `Work in the worktree ${wtOf(line)}. Run git rev-parse HEAD, git rev-parse HEAD^ and git show --name-only --format= HEAD. Return ok true only when HEAD is ${resume.sha}; the sha of HEAD^ is "sha" (only the 40 hexadecimal digits) and the paths that the commit changes are "detail", one entry each.`);
+		if (!r || !r.ok || !isSha(r.sha)) {
+			const what = `the commit ${resume.sha} of ${u.id}, where the run resumes at ${resume.at}, is not the head of the lane: ${r ? r.note || `the parent sha "${r.sha}" is not a commit sha` : "no answer"}`;
 			return endUnit(await ask(what, "HEAD"), what, "");
 		}
-		parent = head0 = r.note.trim();
+		parent = head0 = r.sha;
 		extra = typeof resume.extra === "string" ? resume.extra : "";
 		impl = {
 			report: "",
@@ -4530,17 +4556,12 @@ async function runUnit(u) {
 			measureNote = m ? `Measurement requests ${u.measureRequests.join(", ")} are answered in ${m.resultFile}${m.failed.length ? " (failed: " + JSON.stringify(m.failed) + ")" : ""}. Where a result contradicts the design, the result wins: say so in your report.` : `The measurement of the requests ${u.measureRequests.join(", ")} failed: decide by the design.`;
 		}
 		if (u.bench === "baseline") measureNote += baselineText(u, line);
-		const headBefore = await run("haiku", `Work in the worktree ${wtOf(line)}. Run git rev-parse HEAD and return the sha as "note" with ok true.`, {
-			label: `head ${u.id}`,
-			role: "runner",
-			phase: "Implement",
-			schema: GIT_SCHEMA
-		});
-		if (!headBefore || !headBefore.ok || !headBefore.note) {
+		const headBefore = await shaStep(`head ${u.id}`, `Work in the worktree ${wtOf(line)}. Run git rev-parse HEAD and return the sha as "sha" with ok true.`);
+		if (!headBefore || !headBefore.ok || !isSha(headBefore.sha)) {
 			const what = "the head of the lane could not be read before the implementer started";
 			return endUnit(await ask(what, "HEAD"), what, "");
 		}
-		head0 = headBefore.note.trim();
+		head0 = headBefore.sha;
 		let finished = null;
 		let attempt = 0;
 		const exec = u.bench === "baseline" ? benchExec : heavy;
@@ -4717,13 +4738,13 @@ Final reply: the schema (the commands you ran with their exit codes).`, {
 			lane,
 			kind: u.kind
 		});
-		parent = headBefore && headBefore.note ? headBefore.note.trim() : "(unknown)";
+		parent = headBefore && isSha(headBefore.sha) ? headBefore.sha : "(unknown)";
 		if (impl.neededSpecs && impl.neededSpecs.length) {
 			const sp = await call("sonnet", `Work in the worktree ${wtOf(line)} (branch lane/${input.version}/${line}). You are the committer. The implementer of unit ${u.id} needs these standard repositories as submodules: ${JSON.stringify(impl.neededSpecs)}. The model that wrote the content is ${TRAILER.sonnet}. ${readingText(readList("committer", u.id), u.id)}
-Final reply: ok, and the sha of HEAD after your commits as "note".`, {
+Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 hexadecimal digits).`, {
 				label: `specs ${u.id}`,
 				role: "committer",
-				schema: GIT_SCHEMA,
+				schema: SHA_SCHEMA,
 				reads: readList("committer", u.id),
 				scope: u.id
 			});
@@ -4735,14 +4756,14 @@ Final reply: ok, and the sha of HEAD after your commits as "note".`, {
 				design: u.design,
 				what: `the specs commit of ${u.id} gave no answer after its retry`
 			});
-			if (!sp || !sp.ok) report.needsSpecs.push({
+			if (!sp || !sp.ok || !isSha(sp.sha)) report.needsSpecs.push({
 				unit: u.id,
 				specs: impl.neededSpecs,
-				note: sp ? sp.note : "no answer"
+				note: sp ? sp.note || (sp.ok ? `the specs commit gave "${sp.sha}", not a commit sha` : "") : "no answer"
 			});
-			else if (sp.note && sp.note.trim() !== parent) {
-				extra = `${parent}..${sp.note.trim()}`;
-				parent = sp.note.trim();
+			else if (sp.sha !== parent) {
+				extra = `${parent}..${sp.sha}`;
+				parent = sp.sha;
 			}
 		}
 		const made = await call("sonnet", commitPrompt(u, line, parent, impl), {
@@ -5296,6 +5317,13 @@ async function round() {
 	};
 	phase("Setup");
 	await guardAtStart();
+	for (const u of plan.units) {
+		if (!input.done?.[u.id]) continue;
+		for (const n of u.needs) {
+			const v = plan.units.find((x) => x.id === n);
+			if (v && v.lane === u.lane && v.branch !== void 0) joined.add(lineOf(v));
+		}
+	}
 	for (const [id, rec] of Object.entries(input.done || {})) {
 		if (rec.at) continue;
 		records[id] = {

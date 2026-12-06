@@ -4,10 +4,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { mostAtOnce } from "../support/checks.ts";
-import type { Reply } from "../support/runtime.ts";
+import type { Reply, Rule } from "../support/runtime.ts";
 import { cleanupCommands, expectEveryImplementCheck } from "./checks.ts";
 import { asking, built, C3DEPS, dead, isExec, labels, reviewed, way } from "./facts.ts";
-import { DECIDED, consultAnswer, removeTemps, runImplement } from "./support.ts";
+import { DECIDED, PARENT0, consultAnswer, removeTemps, runImplement } from "./support.ts";
 
 afterAll(removeTemps);
 
@@ -229,5 +229,41 @@ describe("a unit that resumes at a step", () => {
     const { ls } = await resumed("checks");
     expect(ls.some((l) => l.startsWith("review "))).toBe(false);
     expect(ls.some((l) => l.startsWith("checks") || l.startsWith("check"))).toBe(true);
+  });
+
+  const prose = {
+    ok: true,
+    sha: "HEAD is aaaa, which matches. The parent is bbbb.",
+    note: "",
+    detail: ["a.rs"],
+  };
+  const resumedWith = (rules: Rule[]) =>
+    runImplement({
+      args: {
+        done: {
+          "A-1": { lane: "WA", sha: "sha-A-1", subject: "msg A-1", extra: "", at: "review" },
+        },
+      },
+      rules,
+    });
+
+  test("asks again when the parent comes as a sentence and not as a sha", async () => {
+    const run = await resumedWith([
+      { on: /^resume A-1$/, reply: prose },
+      { on: /^resume A-1 again$/, reply: { ok: true, sha: PARENT0, note: "", detail: ["a.rs"] } },
+    ]);
+    const ls = labels(run);
+    expect(ls).toContain("resume A-1 again");
+    expect(ls).toContain("record A-1");
+  });
+
+  test("does not record a unit whose parent never comes as a sha", async () => {
+    const run = await resumedWith([
+      { on: /^resume A-1/, reply: prose },
+      { on: /^consult A-1/, reply: (c) => consultAnswer(c, { choice: "skip" }) },
+    ]);
+    const ls = labels(run);
+    expect(ls).toContain("resume A-1 again");
+    expect(ls).not.toContain("record A-1");
   });
 });

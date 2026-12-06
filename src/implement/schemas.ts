@@ -238,6 +238,28 @@ export const GIT_SCHEMA = {
   required: ["ok", "note"],
 } as const;
 
+/** A git step whose answer is one commit: the sha is its own field, never text in the note. */
+export const SHA_SCHEMA = {
+  type: "object",
+  properties: {
+    ok: { type: "boolean" },
+    sha: { type: "string", pattern: "^([0-9a-f]{40})?$" },
+    note: STR,
+    detail: STRS,
+  },
+  required: ["ok", "sha"],
+} as const;
+
+/**
+ * Whether a string is the full sha of a commit.
+ *
+ * @param s - The answer of an agent
+ * @returns true for 40 lowercase hexadecimal digits
+ */
+export function isSha(s: string | undefined): boolean {
+  return typeof s === "string" && /^[0-9a-f]{40}$/.test(s);
+}
+
 export const INTEGRATE_SCHEMA = {
   type: "object",
   properties: {

@@ -436,3 +436,16 @@ test("maxOpus 1 runs one Opus agent at a time", async () => {
   expectEveryImplementCheck(run);
   expect(mostAtOnce(run.calls, (c) => c.model === "opus")).toBe(1);
 });
+
+test("a resume keeps the fork units of a join that an earlier run made", async () => {
+  const done = (id: string) => ({ lane: "W", sha: `sha-${id}`, subject: `msg ${id}`, extra: "" });
+  const run = await runImplement({
+    table: forkTable(),
+    args: {
+      done: Object.fromEntries(["F-1", "F-2", "F-3", "F-4", "F-5"].map((i) => [i, done(i)])),
+    },
+  });
+  expectEveryImplementCheck(run);
+  const remap = unitJson(callOf(run, "remap PR1 W")) as { units: Array<{ unit: string }> };
+  expect(remap.units.map((u) => u.unit).sort()).toEqual(["F-1", "F-2", "F-3", "F-4", "F-5"]);
+});

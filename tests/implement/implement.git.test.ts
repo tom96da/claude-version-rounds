@@ -99,10 +99,10 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
     },
     {
       on: /^head /,
-      reply: async (c) => ({
-        ok: true,
-        note: await lane.git("git rev-parse HEAD", lane.wtFor(c.label.split(" ")[1] ?? "")),
-      }),
+      reply: async (c) => {
+        const head = await lane.git("git rev-parse HEAD", lane.wtFor(c.label.split(" ")[1] ?? ""));
+        return { ok: true, sha: head, note: head };
+      },
     },
     {
       on: /^commit /,
