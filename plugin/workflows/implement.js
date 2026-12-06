@@ -5340,6 +5340,9 @@ async function runLine(lane, line, st) {
 			if (w && w.ok) {
 				madeLines.add(line);
 				baseOf[line] = base;
+				if (p) {
+					for (const id of coveredOf(lane)) if (needClosure(unitById[p]).has(id)) coveredOf(line).add(id);
+				}
 			} else {
 				report.stoppedLanes.push({
 					lane,

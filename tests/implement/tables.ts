@@ -64,6 +64,25 @@ export const afterTable = (): Table => ({
   ],
 });
 
+/**
+ * L-1 of lane L needs X-1 of lane V. L-2 is on the fork branch x and needs L-1, and more units of
+ * other lanes when `forkNeeds` names them (Y-1 of lane U). L-3 joins the fork.
+ */
+export const forkOfCrossLaneTable = (forkNeeds: string[] = []): Table => ({
+  version: "vmockxfork",
+  prs: [
+    { id: "PR1", branch: "feature/x-1", units: ["X-1", "Y-1"] },
+    { id: "PR2", branch: "feature/x-2", units: ["L-1", "L-2", "L-3"] },
+  ],
+  units: [
+    unit("X-1", "V"),
+    unit("Y-1", "U"),
+    unit("L-1", "L", { needs: ["X-1"] }),
+    unit("L-2", "L", { branch: "x", needs: ["L-1", ...forkNeeds] }),
+    unit("L-3", "L", { needs: ["L-2"] }),
+  ],
+});
+
 /** Six units in one lane L, two to a PR. */
 export const oneLaneTable = (): Table => ({
   version: "vmock1lane",

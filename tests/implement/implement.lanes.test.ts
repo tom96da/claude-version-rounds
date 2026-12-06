@@ -10,6 +10,7 @@ import { built, callOf, isExec, isHeavy, labels, promptOf, unitJson } from "./fa
 import { REPO, removeTemps, runImplement } from "./support.ts";
 import type { ImplementRun } from "./support.ts";
 import {
+  forkOfCrossLaneTable,
   forkTable,
   planTable,
   queueTable,
@@ -486,5 +487,21 @@ describe("a resume of a lane that an earlier run rebased onto other lanes", () =
     const run = await resume();
     expectEveryImplementCheck(run);
     expect(labels(run)).toContain("integrate R-2 rebase");
+  });
+});
+
+describe("a fork branch of a lane that was rebased onto another lane", () => {
+  test("starts at the commit that holds it, so its first unit does not integrate it again", async () => {
+    const run = await runImplement({ table: forkOfCrossLaneTable() });
+    expectEveryImplementCheck(run);
+    expect(labels(run)).toContain("integrate L-1 rebase");
+    expect(labels(run)).toContain("impl L-2");
+    expect(labels(run)).not.toContain("integrate L-2 rebase");
+  });
+
+  test("still integrates what its first unit needs and the commit does not hold", async () => {
+    const run = await runImplement({ table: forkOfCrossLaneTable(["Y-1"]) });
+    expectEveryImplementCheck(run);
+    expect(labels(run)).toContain("integrate L-2 rebase");
   });
 });

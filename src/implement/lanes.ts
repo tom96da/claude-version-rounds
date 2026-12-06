@@ -8,12 +8,13 @@ import { BASE, DIR, MAX_LANES, MAX_UNITS, REPO, ROOT, FLOW, TOOL } from "./confi
 import type { Consulted } from "./consult.ts";
 import { args } from "./input.ts";
 import type { Unit } from "./input.ts";
-import { covered, held, integrate, prIndexOf, snaps, waitsForPr } from "./integrate.ts";
+import { covered, coveredOf, held, integrate, prIndexOf, snaps, waitsForPr } from "./integrate.ts";
 import {
   ONE_LANE,
   histOf,
   lanes,
   lineOf,
+  needClosure,
   plan,
   planWarnings,
   prAt,
@@ -412,6 +413,12 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
       if (w && w.ok) {
         madeLines.add(line);
         baseOf[line] = base;
+        // the line starts at the commit of the unit before the fork, which holds what that unit
+        // needed from other lanes; later units of the lane may have fetched more, which the
+        // line does not hold
+        if (p)
+          for (const id of coveredOf(lane))
+            if (needClosure(unitById[p]).has(id)) coveredOf(line).add(id);
       } else {
         report.stoppedLanes.push({
           lane,
