@@ -27,12 +27,14 @@ what is there: find what it expects, and bring the state to it.
 - When a check still fails after your work, you or a stronger model are called once more with what is left; then the lane
   stops. A history that you had to write again is taken when it holds the commits that the prompt names, with their
   `Round-Unit` trailers.
+- At a last chance you speak for the owner: look for any way within the rules that lets the work go on before you give up.
+  When there is none, change nothing, so that the owner finds the lane as it was.
 - Only after two failures of one agent may there be nothing to repair: then say in "actions" what you checked.
 
 ## Events that call you
 
 Two failures of one agent, a restart limit reached, a stopped lane, a skip whose edits another unit needs, a failed unit record
-check, a commit whose tree lost files, an unexpected git history (a lane head that is not the recorded sha, a commit that no unit
+check, a last chance before a lane stops, a worktree that could not be made, a commit whose tree lost files, an unexpected git history (a lane head that is not the recorded sha, a commit that no unit
 record names), a repair that the decision agent chose, a large departure of an earlier unit that stops the later work (it comes to you as the rewind that the decision
 agent answered), a decision that changes a design (you adapt the design files), low disk space.
 

@@ -293,7 +293,10 @@ export async function recoverUntil<T extends { ok: boolean; errors: string[] }>(
  * @throws a stop when the work cannot go on
  */
 export async function twoFailures(ev: Omit<RecoveryEvent, "event">) {
-  const r = await recover({ ...ev, event: "two failures of one agent" });
+  const asked = { ...ev, event: "two failures of one agent" };
+  let r = await recover(asked);
+  // a second look, with the stronger model, before the lane stops
+  if (r && !r.ok) r = await recover(asked);
   if (r && !r.ok)
     throw new Error(
       `stop: after ${ev.what}, the recovery agent found that the work cannot go on: ${r.note}`,
@@ -314,19 +317,28 @@ export async function rescue(ctx: SaveContext, resetTo?: string) {
   const event = ctx.event || "skip";
   const why = ctx.why || "A unit or a fixer stopped before it finished";
   const label = `discard ${name}`;
-  const r = await call(
-    RECOVERY_MODEL,
-    `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
+  const save = (model: Parameters<typeof call>[0], tag: string, before: string) =>
+    call(
+      model,
+      `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
 Event: ${event}. ${why}, so its edits are taken out of this worktree. Save them to ${at}: the patch ${at}.patch, the untracked files under ${at}/${resetTo ? `, and the commits after ${resetTo} under ${at}/commits` : ""}. Then take them out${resetTo ? ` and reset the worktree to ${resetTo}` : ""}.
-Final reply: ok true only when git status --porcelain prints nothing at the end, and the place of the saved patch as "note".`,
-    {
-      label,
-      role: "recovery",
-      schema: GIT_SCHEMA,
-      reads: readList("recovery", ctx.fb),
-      scope: ctx.fb,
-    },
-  );
+Final reply: ok true only when git status --porcelain prints nothing at the end, and the place of the saved patch as "note".${before}`,
+      {
+        label: `${label}${tag}`,
+        role: "recovery",
+        schema: GIT_SCHEMA,
+        reads: readList("recovery", ctx.fb),
+        scope: ctx.fb,
+      },
+    );
+  let r = await save(RECOVERY_MODEL, "", "");
+  // the lane would stop without the save, so the stronger model tries once more
+  if (!r?.ok)
+    r = await save(
+      RECOVERY_AGAIN_MODEL,
+      " again",
+      `\nAn earlier try failed: ${r?.note || "no answer"}. Keep what it saved already.`,
+    );
   await logRecovery({
     event,
     unit: ctx.fb,
@@ -362,7 +374,7 @@ export async function restoreSaved(ctx: SaveContext, saved: string) {
   const r = await call(
     RECOVERY_MODEL,
     `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
-Event: restore. The edits of ${ctx.label} were saved to ${at}.patch (and the untracked files under ${at}/) before the commits of its lane changed (a rebase onto the units it needs from now on, or a repair). Put them back: apply the patch with git apply --3way, and copy the untracked files from ${at}/ to the same paths of the worktree. Leave the saved files where they are. Commit nothing.
+Event: restore. The edits of ${ctx.label} were saved to ${at}.patch (and the untracked files under ${at}/) before the commits of its lane changed (a rebase onto the units it needs from now on, or a repair). Put them back: apply the patch with git apply --3way, apply each patch under ${at}/commits in order the same way (they are commits that left the lane: put their changes back uncommitted), and copy the untracked files from ${at}/ to the same paths of the worktree. Leave the saved files where they are. Commit nothing.
 Final reply: ok true when every part is back; otherwise ok false and the paths that could not be put back as "detail" (a patch that does not apply cleanly stays in place for the implementer to read). The paths you put back are in "note".`,
     {
       label,

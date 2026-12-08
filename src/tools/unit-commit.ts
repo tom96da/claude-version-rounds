@@ -30,6 +30,8 @@ interface Snapshot {
   worktrees: string[];
   /** A hash of `git ls-remote origin`. */
   remote: string;
+  /** The branch the checkout has. */
+  checkout?: string;
 }
 
 /** A unit whose commit moves or is pointed at. */
@@ -484,7 +486,9 @@ function guard(): never {
   const remote = createHash("sha256")
     .update(tryGit("ls-remote", "origin") ?? "(no remote)")
     .digest("hex");
-  const now = { branches, worktrees, remote };
+  // the branch that the checkout of the repository has, which a switch in it would change
+  const checkout = tryGit("symbolic-ref", "-q", "HEAD") ?? "(detached)";
+  const now = { branches, worktrees, remote, checkout };
   if (!a.start) out({ snapshot: now });
   const own = a.own || {};
   const ownBranch = (b: string) => (own.branches || []).some((p) => b.startsWith(p));
@@ -504,6 +508,10 @@ function guard(): never {
     if (!ownWt(w) && !(s.worktrees || []).includes(w))
       errors.push(`the worktree ${w} was made outside the run`);
   if (remote !== s.remote) errors.push("git ls-remote origin differs from the start of the run");
+  if (s.checkout !== undefined && checkout !== s.checkout)
+    errors.push(
+      `the checkout was switched from ${s.checkout.replace("refs/heads/", "")} to ${checkout.replace("refs/heads/", "")}`,
+    );
   out({});
 }
 

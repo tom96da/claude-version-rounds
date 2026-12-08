@@ -413,6 +413,11 @@ function defaults(run: {
         return consultAnswer(c, { choice: en.includes("skip") ? "skip" : en[0] });
       },
     },
+    // a stop stays a stop unless a test says that the recovery role finds a way
+    {
+      on: /^recover \S+ last-chance$/,
+      reply: { ok: false, actions: [], consult: "", note: "no way" },
+    },
     {
       on: /^recover /,
       reply: {

@@ -1503,7 +1503,8 @@ const UNIT_TOOL_SCHEMA = toolSchema({
 				additionalProperties: STR
 			},
 			worktrees: STRS,
-			remote: STR
+			remote: STR,
+			checkout: STR
 		},
 		required: [
 			"branches",
@@ -2855,10 +2856,12 @@ async function recoverUntil(event, check, failed) {
 	};
 }
 async function twoFailures(ev) {
-	const r = await recover({
+	const asked = {
 		...ev,
 		event: "two failures of one agent"
-	});
+	};
+	let r = await recover(asked);
+	if (r && !r.ok) r = await recover(asked);
 	if (r && !r.ok) throw new Error(`stop: after ${ev.what}, the recovery agent found that the work cannot go on: ${r.note}`);
 }
 async function rescue(ctx, resetTo) {
@@ -2867,15 +2870,17 @@ async function rescue(ctx, resetTo) {
 	const event = ctx.event || "skip";
 	const why = ctx.why || "A unit or a fixer stopped before it finished";
 	const label = `discard ${name}`;
-	const r = await call(RECOVERY_MODEL, `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${input.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
+	const save = (model, tag, before) => call(model, `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${input.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
 Event: ${event}. ${why}, so its edits are taken out of this worktree. Save them to ${at}: the patch ${at}.patch, the untracked files under ${at}/${resetTo ? `, and the commits after ${resetTo} under ${at}/commits` : ""}. Then take them out${resetTo ? ` and reset the worktree to ${resetTo}` : ""}.
-Final reply: ok true only when git status --porcelain prints nothing at the end, and the place of the saved patch as "note".`, {
-		label,
+Final reply: ok true only when git status --porcelain prints nothing at the end, and the place of the saved patch as "note".${before}`, {
+		label: `${label}${tag}`,
 		role: "recovery",
 		schema: GIT_SCHEMA,
 		reads: readList("recovery", ctx.fb),
 		scope: ctx.fb
 	});
+	let r = await save(RECOVERY_MODEL, "", "");
+	if (!r?.ok) r = await save(RECOVERY_AGAIN_MODEL, " again", `\nAn earlier try failed: ${r?.note || "no answer"}. Keep what it saved already.`);
 	await logRecovery({
 		event,
 		unit: ctx.fb,
@@ -2896,7 +2901,7 @@ async function restoreSaved(ctx, saved) {
 	const at = saved.replace(/\.patch$/, "");
 	const label = `restore ${ctx.label}`;
 	const r = await call(RECOVERY_MODEL, `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${input.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
-Event: restore. The edits of ${ctx.label} were saved to ${at}.patch (and the untracked files under ${at}/) before the commits of its lane changed (a rebase onto the units it needs from now on, or a repair). Put them back: apply the patch with git apply --3way, and copy the untracked files from ${at}/ to the same paths of the worktree. Leave the saved files where they are. Commit nothing.
+Event: restore. The edits of ${ctx.label} were saved to ${at}.patch (and the untracked files under ${at}/) before the commits of its lane changed (a rebase onto the units it needs from now on, or a repair). Put them back: apply the patch with git apply --3way, apply each patch under ${at}/commits in order the same way (they are commits that left the lane: put their changes back uncommitted), and copy the untracked files from ${at}/ to the same paths of the worktree. Leave the saved files where they are. Commit nothing.
 Final reply: ok true when every part is back; otherwise ok false and the paths that could not be put back as "detail" (a patch that does not apply cleanly stays in place for the implementer to read). The paths you put back are in "note".`, {
 		label,
 		role: "recovery",
@@ -3698,7 +3703,7 @@ async function cleanupLanes(names, into, final) {
 }
 async function cleanStep(tag, unitId, lane, mode) {
 	const own = [...audits].filter((n) => unitId && n.startsWith(`audit-${unitId}-`));
-	const input$1 = {
+	const input$2 = {
 		root: ROOT,
 		runPrefix: P.runDirPrefix,
 		regenerable: TOOL.regenerable,
@@ -3727,7 +3732,7 @@ async function cleanStep(tag, unitId, lane, mode) {
 		report.disk.push(entry);
 		if (unitId && records[unitId]) records[unitId].disk = entry;
 	};
-	let v = await cleanUnit(`clean ${tag}`, input$1);
+	let v = await cleanUnit(`clean ${tag}`, input$2);
 	log(v, tag);
 	if (v.stop) {
 		let r = null;
@@ -3748,7 +3753,7 @@ async function cleanStep(tag, unitId, lane, mode) {
 			};
 		}
 		if (r) {
-			v = await cleanUnit(`clean ${tag} again`, input$1);
+			v = await cleanUnit(`clean ${tag} again`, input$2);
 			log(v, `${tag} again`);
 		}
 	}
@@ -3770,6 +3775,7 @@ let prevBranch = BASE;
 let prevRed = [];
 const cleaned = /* @__PURE__ */ new Set();
 const held = /* @__PURE__ */ new Set();
+const rewinding = {};
 let stageLane = ONE_LANE ? lanes[0] : null;
 let STAGE_WT = ONE_LANE ? wtOf(lanes[0]) : null;
 let STAGE_TARGET = ONE_LANE ? targetOf(lanes[0]) : null;
@@ -4055,7 +4061,7 @@ async function chainPr(pr, segs) {
 	const ls = segs.map((s) => s.lane);
 	for (const l of ls) held.add(l);
 	bump();
-	await until(() => !plan.units.some((v) => ls.includes(v.lane) && running.has(v.id)));
+	await until(() => !plan.units.some((v) => ls.includes(v.lane) && running.has(v.id)) && !ls.some((l) => rewinding[l]));
 	const last = ls[ls.length - 1];
 	const moved = segs.map((s) => {
 		const h = histOf[s.lane].filter((id) => inLane(unitById[id]) && records[id] && records[id].sha);
@@ -4292,6 +4298,136 @@ async function integrate(pr, index) {
 	return true;
 }
 
+// src/implement/line.ts
+function lineChecks(u) {
+	const line = lineOf(u);
+	const lane = u.lane;
+	const resume = () => input.done?.[u.id]?.at ? input.done[u.id] : null;
+	const startBase = () => guardStart && guardStart.branches[BASE] || BASE;
+	const recHead = () => resume()?.sha ?? recordedHead(lane, u.id);
+	const named = () => {
+		const own = resume();
+		const recorded = Object.values(records).filter((r) => r.sha);
+		const built = Object.values(input.donePrs || {}).flatMap((p) => p.commits);
+		return {
+			subjects: [.../* @__PURE__ */ new Set([
+				...recorded.map((r) => r.subject || unitById[r.unit]?.title),
+				...built.map((c) => c.message),
+				...own?.subject ? [own.subject] : []
+			])].sort(),
+			known: [.../* @__PURE__ */ new Set([
+				...recorded.map((r) => r.unit),
+				...built.map((c) => c.unit),
+				...own ? [u.id] : []
+			])].sort(),
+			standardsPaths: P.standardsCommitPaths
+		};
+	};
+	const commitOf = (id) => ({
+		unit: id,
+		old: records[id].sha,
+		subject: records[id].subject || unitById[id]?.title
+	});
+	const input$1 = (more, keep) => {
+		const resumed = keep ? resume() : null;
+		const own = [...recordedBefore(lane, u.id).map(commitOf), ...resumed ? [{
+			unit: u.id,
+			old: resumed.sha,
+			subject: resumed.subject
+		}] : []];
+		const contains = [...new Set(more)].filter((n) => records[n]?.sha && !own.some((o) => o.unit === n)).map(commitOf);
+		const head = keep ? recHead() : recordedHead(lane, u.id);
+		return {
+			base: startBase(),
+			head,
+			units: own,
+			contains,
+			...named()
+		};
+	};
+	const branch = () => `lane/${input.version}/${wtOf(line).split("/").pop()}`;
+	const verify = (inp) => unitCommit(`verify ${u.id}`, "Implement", `verify ${wtOf(line)} ${branch()}`, inp);
+	const adopt = (v) => {
+		snapshot(u.id, lane);
+		const own = resume();
+		for (const x of v.units || []) {
+			const old = records[x.unit]?.sha;
+			if (records[x.unit]) records[x.unit].sha = x.new;
+			if (own && x.unit === u.id) own.sha = x.new;
+			for (const s of Object.values(snaps)) if (old && s.shas[x.unit] === old) s.shas[x.unit] = x.new;
+		}
+		if (v.below) baseOf[line] = v.below;
+		for (const id of v.holds || []) if (unitById[id] && unitById[id].lane !== lane) coveredOf(line).add(id);
+	};
+	const change = async (event, what, more) => {
+		const asked = input$1(more, false);
+		const { units: own, contains, head } = asked;
+		const result = await recoverUntil((errors) => ({
+			event,
+			unit: u.id,
+			lane,
+			wt: wtOf(line),
+			phase: "Implement",
+			design: u.design,
+			what: `${what}${errors.length ? `. Still wrong: ${errors.join("; ")}` : ""}`,
+			accepts: `the worktree is clean and on ${branch()}; every commit of ${asked.base}..HEAD is the commit of a unit; ${own.length || contains.length ? `it holds the commits of ${JSON.stringify([...own, ...contains])} (a rebase may give them new shas)` : "it holds no commit of this unit"}, and HEAD is ${own.length ? `the commit of ${own[own.length - 1].unit}` : head}.`
+		}), async (r) => {
+			const checked = await verify(own.length ? {
+				...asked,
+				head: void 0
+			} : asked);
+			if (checked.ok && !r?.ok) return {
+				...checked,
+				ok: false,
+				errors: ["the recovery agent found that the work cannot go on"]
+			};
+			if (checked.ok) {
+				adopt(checked);
+				if (input.done && resume()) delete input.done[u.id];
+			}
+			return checked;
+		}, {
+			ok: false,
+			errors: []
+		});
+		return {
+			ok: result.v.ok,
+			errors: result.v.errors,
+			said: result.said
+		};
+	};
+	return {
+		line,
+		resume,
+		startBase,
+		recHead,
+		named,
+		input: input$1,
+		branch,
+		verify,
+		adopt,
+		change
+	};
+}
+async function lastChance(u, why) {
+	if ((repairs[u.id] || 0) >= 2) return null;
+	repairs[u.id] = (repairs[u.id] || 0) + 1;
+	const at = `${DIR}/rescued/${slug(u.id)}-stop-${nextSaveSeq()}`;
+	const checks = lineChecks(u);
+	const below = checks.input([], false).head;
+	const done = await checks.change("last chance", `${why}. The lane stops now unless you can make the work go on. When you can, save what ${u.id} changed (the uncommitted edits as the patch ${at}.patch, the untracked files under ${at}/, the commits after ${below} under ${at}/commits), take it out and repair what is in the way; the unit then starts again with it put back. Write ${at}.patch only when that file does not exist yet: when it does, an earlier try of yours saved already, and you leave what it saved as it is. When you cannot make the work go on, change nothing and answer ok false`, [...coveredOf(lineOf(u))]);
+	if (!done.ok) {
+		report.failures.push({
+			stage: u.id,
+			what: `the lane stops at ${u.id}: ${why}. The recovery agent could not make the work go on (${done.said}); look in ${at}.patch and ${at}/ for edits that a try saved`,
+			choice: "last chance"
+		});
+		return null;
+	}
+	restoreOf[u.id] = at;
+	return at;
+}
+
 // src/implement/bench.ts
 function outs(dir, sep = ",") {
 	return P.benchOutputs.map((f) => `${dir}/${f}`).join(sep);
@@ -4516,7 +4652,7 @@ async function runUnit(u) {
 			dependents: deps
 		});
 		for (const x of unplaced) x.placed = true;
-		if (c.choice === "stop") throw new Error(`stop: the decision agent stopped the lane at ${u.id}: ${c.reason}`);
+		if (c.choice === "stop") throw Object.assign(/* @__PURE__ */ new Error(`stop: the decision agent stopped the lane at ${u.id}: ${c.reason}`), { noLastChance: true });
 		if (c.choice === "rewind") return {
 			unit: u.id,
 			rewind: c
@@ -4544,61 +4680,16 @@ async function runUnit(u) {
 			});
 		}
 	}
-	const resume = input.done?.[u.id]?.at ? input.done[u.id] : null;
-	const recHead = () => resume ? resume.sha : recordedHead(lane, u.id);
-	const startBase = () => guardStart && guardStart.branches[BASE] || BASE;
-	const named = () => ({
-		subjects: [.../* @__PURE__ */ new Set([
-			...Object.values(records).filter((r) => r.sha).map((r) => r.subject || unitById[r.unit]?.title),
-			...Object.values(input.donePrs || {}).flatMap((p) => p.commits.map((c) => c.message)),
-			...resume && resume.subject ? [resume.subject] : []
-		])].sort(),
-		known: [.../* @__PURE__ */ new Set([
-			...Object.values(records).filter((r) => r.sha).map((r) => r.unit),
-			...Object.values(input.donePrs || {}).flatMap((p) => p.commits.map((c) => c.unit)),
-			...resume ? [u.id] : []
-		])].sort(),
-		standardsPaths: P.standardsCommitPaths
-	});
+	const checks = lineChecks(u);
+	const resume = checks.resume();
 	const history = (label) => unitCommit(label, "Implement", `history ${wtOf(line)}`, {
-		base: startBase(),
-		head: recHead(),
-		...named()
+		base: checks.startBase(),
+		head: checks.recHead(),
+		...checks.named()
 	});
-	const commitOf = (id) => ({
-		unit: id,
-		old: records[id].sha,
-		subject: records[id].subject || unitById[id]?.title
-	});
-	const lineInput = (more) => {
-		const own = [...recordedBefore(lane, u.id).map(commitOf), ...resume ? [{
-			unit: u.id,
-			old: resume.sha,
-			subject: resume.subject
-		}] : []];
-		const contains = [...new Set(more)].filter((n) => records[n]?.sha && !own.some((o) => o.unit === n)).map(commitOf);
-		return {
-			base: startBase(),
-			head: recHead(),
-			units: own,
-			contains,
-			...named()
-		};
-	};
-	const branch = () => `lane/${input.version}/${wtOf(line).split("/").pop()}`;
-	const verifyLine = (label, input) => unitCommit(label, "Implement", `verify ${wtOf(line)} ${branch()}`, input);
-	const adopt = (v) => {
-		snapshot(u.id, lane);
-		for (const x of v.units || []) {
-			if (records[x.unit]) records[x.unit].sha = x.new;
-			if (resume && x.unit === u.id) resume.sha = x.new;
-		}
-		if (v.below) baseOf[line] = v.below;
-		for (const id of v.holds || []) if (unitById[id] && lineOf(unitById[id]) !== line) coveredOf(line).add(id);
-	};
 	const h = await history(`history ${u.id}`);
 	if (!h.ok) {
-		const input = () => lineInput([...coveredOf(line)]);
+		const input = () => checks.input([...coveredOf(line)], true);
 		const { v, said } = await recoverUntil((errors) => ({
 			event: "unexpected git history",
 			unit: u.id,
@@ -4607,13 +4698,13 @@ async function runUnit(u) {
 			phase: "Implement",
 			design: u.design,
 			what: `before ${u.id} started: ${errors.join("; ")}`,
-			accepts: `HEAD is ${recHead()}. Or, when the commits had to be written again: the worktree is clean and on ${branch()}, every commit of ${startBase()}..HEAD is the commit of a unit (its Round-Unit trailer), and it holds those of ${JSON.stringify([...input().units, ...input().contains])} in their order, the last of "units" at HEAD.`
+			accepts: `HEAD is ${checks.recHead()}. Or, when the commits had to be written again: the worktree is clean and on ${checks.branch()}, every commit of ${checks.startBase()}..HEAD is the commit of a unit (its Round-Unit trailer), and it holds those of ${JSON.stringify([...input().units, ...input().contains])} in their order, the last of "units" at HEAD.`
 		}), async (r, again) => {
 			const same = await history(`history ${u.id} ${again}`);
 			if (same.ok) return same;
-			const written = await verifyLine(`verify ${u.id}`, input());
+			const written = await checks.verify(input());
 			if (written.ok && r?.ok) {
-				adopt(written);
+				checks.adopt(written);
 				return written;
 			}
 			return {
@@ -4660,8 +4751,9 @@ async function runUnit(u) {
 				stopped: true
 			});
 		};
-		if ((repairs[u.id] || 0) >= 2) return stop("but the lane was repaired twice already for this unit, so it stops");
+		if ((repairs[u.id] || 0) >= 2) return stop("but the lane was repaired twice already for this unit (repairs and last chances together), so it stops");
 		repairs[u.id] = (repairs[u.id] || 0) + 1;
+		const below = resume ? checks.input([], false).head : resetTo;
 		const sv = await rescue({
 			wt: wtOf(line),
 			label: u.id,
@@ -4671,33 +4763,10 @@ async function runUnit(u) {
 			fb: u.id,
 			lane,
 			event: "repair: save the edits"
-		}, resetTo);
+		}, below);
 		if (!sv || !sv.ok) return stop(`and the edits could not be saved and taken out (${sv ? sv.note : "no answer"}), so the lane stops`);
-		const { head: _, ...input } = lineInput(c.contains || []);
-		const { units: own, contains } = input;
-		const { v, said } = await recoverUntil((errors) => ({
-			event: "repair",
-			unit: u.id,
-			lane,
-			wt: wtOf(line),
-			phase: "Implement",
-			design: u.design,
-			what: `${what}. The decision agent chose repair: ${c.repair} (${c.reason})${errors.length ? `. Still wrong: ${errors.join("; ")}` : ""}`,
-			accepts: `the worktree is clean and on ${branch()}; every commit of ${input.base}..HEAD is the commit of a unit; it holds the commits of ${JSON.stringify([...own, ...contains])} (a rebase may give them new shas)${own.length ? `, and HEAD is the commit of ${own[own.length - 1].unit}` : ""}.`
-		}), async (r) => {
-			const checked = await verifyLine(`verify ${u.id}`, input);
-			if (checked.ok && !r?.ok) return {
-				...checked,
-				ok: false,
-				errors: ["the recovery agent found that the work cannot go on"]
-			};
-			if (checked.ok) adopt(checked);
-			return checked;
-		}, {
-			ok: false,
-			errors: []
-		});
-		if (!v.ok) return stop(`and the lane is not repaired, so it stops: ${v.errors.join("; ")}. The recovery agent said: ${said}`);
+		const done = await checks.change("repair", `${what}. The decision agent chose repair: ${c.repair} (${c.reason})`, [...coveredOf(line), ...c.contains || []]);
+		if (!done.ok) return stop(`and the lane is not repaired, so it stops: ${done.errors.join("; ")}. The recovery agent said: ${done.said}`);
 		restoreOf[u.id] = sv.note;
 		return {
 			unit: u.id,
@@ -4707,6 +4776,14 @@ async function runUnit(u) {
 	};
 	const endUnit = async (c, what, resetTo) => {
 		if (c.choice === "repair") return repairUnit(c, what, resetTo);
+		if (c.choice === "stop") {
+			const saved = await lastChance(u, `${what}; the decision agent chose stop: ${c.reason}`);
+			if (saved) return {
+				unit: u.id,
+				replanned: "a recovery in place of a stop",
+				saved
+			};
+		}
 		if (c.choice === "rewind") return {
 			unit: u.id,
 			rewind: c
@@ -5338,6 +5415,37 @@ function makeWorktree(lane, base = BASE) {
 		schema: GIT_SCHEMA
 	});
 }
+async function sureWorktree(lane, line, base = BASE) {
+	const make = async () => {
+		const w = await makeWorktree(line, base);
+		return {
+			ok: !!w?.ok,
+			errors: w?.ok ? [] : [w?.note || "no answer"]
+		};
+	};
+	const first = await make();
+	if (first.ok) return first;
+	const unit = unitsOf(lane).find((x) => lineOf(x) === line)?.id ?? line;
+	await copyFor(unit, "Setup");
+	try {
+		const { v } = await recoverUntil((errors) => ({
+			event: "worktree not made",
+			unit,
+			lane,
+			wt: ROOT,
+			phase: "Setup",
+			what: `the worktree ${wtOf(line)} of the branch lane/${input.version}/${line} at ${base} could not be made: ${errors.join("; ")}. The repository is ${REPO}: run git there as git -C ${REPO} worktree ..., and change nothing in its checkout (its files, its HEAD, its branches). Remove what is in the way`,
+			accepts: `the script makes the worktree and the branch again, so neither may be in the way (a worktree of that branch at that path is taken as it is).`
+		}), make, first);
+		return v;
+	} catch (e) {
+		if (usageStop()) throw e;
+		return {
+			...first,
+			errors: [...first.errors, errText(e)]
+		};
+	}
+}
 function nextUnit(lane) {
 	return unitsOf(lane).find((x) => !taken.has(x.id));
 }
@@ -5383,6 +5491,15 @@ async function prStage(u, lane) {
 	return u.id;
 }
 async function doRewind(lane, u, c) {
+	rewinding[lane] = (rewinding[lane] || 0) + 1;
+	try {
+		return await rewindLane(lane, u, c);
+	} finally {
+		rewinding[lane]--;
+		bump();
+	}
+}
+async function rewindLane(lane, u, c) {
 	if (!c?.rewind) throw new Error(`rewind: no range is named for ${u.id}`);
 	const { target, range } = c.rewind;
 	const key = `${target}: ${range.join(", ")}`;
@@ -5407,16 +5524,23 @@ async function doRewind(lane, u, c) {
 	resetTo = resetTo || (snap ? snap.baseOf[lane] : baseOf[lane]) || runBase();
 	const kids = [...new Set(range.map((id) => unitById[id]).filter((v) => v.branch !== void 0).map(lineOf))].filter((k) => madeLines.has(k));
 	const at = `${DIR}/rescued/rewind-${slug(target)}-${nextSaveSeq()}`;
-	const r = await recover({
+	const asked = {
 		event: "rewind",
 		unit: u.id,
 		lane,
 		wt: wtOf(lane),
 		phase: "Implement",
 		design: (unitById[target] || u).design,
-		what: `the decision agent chose to go back to ${target}: ${c.reason}. The range: ${range.join(", ")}. Save the uncommitted edits (the patch ${at}.patch, the untracked files under ${at}/) and the commits after ${resetTo} (under ${at}/commits), make the reference refs/rounds/${input.version}/rewind/${slug(target)} (git update-ref, not a branch) at the head of lane/${input.version}/${lane}${kids.length ? `, save the commits of the child worktrees ${kids.map(wtOf).join(", ")} under ${at}/commits as well and remove those worktrees and their branches` : ""}, and reset the worktree to ${resetTo}. ok is true only when the head is ${resetTo} and git status --porcelain prints nothing.`
+		what: `the decision agent chose to go back to ${target}: ${c.reason}. The range: ${range.join(", ")}. Save the uncommitted edits (the patch ${at}.patch, the untracked files under ${at}/) and the commits after ${resetTo} (under ${at}/commits), make the reference refs/rounds/${input.version}/rewind/${slug(target)} (git update-ref, not a branch) at the head of lane/${input.version}/${lane}, only when it does not exist yet (an earlier try of yours made it: then leave it, and the commits it saved, as they are)${kids.length ? `, save the commits of the child worktrees ${kids.map(wtOf).join(", ")} under ${at}/commits as well and remove those worktrees and their branches` : ""}, and reset the worktree to ${resetTo}. ok is true only when the head is ${resetTo} and git status --porcelain prints nothing.`
+	};
+	const { v: done } = await recoverUntil(() => asked, async (r) => ({
+		ok: !!r?.ok,
+		errors: r?.ok ? [] : [r?.note || "no answer"]
+	}), {
+		ok: false,
+		errors: []
 	});
-	if (!r || !r.ok) return false;
+	if (!done.ok) return false;
 	rewinds[key] = (rewinds[key] || 0) + 1;
 	for (const id of range) {
 		delete records[id];
@@ -5454,12 +5578,18 @@ async function runLane(lane) {
 		lines: [...new Set(unitsOf(lane).map(lineOf))]
 	};
 	try {
-		const ws = await makeWorktree(lane);
+		const ws = await sureWorktree(lane, lane).catch((e) => {
+			if (usageStop()) throw e;
+			return {
+				ok: false,
+				errors: [errText(e)]
+			};
+		});
 		st.broken = ws && ws.ok ? null : "(setup)";
 		if (st.broken) report.stoppedLanes.push({
 			lane,
 			unit: st.broken,
-			reason: "the worktree of the lane could not be made"
+			reason: `the worktree of the lane could not be made${ws && "errors" in ws && ws.errors.length ? `: ${ws.errors.join("; ")}` : ""}`
 		});
 		await parallel(st.lines.map((line) => async () => {
 			try {
@@ -5549,7 +5679,7 @@ async function runLine(lane, line, st) {
 		if (!st.broken && line !== lane && !madeLines.has(line)) {
 			const p = prevInLane[u.id][0];
 			const base = p && records[p] && records[p].sha || baseOf[lane] || runBase();
-			const w = await makeWorktree(line, base);
+			const w = await sureWorktree(lane, line, base);
 			if (w && w.ok) {
 				madeLines.add(line);
 				baseOf[line] = base;
@@ -5601,50 +5731,75 @@ async function runLine(lane, line, st) {
 				});
 			}
 		} catch (e) {
-			running.delete(u.id);
 			if (rewindOf(e)) rewind = rewindOf(e);
 			else {
 				const msg = errText(e);
-				report.failedUnits.push({
-					unit: u.id,
-					reason: msg
-				});
-				setDone(u.id, {
-					unit: u.id,
-					failed: true,
-					stopped: true
-				});
-				let r = null;
-				if (!/^(stop|refused):/.test(msg)) try {
-					r = await recover({
-						event: "stopped lane",
-						unit: u.id,
-						lane,
-						wt: wtOf(line),
-						phase: "Implement",
-						design: u.design,
-						what: msg
-					});
+				let saved = null;
+				if (msg.startsWith("stop: the decision agent") && !e.noLastChance) try {
+					saved = await lastChance(unitById[u.id] || u, msg);
 				} catch (e2) {
-					report.failedUnits.push({
+					if (rewindOf(e2)) rewind = rewindOf(e2);
+					else report.failedUnits.push({
 						unit: u.id,
 						reason: errText(e2)
 					});
 				}
-				if (!r || !r.ok) {
-					report.stoppedLanes.push({
-						lane,
+				if (saved) {
+					report.failures.push({
+						stage: u.id,
+						what: `the lane would have stopped (${msg}); the recovery agent repaired it`,
+						choice: "recovery",
+						reason: `the edits are saved in ${saved}`
+					});
+					taken.delete(u.id);
+					bump();
+				} else if (!rewind) {
+					report.failedUnits.push({
 						unit: u.id,
 						reason: msg
 					});
-					st.broken = u.id;
-				} else report.failures.push({
-					stage: u.id,
-					what: `the lane stopped (${msg}); the recovery agent repaired it`,
-					choice: "recovery",
-					reason: r.note
-				});
+					setDone(u.id, {
+						unit: u.id,
+						failed: true,
+						stopped: true
+					});
+					let r = null;
+					if (!/^(stop|refused):/.test(msg)) try {
+						const asked = {
+							event: "stopped lane",
+							unit: u.id,
+							lane,
+							wt: wtOf(line),
+							phase: "Implement",
+							design: u.design,
+							what: msg
+						};
+						r = await recover(asked);
+						if (r && !r.ok) r = await recover(asked);
+					} catch (e2) {
+						report.failedUnits.push({
+							unit: u.id,
+							reason: errText(e2)
+						});
+					}
+					if (!r || !r.ok) {
+						report.stoppedLanes.push({
+							lane,
+							unit: u.id,
+							reason: msg
+						});
+						st.broken = u.id;
+					} else report.failures.push({
+						stage: u.id,
+						what: `the lane stopped (${msg}); the recovery agent repaired it`,
+						choice: "recovery",
+						reason: r.note
+					});
+				}
 			}
+		} finally {
+			running.delete(u.id);
+			bump();
 		}
 		if (rewind) await rewindOrStop(u, rewind);
 		let low = false;

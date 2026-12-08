@@ -8,7 +8,6 @@ import { baselineText, benchAfterFold, benchMeasure } from "./bench.ts";
 import { checkLoop } from "./checks.ts";
 import type { Step } from "./checks.ts";
 import {
-  BASE,
   DIR,
   ENV,
   MAX_HALT_CONTINUES,
@@ -31,8 +30,9 @@ import { foldText, serveAsks, settle } from "./fix.ts";
 import { benchExec, heavy } from "./heavy.ts";
 import { args } from "./input.ts";
 import type { Unit } from "./input.ts";
-import { coveredOf, fetchLine, joinBranches, snapshot, specNotes } from "./integrate.ts";
-import { dependentsOf, lineOf, targetOf, unitById, wtOf } from "./plan.ts";
+import { coveredOf, fetchLine, joinBranches, specNotes } from "./integrate.ts";
+import { lastChance, lineChecks } from "./line.ts";
+import { dependentsOf, lineOf, targetOf, wtOf } from "./plan.ts";
 import { notices, readList, readingText } from "./reading.ts";
 import {
   guard,
@@ -58,18 +58,14 @@ import {
   isSha,
 } from "./schemas.ts";
 import {
-  recordedHead,
   records,
   report,
   setDone,
   audits,
   judged,
-  guardStart,
   slug,
   restoreOf,
   repairs,
-  recordedBefore,
-  baseOf,
   rewound,
 } from "./state.ts";
 import type { UnitRecord } from "./state.ts";
@@ -273,8 +269,12 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
       dependents: deps,
     });
     for (const x of unplaced) x.placed = true;
+    // the stop is about the plan, not the commits of the lane: no recovery makes it go away
     if (c.choice === "stop")
-      throw new Error(`stop: the decision agent stopped the lane at ${u.id}: ${c.reason}`);
+      throw Object.assign(
+        new Error(`stop: the decision agent stopped the lane at ${u.id}: ${c.reason}`),
+        { noLastChance: true },
+      );
     if (c.choice === "rewind") return { unit: u.id, rewind: c };
     if (["defer", "move", "split", "need"].includes(c.choice))
       return { unit: u.id, replanned: c.choice, saved: "nothing, the unit had not started" };
@@ -289,71 +289,17 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
   }
   // the lane holds only recorded commits, and its head is the commit of the last recorded unit
   // before this one
-  const resume = args.done?.[u.id]?.at ? args.done[u.id] : null;
-  const recHead = () => (resume ? resume.sha : recordedHead(lane, u.id));
-  const startBase = () => (guardStart && guardStart.branches[BASE]) || BASE;
-  // the commits that the lane may hold, by their subjects and by their trailers
-  const named = () => ({
-    subjects: [
-      ...new Set([
-        ...Object.values(records)
-          .filter((r) => r.sha)
-          .map((r) => r.subject || unitById[r.unit]?.title),
-        // the titles of the PRs of an earlier run, whose commits may have no trailer any more
-        ...Object.values(args.donePrs || {}).flatMap((p) => p.commits.map((c) => c.message)),
-        ...(resume && resume.subject ? [resume.subject] : []),
-      ]),
-    ].sort(),
-    known: [
-      ...new Set([
-        ...Object.values(records)
-          .filter((r) => r.sha)
-          .map((r) => r.unit),
-        ...Object.values(args.donePrs || {}).flatMap((p) => p.commits.map((c) => c.unit)),
-        ...(resume ? [u.id] : []),
-      ]),
-    ].sort(),
-    standardsPaths: P.standardsCommitPaths,
-  });
+  const checks = lineChecks(u);
+  const resume = checks.resume();
   const history = (label: string) =>
     unitCommit(label, "Implement", `history ${wtOf(line)}`, {
-      base: startBase(),
-      head: recHead(),
-      ...named(),
+      base: checks.startBase(),
+      head: checks.recHead(),
+      ...checks.named(),
     });
-  const commitOf = (id: string) => ({
-    unit: id,
-    old: records[id].sha,
-    subject: records[id].subject || unitById[id]?.title,
-  });
-  // what verify reads: the units of this line before this one, and those of other lines it holds
-  const lineInput = (more: string[]) => {
-    const own = [
-      ...recordedBefore(lane, u.id).map(commitOf),
-      ...(resume ? [{ unit: u.id, old: resume.sha, subject: resume.subject }] : []),
-    ];
-    const contains = [...new Set(more)]
-      .filter((n) => records[n]?.sha && !own.some((o) => o.unit === n))
-      .map(commitOf);
-    return { base: startBase(), head: recHead(), units: own, contains, ...named() };
-  };
-  const branch = () => `lane/${args.version}/${wtOf(line).split("/").pop()}`;
-  const verifyLine = (label: string, input: unknown) =>
-    unitCommit(label, "Implement", `verify ${wtOf(line)} ${branch()}`, input);
-  // takes the commits that a recovery wrote as the record of the line
-  const adopt = (v: Awaited<ReturnType<typeof verifyLine>>) => {
-    snapshot(u.id, lane);
-    for (const x of v.units || []) {
-      if (records[x.unit]) records[x.unit].sha = x.new;
-      if (resume && x.unit === u.id) resume.sha = x.new;
-    }
-    if (v.below) baseOf[line] = v.below;
-    for (const id of v.holds || [])
-      if (unitById[id] && lineOf(unitById[id]) !== line) coveredOf(line).add(id);
-  };
   const h = await history(`history ${u.id}`);
   if (!h.ok) {
-    const input = () => lineInput([...coveredOf(line)]);
+    const input = () => checks.input([...coveredOf(line)], true);
     const { v, said } = await recoverUntil(
       (errors) => ({
         event: "unexpected git history",
@@ -363,14 +309,14 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
         phase: "Implement",
         design: u.design,
         what: `before ${u.id} started: ${errors.join("; ")}`,
-        accepts: `HEAD is ${recHead()}. Or, when the commits had to be written again: the worktree is clean and on ${branch()}, every commit of ${startBase()}..HEAD is the commit of a unit (its Round-Unit trailer), and it holds those of ${JSON.stringify([...input().units, ...input().contains])} in their order, the last of "units" at HEAD.`,
+        accepts: `HEAD is ${checks.recHead()}. Or, when the commits had to be written again: the worktree is clean and on ${checks.branch()}, every commit of ${checks.startBase()}..HEAD is the commit of a unit (its Round-Unit trailer), and it holds those of ${JSON.stringify([...input().units, ...input().contains])} in their order, the last of "units" at HEAD.`,
       }),
       async (r, again) => {
         const same = await history(`history ${u.id} ${again}`);
         if (same.ok) return same;
-        const written = await verifyLine(`verify ${u.id}`, input());
+        const written = await checks.verify(input());
         if (written.ok && r?.ok) {
-          adopt(written);
+          checks.adopt(written);
           return written;
         }
         return { ...same, errors: [...same.errors, ...written.errors] };
@@ -417,8 +363,13 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
       return finish({ unit: u.id, failed: true, stopped: true });
     };
     if ((repairs[u.id] || 0) >= MAX_REPAIRS)
-      return stop("but the lane was repaired twice already for this unit, so it stops");
+      return stop(
+        "but the lane was repaired twice already for this unit (repairs and last chances together), so it stops",
+      );
     repairs[u.id] = (repairs[u.id] || 0) + 1;
+    // a unit that resumed after its commit loses that commit with the repair: it is saved with the
+    // commits after the one below it
+    const below = resume ? checks.input([], false).head : resetTo;
     const sv = await rescue(
       {
         wt: wtOf(line),
@@ -430,49 +381,32 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
         lane,
         event: "repair: save the edits",
       },
-      resetTo,
+      below,
     );
     if (!sv || !sv.ok)
       return stop(
         `and the edits could not be saved and taken out (${sv ? sv.note : "no answer"}), so the lane stops`,
       );
-    // the head moves with a repair, so the recorded one is not asked for
-    const { head: _, ...input } = lineInput(c.contains || []);
-    const { units: own, contains } = input;
-    const failed = { ok: false, errors: [] as string[] };
-    const { v, said } = await recoverUntil(
-      (errors) => ({
-        event: "repair",
-        unit: u.id,
-        lane,
-        wt: wtOf(line),
-        phase: "Implement",
-        design: u.design,
-        what: `${what}. The decision agent chose repair: ${c.repair} (${c.reason})${errors.length ? `. Still wrong: ${errors.join("; ")}` : ""}`,
-        accepts: `the worktree is clean and on ${branch()}; every commit of ${input.base}..HEAD is the commit of a unit; it holds the commits of ${JSON.stringify([...own, ...contains])} (a rebase may give them new shas)${own.length ? `, and HEAD is the commit of ${own[own.length - 1].unit}` : ""}.`,
-      }),
-      async (r) => {
-        const checked = await verifyLine(`verify ${u.id}`, input);
-        if (checked.ok && !r?.ok)
-          return {
-            ...checked,
-            ok: false,
-            errors: ["the recovery agent found that the work cannot go on"],
-          };
-        if (checked.ok) adopt(checked);
-        return checked;
-      },
-      failed,
+    const done = await checks.change(
+      "repair",
+      `${what}. The decision agent chose repair: ${c.repair} (${c.reason})`,
+      // the line may not lose the commits of other lanes that it holds
+      [...coveredOf(line), ...(c.contains || [])],
     );
-    if (!v.ok)
+    if (!done.ok)
       return stop(
-        `and the lane is not repaired, so it stops: ${v.errors.join("; ")}. The recovery agent said: ${said}`,
+        `and the lane is not repaired, so it stops: ${done.errors.join("; ")}. The recovery agent said: ${done.said}`,
       );
     restoreOf[u.id] = sv.note;
     return { unit: u.id, replanned: "repair", saved: sv.note };
   };
   const endUnit = async (c: Consulted, what: string, resetTo: string): Promise<UnitOutcome> => {
     if (c.choice === "repair") return repairUnit(c, what, resetTo);
+    // the recovery role gets the last word before a stop of the decision agent
+    if (c.choice === "stop") {
+      const saved = await lastChance(u, `${what}; the decision agent chose stop: ${c.reason}`);
+      if (saved) return { unit: u.id, replanned: "a recovery in place of a stop", saved };
+    }
     // the rewind saves the edits itself, after the range is drained
     if (c.choice === "rewind") return { unit: u.id, rewind: c };
     if (["defer", "move", "split", "need"].includes(c.choice)) {

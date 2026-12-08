@@ -107,7 +107,8 @@ git, so when the commits of the lane have to change before the work can go on, c
   whose commits the lane must hold afterwards. The recovery role does it, the script checks the lane by git, and the unit
   starts again with its edits. When the check fails the lane stops, and it also stops at the third repair for one unit.
 - **stop**: only when the recovery role cannot restore a state in which the work goes on, or when the next step needs a
-  refused operation. It stops only that lane.
+  refused operation. It stops only that lane, and the recovery role gets a last word first: when it makes the work go on, the
+  unit starts again.
 
 The measure: whether the work meets the requirements of the design (purpose and specification), and which choice is closer
 to DEFAULT.

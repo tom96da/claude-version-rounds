@@ -293,6 +293,12 @@ test("guard passes branches and worktrees of the run's own", async () => {
   expect(r.ok, JSON.stringify(r.errors)).toBe(true);
 });
 
+test("guard refuses a checkout that was switched to another branch", async () => {
+  const { g, check } = await guarded();
+  g("switch", "-q", "main");
+  expect(check().errors.join()).toMatch(/the checkout was switched from lane\/v\/L to main/);
+});
+
 test("guard refuses a moved main", async () => {
   const { g, check } = await guarded();
   g("branch", "-f", "main", "HEAD~0");

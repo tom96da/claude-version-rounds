@@ -122,6 +122,8 @@ export const cleaned = new Set<string>();
 
 /** The lanes held while the PR chain rebases their commits; no unit of them starts. */
 export const held = new Set<string>();
+/** The rewinds that are carried out on a lane, for each lane: the PR chain waits for them. */
+export const rewinding: Record<string, number> = {};
 
 /** The lane of the PR stage. */
 export let stageLane: string | null = ONE_LANE ? lanes[0] : null;
@@ -646,7 +648,11 @@ export async function chainPr(pr: Pr, segs: { lane: string; ids: string[] }[]) {
   const ls = segs.map((s) => s.lane);
   for (const l of ls) held.add(l);
   bump();
-  await until(() => !plan.units.some((v) => ls.includes(v.lane) && running.has(v.id)));
+  await until(
+    () =>
+      !plan.units.some((v) => ls.includes(v.lane) && running.has(v.id)) &&
+      !ls.some((l) => rewinding[l]),
+  );
   const last = ls[ls.length - 1];
   const moved = segs.map((s) => {
     const h = histOf[s.lane].filter((id) => inLane(unitById[id]) && records[id] && records[id].sha);

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { limit, run } from "#core";
+import { copyFor, limit, run, usageStop } from "#core";
 
 import { cleanStep } from "./cleanup.ts";
 import { BASE, DIR, MAX_LANES, MAX_UNITS, REPO, ROOT, FLOW, TOOL } from "./config.ts";
@@ -14,10 +14,12 @@ import {
   coveredOf,
   held,
   integrate,
+  rewinding,
   prIndexOf,
   snaps,
   waitsForPr,
 } from "./integrate.ts";
+import { lastChance } from "./line.ts";
 import {
   ONE_LANE,
   histOf,
@@ -31,7 +33,7 @@ import {
   unitById,
   wtOf,
 } from "./plan.ts";
-import { errText, nextSaveSeq, recover, rewindOf } from "./recovery.ts";
+import { errText, nextSaveSeq, recover, recoverUntil, rewindOf } from "./recovery.ts";
 import { GIT_SCHEMA } from "./schemas.ts";
 import {
   baseOf,
@@ -112,6 +114,46 @@ export function makeWorktree(lane: string, base = BASE) {
     `Work in ${REPO}. When the directory ${wtOf(lane)} exists already as a worktree of the branch lane/${args.version}/${lane}, return ok true at once and run nothing. Otherwise run \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} ${lane} ${base}\` and return ok true when the last line it prints is "worktree ${wtOf(lane)}". It makes a worktree outside the project and runs the worktree setup of the project. Run no other command that changes the repository.`,
     { label: `worktree ${lane}`, role: "runner", exec: true, phase: "Setup", schema: GIT_SCHEMA },
   );
+}
+/**
+ * Makes a worktree, with the recovery role clearing what is in the way when it fails.
+ *
+ * @param lane - the lane
+ * @param line - the lane or line the worktree is for
+ * @param base - the commit the worktree starts at
+ * @returns the reply of the last try
+ */
+export async function sureWorktree(lane: string, line: string, base = BASE) {
+  const make = async () => {
+    const w = await makeWorktree(line, base);
+    return { ok: !!w?.ok, errors: w?.ok ? [] : [w?.note || "no answer"] };
+  };
+  const first = await make();
+  if (first.ok) return first;
+  // a lane has no feedback copy of its own: the first unit of the line stands for it
+  const unit = unitsOf(lane).find((x) => lineOf(x) === line)?.id ?? line;
+  await copyFor(unit, "Setup");
+  // the agent works in the run directory: the checkout of the owner is only named, for git -C
+  try {
+    const { v } = await recoverUntil(
+      (errors) => ({
+        event: "worktree not made",
+        unit,
+        lane,
+        wt: ROOT,
+        phase: "Setup",
+        what: `the worktree ${wtOf(line)} of the branch lane/${args.version}/${line} at ${base} could not be made: ${errors.join("; ")}. The repository is ${REPO}: run git there as git -C ${REPO} worktree ..., and change nothing in its checkout (its files, its HEAD, its branches). Remove what is in the way`,
+        accepts: `the script makes the worktree and the branch again, so neither may be in the way (a worktree of that branch at that path is taken as it is).`,
+      }),
+      make,
+      first,
+    );
+    return v;
+  } catch (e) {
+    // a stop or a refusal inside the recovery stops the lane, not the round
+    if (usageStop()) throw e;
+    return { ...first, errors: [...first.errors, errText(e)] };
+  }
 }
 /**
  * The next unit of a lane that no lane loop has taken up.
@@ -221,6 +263,17 @@ export async function prStage(u: Unit, lane: string) {
  * @returns whether the rewind was carried out
  */
 export async function doRewind(lane: string, u: Unit, c: Consulted | undefined) {
+  // the recovery role works on the lane for a while: no PR chain moves it in that time
+  rewinding[lane] = (rewinding[lane] || 0) + 1;
+  try {
+    return await rewindLane(lane, u, c);
+  } finally {
+    rewinding[lane]--;
+    bump();
+  }
+}
+/** The body of {@link doRewind}. */
+async function rewindLane(lane: string, u: Unit, c: Consulted | undefined) {
   if (!c?.rewind) throw new Error(`rewind: no range is named for ${u.id}`);
   const { target, range } = c.rewind;
   const key = `${target}: ${range.join(", ")}`;
@@ -263,16 +316,21 @@ export async function doRewind(lane: string, u: Unit, c: Consulted | undefined) 
     ),
   ].filter((k) => madeLines.has(k));
   const at = `${DIR}/rescued/rewind-${slug(target)}-${nextSaveSeq()}`;
-  const r = await recover({
+  const asked = {
     event: "rewind",
     unit: u.id,
     lane,
     wt: wtOf(lane),
     phase: "Implement",
     design: (unitById[target] || u).design,
-    what: `the decision agent chose to go back to ${target}: ${c.reason}. The range: ${range.join(", ")}. Save the uncommitted edits (the patch ${at}.patch, the untracked files under ${at}/) and the commits after ${resetTo} (under ${at}/commits), make the reference refs/rounds/${args.version}/rewind/${slug(target)} (git update-ref, not a branch) at the head of lane/${args.version}/${lane}${kids.length ? `, save the commits of the child worktrees ${kids.map(wtOf).join(", ")} under ${at}/commits as well and remove those worktrees and their branches` : ""}, and reset the worktree to ${resetTo}. ok is true only when the head is ${resetTo} and git status --porcelain prints nothing.`,
-  });
-  if (!r || !r.ok) return false;
+    what: `the decision agent chose to go back to ${target}: ${c.reason}. The range: ${range.join(", ")}. Save the uncommitted edits (the patch ${at}.patch, the untracked files under ${at}/) and the commits after ${resetTo} (under ${at}/commits), make the reference refs/rounds/${args.version}/rewind/${slug(target)} (git update-ref, not a branch) at the head of lane/${args.version}/${lane}, only when it does not exist yet (an earlier try of yours made it: then leave it, and the commits it saved, as they are)${kids.length ? `, save the commits of the child worktrees ${kids.map(wtOf).join(", ")} under ${at}/commits as well and remove those worktrees and their branches` : ""}, and reset the worktree to ${resetTo}. ok is true only when the head is ${resetTo} and git status --porcelain prints nothing.`,
+  };
+  const { v: done } = await recoverUntil(
+    () => asked,
+    async (r) => ({ ok: !!r?.ok, errors: r?.ok ? [] : [r?.note || "no answer"] }),
+    { ok: false, errors: [] as string[] },
+  );
+  if (!done.ok) return false;
   rewinds[key] = (rewinds[key] || 0) + 1;
   for (const id of range) {
     delete records[id];
@@ -315,14 +373,18 @@ export async function runLane(lane: string) {
     lines: [...new Set(unitsOf(lane).map(lineOf))],
   };
   try {
-    const ws = await makeWorktree(lane);
+    // a stop or a refusal inside its recovery stops this lane only; the end of the usage ends all
+    const ws = await sureWorktree(lane, lane).catch((e: unknown) => {
+      if (usageStop()) throw e;
+      return { ok: false, errors: [errText(e)] };
+    });
     // a lane whose worktree could not be made stops alone
     st.broken = ws && ws.ok ? null : "(setup)";
     if (st.broken)
       report.stoppedLanes.push({
         lane,
         unit: st.broken,
-        reason: "the worktree of the lane could not be made",
+        reason: `the worktree of the lane could not be made${ws && "errors" in ws && ws.errors.length ? `: ${ws.errors.join("; ")}` : ""}`,
       });
     // A unit's own errors are caught in runLine. One that gets out of it (a failed clean, a PR stage,
     // a rewind that cannot be done) stops the lane and goes to the report, and the other lanes go on.
@@ -428,7 +490,7 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
     if (!st.broken && line !== lane && !madeLines.has(line)) {
       const p = prevInLane[u.id][0];
       const base = (p && records[p] && records[p].sha) || baseOf[lane] || runBase();
-      const w = await makeWorktree(line, base);
+      const w = await sureWorktree(lane, line, base);
       if (w && w.ok) {
         madeLines.add(line);
         baseOf[line] = base;
@@ -477,44 +539,74 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
         });
       }
     } catch (e) {
-      running.delete(u.id);
+      // the unit counts as running until the recovery role has left the lane, so that no PR chain
+      // or rewind moves the lane under it
       if (rewindOf(e)) rewind = rewindOf(e);
       else {
         // a stop from a consultation or the recovery role, a refused operation or a script error
         const msg = errText(e);
-        report.failedUnits.push({ unit: u.id, reason: msg });
-        setDone(u.id, { unit: u.id, failed: true, stopped: true });
-        // an error of the script stops the lane, the recovery role repairs the state, and the lane
-        // goes on when it can
-        let r: Awaited<ReturnType<typeof recover>> = null;
-        if (!/^(stop|refused):/.test(msg))
+        // the recovery role gets the last word before a stop of the decision agent
+        let saved: string | null = null;
+        if (
+          msg.startsWith("stop: the decision agent") &&
+          !(e as { noLastChance?: boolean }).noLastChance
+        )
           try {
-            r = await recover({
-              event: "stopped lane",
-              unit: u.id,
-              lane,
-              wt: wtOf(line),
-              phase: "Implement",
-              design: u.design,
-              what: msg,
-            });
+            saved = await lastChance(unitById[u.id] || u, msg);
           } catch (e2) {
-            report.failedUnits.push({
-              unit: u.id,
-              reason: errText(e2),
-            });
+            if (rewindOf(e2)) rewind = rewindOf(e2);
+            else report.failedUnits.push({ unit: u.id, reason: errText(e2) });
           }
-        if (!r || !r.ok) {
-          report.stoppedLanes.push({ lane, unit: u.id, reason: msg });
-          st.broken = u.id;
-        } else
+        if (saved) {
           report.failures.push({
             stage: u.id,
-            what: `the lane stopped (${msg}); the recovery agent repaired it`,
+            what: `the lane would have stopped (${msg}); the recovery agent repaired it`,
             choice: "recovery",
-            reason: r.note,
+            reason: `the edits are saved in ${saved}`,
           });
+          taken.delete(u.id);
+          bump();
+        } else if (!rewind) {
+          report.failedUnits.push({ unit: u.id, reason: msg });
+          setDone(u.id, { unit: u.id, failed: true, stopped: true });
+          // an error of the script stops the lane, the recovery role repairs the state, and the lane
+          // goes on when it can
+          let r: Awaited<ReturnType<typeof recover>> = null;
+          if (!/^(stop|refused):/.test(msg))
+            try {
+              const asked = {
+                event: "stopped lane",
+                unit: u.id,
+                lane,
+                wt: wtOf(line),
+                phase: "Implement",
+                design: u.design,
+                what: msg,
+              };
+              r = await recover(asked);
+              // a second look, with the stronger model, before the lane stops
+              if (r && !r.ok) r = await recover(asked);
+            } catch (e2) {
+              report.failedUnits.push({
+                unit: u.id,
+                reason: errText(e2),
+              });
+            }
+          if (!r || !r.ok) {
+            report.stoppedLanes.push({ lane, unit: u.id, reason: msg });
+            st.broken = u.id;
+          } else
+            report.failures.push({
+              stage: u.id,
+              what: `the lane stopped (${msg}); the recovery agent repaired it`,
+              choice: "recovery",
+              reason: r.note,
+            });
+        }
       }
+    } finally {
+      running.delete(u.id);
+      bump();
     }
     if (rewind) await rewindOrStop(u, rewind);
     // the recovery of a low disk may answer a rewind too

@@ -128,6 +128,40 @@ describe("a skip whose edits other units need", () => {
     ).toBe(true);
   });
 
+  test("whose deferred unit has no place and gets a stop is not started by a last chance", async () => {
+    const run = await runImplement({
+      rules: [
+        ...dead("impl C-3"),
+        { on: /^consult B-1$/, reply: (c) => consultAnswer(c, { choice: "stop" }) },
+        {
+          on: /^consult /,
+          reply: (c) =>
+            withWays(c, { choice: "skip" }, (deps) =>
+              deps.map((d) => ({
+                unit: d.unit,
+                way:
+                  d.unit === "B-1"
+                    ? "defer"
+                    : ["C-4", "M-0"].includes(d.unit)
+                      ? "skip"
+                      : "continue",
+                missing: "m",
+                instead: "i",
+              })),
+            ),
+        },
+        // a recovery role that finds the git state sound says that the work can go on
+        {
+          on: /^recover B-1 last-chance$/,
+          reply: { ok: true, actions: [], consult: "", note: "" },
+        },
+      ],
+    });
+    expect(labels(run).filter((x) => x === "recover B-1 last-chance")).toEqual([]);
+    expect(labels(run)).not.toContain("impl B-1");
+    expect(run.out?.stoppedLanes.map((l) => l.unit)).toContain("B-1");
+  });
+
   test("whose answers leave dependents without a way defers them by the script", async () => {
     const run = await runImplement({
       rules: [

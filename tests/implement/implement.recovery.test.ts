@@ -17,7 +17,8 @@ import {
   unitJson,
 } from "./facts.ts";
 import { REPO, consultAnswer, removeTemps, runImplement } from "./support.ts";
-import { forkTable } from "./tables.ts";
+import type { Table } from "./support.ts";
+import { forkTable, unit } from "./tables.ts";
 
 afterAll(removeTemps);
 
@@ -198,6 +199,9 @@ describe("an error of the script inside a unit", () => {
     expect(run.out?.stoppedLanes.some((x) => x.lane === "WC" && x.unit === "C-4")).toBe(true);
     expect(labels(run)).not.toContain("impl A-1");
     expect(run.out?.blockedUnits.map((b) => b.unit)).toContain("A-1");
+    expect(
+      run.calls.filter((c) => c.label === "recover C-4 stopped-lane").map((c) => c.model),
+    ).toEqual(["sonnet", "opus"]);
   });
 });
 
@@ -270,7 +274,9 @@ describe("a repair that the decision agent chooses", () => {
     const run = await runImplement({ rules: [blockedImpl([1, 2, 3]), repair] });
     expectEveryImplementCheck(run);
     expect(labels(run).filter((l) => l === "recover A-1 repair")).toHaveLength(2);
-    expect(run.out?.failedUnits.find((f) => f.unit === "A-1")?.reason).toContain("twice already");
+    expect(run.out?.failedUnits.find((f) => f.unit === "A-1")?.reason).toContain(
+      "repairs and last chances together",
+    );
   });
 });
 
@@ -318,5 +324,265 @@ describe("a check that still fails after a recovery", () => {
     expect(recoveries(run)).toHaveLength(1);
     expect(labels(run)).toContain("impl A-1");
     expect(run.out?.stoppedLanes).toEqual([]);
+  });
+});
+
+describe("what a recovery leaves in the record of a lane", () => {
+  const threeUnits = (): Table => ({
+    version: "vmockthree",
+    prs: [{ id: "P1", branch: "feature/m-p1", units: ["L-1", "L-2", "L-3"] }],
+    units: ["L-1", "L-2", "L-3"].map((id) => unit(id, "L")),
+  });
+  const blocked = (id: string, times = [1]): Rule => ({
+    on: new RegExp(`^impl ${id}$`),
+    nth: times,
+    reply: built({ changedPaths: [], blocked: "the lane is wrong" }),
+  });
+  const choose = (id: string, fields: Reply): Rule => ({
+    on: new RegExp(`^consult ${id}`),
+    reply: (c) => consultAnswer(c, { repair: "fix it", contains: [], ...fields }),
+  });
+  const done = (lane: string, id: string) => ({
+    lane,
+    sha: `sha-${id}`,
+    subject: `msg ${id}`,
+    extra: "",
+  });
+
+  test("a repair is held to the commits of other lanes that the line had", async () => {
+    const run = await runImplement({
+      args: { done: { "D-1": done("WD", "D-1") }, covered: { WC: ["D-1"] } },
+      rules: [blocked("A-1"), choose("A-1", { choice: "repair" })],
+    });
+    const input = unitJson(callOf(run, "verify A-1")) as { contains: { unit: string }[] };
+    expect(input.contains.map((c) => c.unit)).toEqual(["D-1"]);
+  });
+
+  test("a unit of the same lane that a fork holds is not taken as one of another lane", async () => {
+    const run = await runImplement({
+      table: forkTable(),
+      args: { done: { "F-1": done("W", "F-1") } },
+      rules: [
+        blocked("F-2", [1, 2]),
+        choose("F-2", { choice: "repair" }),
+        { on: /^verify F-2$/, reply: { ok: true, units: [], holds: ["F-1"], errors: [] } },
+      ],
+    });
+    const second = run.calls.filter((c) => c.label === "verify F-2")[1];
+    expect((unitJson(second) as { contains: unknown[] }).contains).toEqual([]);
+  });
+
+  test("a rewind after a repair goes back to the commits that the repair wrote", async () => {
+    const run = await runImplement({
+      table: threeUnits(),
+      rules: [
+        blocked("L-2"),
+        choose("L-2", { choice: "repair" }),
+        {
+          on: /^verify L-2$/,
+          reply: {
+            ok: true,
+            units: [{ unit: "L-1", new: "sha-L-1-written", subject: "msg L-1" }],
+            holds: ["L-1"],
+            errors: [],
+          },
+        },
+        blocked("L-3"),
+        choose("L-3", { choice: "rewind", target: "L-2" }),
+      ],
+    });
+    expect(promptOf(run, "recover L-3 rewind")).toContain("reset the worktree to sha-L-1-written");
+    // a second try must not move the reference that the first one made
+    expect(promptOf(run, "recover L-3 rewind")).toContain("only when it does not exist yet");
+  });
+
+  test("a rewind that the decision agent chooses at a last chance is carried out", async () => {
+    const run = await runImplement({
+      table: threeUnits(),
+      rules: [
+        { on: /^history L-2$/, nth: [1], reply: { ok: false, errors: ["the head is wrong"] } },
+        { on: /^recover L-2 unexpected-git-history$/, reply: recovered("look at L-1") },
+        { on: /^consult L-2/, nth: [1], reply: (c) => consultAnswer(c, { choice: "stop" }) },
+        { on: /^recover L-2 last-chance$/, nth: [1], reply: recovered("go back to L-1") },
+        choose("L-2", { choice: "rewind", target: "L-1" }),
+      ],
+    });
+    expect(labels(run)).toContain("recover L-2 rewind");
+    expect(run.out?.stoppedLanes).toEqual([]);
+  });
+
+  test("a PR chain waits for a lane while a rewind is carried out on it", async () => {
+    const run = await runImplement({
+      table: {
+        version: "vmockrewind",
+        prs: [
+          { id: "P1", branch: "feature/r-1", units: ["A-1", "B-1"] },
+          { id: "P2", branch: "feature/r-2", units: ["A-2"] },
+        ],
+        units: [unit("A-1", "A"), unit("A-2", "A"), unit("B-1", "B")],
+      },
+      // B-1 finishes the units of P1 while the recovery role goes back on lane A
+      delay: (c) => (c.label === "impl B-1" ? 100 : c.label === "recover A-2 rewind" ? 500 : 1),
+      rules: [
+        { on: /^impl A-2$/, nth: [1], reply: built({ changedPaths: [], blocked: "wrong" }) },
+        choose("A-2", { choice: "rewind", target: "A-1" }),
+      ],
+    });
+    const worked = callOf(run, "recover A-2 rewind");
+    expect(worked).toBeDefined();
+    const chains = run.calls.filter((c) => c.label === "integrate P1");
+    expect(chains.every((c) => c.start > (worked?.end ?? Infinity))).toBe(true);
+  });
+
+  test("a PR chain waits for a lane while the recovery role works on it", async () => {
+    const run = await runImplement({
+      table: {
+        version: "vmockwait",
+        prs: [
+          { id: "P1", branch: "feature/w-1", units: ["A-1", "B-1"] },
+          { id: "P2", branch: "feature/w-2", units: ["A-2"] },
+        ],
+        units: [unit("A-1", "A"), unit("A-2", "A"), unit("B-1", "B")],
+      },
+      // B-1 finishes the units of P1 while the recovery role is still at work on lane A
+      delay: (c) =>
+        c.label === "impl B-1" ? 100 : c.label === "recover A-2 last-chance" ? 500 : 1,
+      rules: [
+        { on: /^history A-2$/, nth: [1], reply: { ok: false, errors: ["the head is wrong"] } },
+        { on: /^recover A-2 unexpected-git-history$/, reply: recovered("look") },
+        { on: /^consult A-2/, nth: [1], reply: (c) => consultAnswer(c, { choice: "stop" }) },
+        { on: /^recover A-2 last-chance$/, reply: recovered("") },
+      ],
+    });
+    const worked = callOf(run, "recover A-2 last-chance");
+    expect(callOf(run, "integrate P1")?.start).toBeGreaterThan(worked?.end ?? Infinity);
+  });
+});
+
+describe("a lane that would stop goes to the recovery role first", () => {
+  type Run = Awaited<ReturnType<typeof runImplement>>;
+  const callsOf = (run: Run, label: RegExp) => run.calls.filter((c) => label.test(c.label));
+  const stopped = (run: Run) => run.out?.stoppedLanes.map((l) => l.unit);
+  const blockedOnce: Rule = {
+    on: /^impl A-1$/,
+    nth: [1],
+    reply: built({ changedPaths: [], blocked: "the lane has the wrong base" }),
+  };
+  const choose = (choice: string): Rule => ({
+    on: /^consult A-1/,
+    reply: (c) => consultAnswer(c, { choice, repair: "fix it", contains: [] }),
+  });
+  const lastChance: Rule = { on: /^recover A-1 last-chance$/, reply: recovered("") };
+
+  test("and the unit starts again when it can repair what a stop of the decision agent left", async () => {
+    const run = await runImplement({ rules: [blockedOnce, choose("stop"), lastChance] });
+    expectEveryImplementCheck(run);
+    const all = labels(run);
+    expect(all.indexOf("verify A-1")).toBeGreaterThan(all.indexOf("recover A-1 last-chance"));
+    expect(all.filter((l) => l === "impl A-1")).toHaveLength(2);
+    expect(stopped(run)).toEqual([]);
+    expect(run.out?.failedUnits).toEqual([]);
+  });
+
+  test("and stops after two tries when it cannot", async () => {
+    const run = await runImplement({ rules: [blockedOnce, choose("stop")] });
+    expectEveryImplementCheck(run);
+    expect(callsOf(run, /^recover A-1 last-chance$/).map((c) => c.model)).toEqual([
+      "sonnet",
+      "opus",
+    ]);
+    expect(stopped(run)).toContain("A-1");
+    // the edits may be out of the worktree already: the report says where they would be
+    expect(run.out?.failures.some((f) => /rescued\/A-1-stop-\d+\.patch/.test(f.what))).toBe(true);
+    // a second try must not write over what a first one saved
+    expect(callsOf(run, /^recover A-1 last-chance$/)[1]?.prompt).toContain(
+      "only when that file does not exist",
+    );
+  });
+
+  test("also for a stop that is thrown out of the unit", async () => {
+    const run = await runImplement({
+      rules: [
+        { on: /^history A-1$/, reply: { ok: false, errors: ["the head is wrong"] } },
+        { on: /^recover A-1 unexpected-git-history$/, reply: recovered("move A-1") },
+        { on: /^consult A-1/, nth: [1], reply: (c) => consultAnswer(c, { choice: "stop" }) },
+        lastChance,
+      ],
+    });
+    expect(callsOf(run, /^recover A-1 last-chance$/)).toHaveLength(1);
+    expect(stopped(run)).toEqual([]);
+  });
+
+  test("saves edits a second time with Opus when the first save fails", async () => {
+    const run = await runImplement({
+      rules: [
+        blockedOnce,
+        choose("skip"),
+        { on: /^discard /, reply: { ok: false, note: "the patch could not be written" } },
+      ],
+    });
+    expect(callsOf(run, /^discard /).map((c) => c.model)).toEqual(["sonnet", "opus"]);
+  });
+
+  test("makes a worktree again after it repaired what was in the way", async () => {
+    const run = await runImplement({
+      rules: [{ on: /^worktree WA$/, nth: [1], reply: { ok: false, note: "the path is taken" } }],
+    });
+    expectEveryImplementCheck(run);
+    // a lane has no feedback copy of its own: the call is made for its first unit
+    expect(callsOf(run, /^recover A-2 worktree-not-made$/)).toHaveLength(1);
+    expect(stopped(run)).toEqual([]);
+  });
+
+  test("stops only that lane when the recovery of its worktree is stopped or refused", async () => {
+    const run = await runImplement({
+      rules: [
+        { on: /^worktree WA$/, reply: { ok: false, note: "the path is taken" } },
+        { on: /^recover A-2 worktree-not-made$/, reply: recovered("A-2 is not needed") },
+        { on: /^consult A-2/, reply: (c) => consultAnswer(c, { choice: "stop" }) },
+      ],
+    });
+    expect(run.out?.stoppedLanes.map((l) => l.lane)).toContain("WA");
+    const refused = await runImplement({
+      rules: [
+        { on: /^worktree WA$/, reply: { ok: false, note: "the path is taken" } },
+        {
+          on: /^guard recover A-2 worktree-not-made$/,
+          reply: { ok: false, errors: ["main moved"] },
+        },
+      ],
+    });
+    expect(refused.out?.refusedOperations).toHaveLength(1);
+    expect(refused.out?.stoppedLanes.map((l) => l.lane)).toContain("WA");
+  });
+
+  test("works outside the checkout of the owner when it clears the way for a worktree", async () => {
+    const run = await runImplement({
+      rules: [{ on: /^worktree WA$/, nth: [1], reply: { ok: false, note: "the path is taken" } }],
+    });
+    const prompt = promptOf(run, "recover A-2 worktree-not-made");
+    expect(prompt).toMatch(/^Work in the worktree \/tmp\//);
+    expect(prompt).toMatch(/git -C \S*fixtures worktree/);
+  });
+
+  test("gives a unit resumed at review a repair that does not ask for the commit it took out", async () => {
+    const run = await runImplement({
+      args: {
+        done: {
+          "A-1": { lane: "WA", sha: "sha-A-1", subject: "msg A-1", extra: "", at: "review" },
+        },
+      },
+      rules: [
+        { on: /^tip A-1/, nth: [1, 2], reply: { ok: false, note: "", detail: ["x"] } },
+        choose("repair"),
+      ],
+    });
+    const input = unitJson(callOf(run, "verify A-1")) as { units: { unit: string }[] };
+    expect(input.units.map((u) => u.unit)).not.toContain("A-1");
+    // its commit leaves the line with the repair, so it is saved and put back like its edits
+    expect(callsOf(run, /^discard A-1-repair/)[0]?.prompt).toMatch(/the commits after \S+ under/);
+    expect(promptOf(run, "restore A-1")).toContain("/commits");
+    expect(labels(run)).toContain("impl A-1");
+    expect(stopped(run)).toEqual([]);
   });
 });

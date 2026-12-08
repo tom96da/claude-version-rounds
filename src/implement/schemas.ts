@@ -227,6 +227,7 @@ export const UNIT_TOOL_SCHEMA = toolSchema({
       branches: { type: "object", additionalProperties: STR },
       worktrees: STRS,
       remote: STR,
+      checkout: STR,
     },
     required: ["branches", "worktrees", "remote"],
   },

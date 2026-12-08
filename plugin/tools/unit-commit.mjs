@@ -282,10 +282,12 @@ function guard() {
 	const branches = Object.fromEntries(git("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads").split("\n").filter(Boolean).map((l) => l.split(" ")));
 	const worktrees = git("worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
 	const remote = createHash("sha256").update(tryGit("ls-remote", "origin") ?? "(no remote)").digest("hex");
+	const checkout = tryGit("symbolic-ref", "-q", "HEAD") ?? "(detached)";
 	const now = {
 		branches,
 		worktrees,
-		remote
+		remote,
+		checkout
 	};
 	if (!a.start) out({ snapshot: now });
 	const own = a.own || {};
@@ -297,6 +299,7 @@ function guard() {
 	for (const w of s.worktrees || []) if (!ownWt(w) && !worktrees.includes(w)) errors.push(`the worktree ${w} was removed`);
 	for (const w of worktrees) if (!ownWt(w) && !(s.worktrees || []).includes(w)) errors.push(`the worktree ${w} was made outside the run`);
 	if (remote !== s.remote) errors.push("git ls-remote origin differs from the start of the run");
+	if (s.checkout !== void 0 && checkout !== s.checkout) errors.push(`the checkout was switched from ${s.checkout.replace("refs/heads/", "")} to ${checkout.replace("refs/heads/", "")}`);
 	out({});
 }
 function point() {
