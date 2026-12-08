@@ -75,6 +75,8 @@ interface Report {
    * rewritten the commit, its subject too).
    */
   covered: Record<string, string[]>;
+  /** The fork lines whose finished units are on their lane: their join ran. */
+  joined: string[];
   /** The fork lines whose branch exists: the round removes the lines it made, at its end. */
   madeLines: string[];
   /**
@@ -348,6 +350,14 @@ for (const line of lineNames) {
   if (held.length) covered[line] = held;
 }
 
+// the fork lines whose join ran, whether or not the unit that joins them finished
+const joined = lineNames.filter((line) => {
+  const ids = Object.keys(done).filter((id) => lineOfUnit(byId.get(id)!) === line);
+  const onItsLane = (id: string) =>
+    (onLane.get(byId.get(id)!.lane) ?? []).some((c) => c.sha === done[id]!.sha);
+  return line.includes("+") && ids.length > 0 && ids.every(onItsLane);
+});
+
 // the fork lines that exist, and the commit each lane sits on below its own commits
 const madeLines = lineNames.filter(
   (l) => l.includes("+") && tryGit("rev-parse", "--verify", `lane/${table.version}/${l}`) !== null,
@@ -391,5 +401,14 @@ for (const pr of prs.slice(0, -1)) {
 }
 
 console.log(
-  JSON.stringify({ done, donePrs, covered, madeLines, baseOf, unfinished, notes } satisfies Report),
+  JSON.stringify({
+    done,
+    donePrs,
+    covered,
+    joined,
+    madeLines,
+    baseOf,
+    unfinished,
+    notes,
+  } satisfies Report),
 );

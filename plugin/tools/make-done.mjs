@@ -194,6 +194,11 @@ for (const line of lineNames) {
 	const held = Object.entries(done).filter(([id]) => byId.get(id)?.kind === "commit" && byId.get(id)?.lane !== lane).filter(([id, d]) => inPr.has(id) || named.has(id) || tryGit("merge-base", "--is-ancestor", d.sha, head) !== null || subjects.has(d.subject)).map(([id]) => id);
 	if (held.length) covered[line] = held;
 }
+const joined = lineNames.filter((line) => {
+	const ids = Object.keys(done).filter((id) => lineOfUnit(byId.get(id)) === line);
+	const onItsLane = (id) => (onLane.get(byId.get(id).lane) ?? []).some((c) => c.sha === done[id].sha);
+	return line.includes("+") && ids.length > 0 && ids.every(onItsLane);
+});
 const madeLines = lineNames.filter((l) => l.includes("+") && tryGit("rev-parse", "--verify", `lane/${table.version}/${l}`) !== null);
 const baseOf = {};
 const baseSha = tryGit("rev-parse", "--verify", base);
@@ -230,6 +235,7 @@ console.log(JSON.stringify({
 	done,
 	donePrs,
 	covered,
+	joined,
 	madeLines,
 	baseOf,
 	unfinished,

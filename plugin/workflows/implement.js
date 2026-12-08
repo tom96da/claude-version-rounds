@@ -1034,14 +1034,14 @@ function derive() {
 	histOf = {};
 	for (const l of lanes) {
 		const out = [];
-		const add = (k) => {
-			for (const v of plan.units) if (branchKey(v) === k && !out.includes(v.id)) out.push(v.id);
+		const add = (keys) => {
+			for (const v of plan.units) if (keys.has(branchKey(v)) && !out.includes(v.id)) out.push(v.id);
 		};
 		for (const v of plan.units.filter((x) => x.lane === l && !branchKey(x))) {
-			for (const n of v.needs) if (unitById[n] && unitById[n].lane === l && branchKey(unitById[n])) add(branchKey(unitById[n]));
+			add(new Set(v.needs.filter((n) => unitById[n] && unitById[n].lane === l && branchKey(unitById[n])).map((n) => branchKey(unitById[n]))));
 			out.push(v.id);
 		}
-		for (const v of plan.units) if (v.lane === l && branchKey(v)) add(branchKey(v));
+		for (const v of plan.units) if (v.lane === l && branchKey(v)) add(/* @__PURE__ */ new Set([branchKey(v)]));
 		histOf[l] = out;
 	}
 	topoIndex = {};
@@ -5550,6 +5550,7 @@ async function round() {
 			if (v && v.lane === u.lane && v.branch !== void 0) joined.add(lineOf(v));
 		}
 	}
+	for (const line of input.joined || []) joined.add(line);
 	for (const [line, ids] of Object.entries(input.covered || {})) for (const id of ids) coveredOf(line).add(id);
 	for (const line of input.madeLines || []) madeLines.add(line);
 	Object.assign(baseOf, input.baseOf || {});

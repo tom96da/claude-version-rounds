@@ -56,9 +56,9 @@ the run left.
    transcript directory that `Workflow` returned, and the `<outDir>/impl-done.json` of the last resume.
 2. Run `node ${CLAUDE_PLUGIN_ROOT}/tools/make-done.mjs <outDir>/units.json <root> --base <base>
    --journal <journal>... [--done <outDir>/impl-done.json]`. It changes nothing. It prints `done`,
-   `donePrs`, `covered`, `madeLines` and `baseOf` (what each means is in `docs/inputs.md`,
+   `donePrs`, `covered`, `joined`, `madeLines` and `baseOf` (what each means is in `docs/inputs.md`,
    "Resuming"), the `unfinished` lanes and its `notes`.
-3. Write the five keys to `<outDir>/impl-done.json` and into `impl-args.json`. Keep each `extra` as
+3. Write the six keys to `<outDir>/impl-done.json` and into `impl-args.json`. Keep each `extra` as
    the tool leaves it, unless a note says a submodule commit sits below the unit's commit: then set
    it to `<parent>..<last of those commits>`.
 4. A lane in `unfinished` holds commits above its last finished or resumable unit (a unit with `at`

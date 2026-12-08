@@ -87,21 +87,25 @@ export function derive() {
         if (k && !prevInLane[u.id].includes(tip[k])) prevInLane[u.id].push(tip[k]);
       }
   // the order of the commits of each lane, which check-units.mjs uses too: the units without a
-  // branch in the order of the plan, and before a join the units of the branches it joins, whose
-  // commits are cherry-picked into the lane there
+  // branch in the order of the plan, and before a join the units of the branches it joins in the
+  // order of the plan, as the join cherry-picks them into the lane there
   histOf = {};
   for (const l of lanes) {
     const out: string[] = [];
-    const add = (k: string | null) => {
-      for (const v of plan.units) if (branchKey(v) === k && !out.includes(v.id)) out.push(v.id);
+    const add = (keys: Set<string | null>) => {
+      for (const v of plan.units) if (keys.has(branchKey(v)) && !out.includes(v.id)) out.push(v.id);
     };
     for (const v of plan.units.filter((x) => x.lane === l && !branchKey(x))) {
-      for (const n of v.needs)
-        if (unitById[n] && unitById[n].lane === l && branchKey(unitById[n]))
-          add(branchKey(unitById[n]));
+      add(
+        new Set(
+          v.needs
+            .filter((n) => unitById[n] && unitById[n].lane === l && branchKey(unitById[n]))
+            .map((n) => branchKey(unitById[n])),
+        ),
+      );
       out.push(v.id);
     }
-    for (const v of plan.units) if (v.lane === l && branchKey(v)) add(branchKey(v));
+    for (const v of plan.units) if (v.lane === l && branchKey(v)) add(new Set([branchKey(v)]));
     histOf[l] = out;
   }
   // dependency order of all units

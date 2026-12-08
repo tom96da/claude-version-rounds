@@ -164,6 +164,8 @@ export interface ImplementArgs {
    * does not integrate them again.
    */
   covered?: Record<string, string[]>;
+  /** The fork lines whose join ran in an earlier run (read from git by `tools/make-done.mjs`). */
+  joined?: string[];
   /** The fork lines that exist already, which the last cleanup removes with the others. */
   madeLines?: string[];
   /**

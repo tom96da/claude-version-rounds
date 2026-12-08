@@ -159,14 +159,14 @@ for (const [k, last] of lastOfBranch) {
 const histOf = /* @__PURE__ */ new Map();
 for (const [lane] of laneIndex) {
 	const out = [];
-	const add = (k) => {
-		for (const v of t.units) if (branchOf(v) === k && !out.includes(v.id)) out.push(v.id);
+	const add = (keys) => {
+		for (const v of t.units) if (keys.has(branchOf(v)) && !out.includes(v.id)) out.push(v.id);
 	};
 	for (const v of t.units.filter((x) => x.lane === lane && !branchOf(x))) {
-		for (const n of v.needs) if (byId.has(n) && byId.get(n).lane === lane && branchOf(byId.get(n))) add(branchOf(byId.get(n)));
+		add(new Set(v.needs.filter((n) => byId.has(n) && byId.get(n).lane === lane && branchOf(byId.get(n))).map((n) => branchOf(byId.get(n)))));
 		out.push(v.id);
 	}
-	for (const v of t.units) if (v.lane === lane && branchOf(v)) add(branchOf(v));
+	for (const v of t.units) if (v.lane === lane && branchOf(v)) add(/* @__PURE__ */ new Set([branchOf(v)]));
 	histOf.set(lane, out);
 }
 const laneStart = new Map([...laneIndex.keys()].map((l, i) => [l, i]));

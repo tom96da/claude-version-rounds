@@ -125,6 +125,8 @@ async function round() {
       if (v && v.lane === u.lane && v.branch !== undefined) joined.add(lineOf(v));
     }
   }
+  // a join may have run although the unit that joins did not finish: the input reads it from git
+  for (const line of args.joined || []) joined.add(line);
   // the lines hold the commits of other lanes that an earlier run brought in (the input reads them
   // from git), so the first unit of a line does not integrate them again
   for (const [line, ids] of Object.entries(args.covered || {}))

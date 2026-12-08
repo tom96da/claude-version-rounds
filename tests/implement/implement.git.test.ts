@@ -13,7 +13,7 @@ import type { Options } from "./checks.ts";
 import { firstOfEach, labels, promptOf, reviewed } from "./facts.ts";
 import { output, removeTemps, runImplement, sh, toolReply } from "./support.ts";
 import type { ImplementContext, ImplementRun, ImplementScenario, Table } from "./support.ts";
-import { oneForkTable, oneLaneTable } from "./tables.ts";
+import { oneForkTable, oneLaneTable, twoForkTable } from "./tables.ts";
 
 afterAll(removeTemps);
 
@@ -877,6 +877,18 @@ test("a fork on one lane is joined by cherry-picks in the order of the PR", asyn
       () => false,
     ),
   ).toBe(false);
+});
+
+test("forks that the needs of a join name in another order are joined in the order of the table", async () => {
+  const run = await runImplement({
+    table: twoForkTable(),
+    rules: (ctx) => gitRules(ctx),
+    before: initLane,
+  });
+  expectEveryImplementCheck(run);
+  expect(run.out?.failedUnits).toEqual([]);
+  expect(run.out?.prs.map((p) => p.integrated)).toEqual([true, true]);
+  expect(labels(run).filter((l) => l.startsWith("recover "))).toEqual([]);
 });
 
 test("a whole stage whose worktree cannot be detached does not run", async () => {

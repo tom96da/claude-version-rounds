@@ -237,20 +237,24 @@ for (const [k, last] of lastOfBranch) {
   if (!joined) err(`the branch ${byId.get(last)!.branch} of lane ${lane} is joined by no unit`);
 }
 // The order of the commits of a lane is the units without a branch in the table order, and before
-// a join the units of the branches it joins, whose commits are cherry-picked into the lane there.
+// a join the units of the branches it joins in the table order, as the join cherry-picks them.
 const histOf = new Map<string, string[]>();
 for (const [lane] of laneIndex) {
   const out: string[] = [];
-  const add = (k: string | null) => {
-    for (const v of t.units) if (branchOf(v) === k && !out.includes(v.id)) out.push(v.id);
+  const add = (keys: Set<string | null>) => {
+    for (const v of t.units) if (keys.has(branchOf(v)) && !out.includes(v.id)) out.push(v.id);
   };
   for (const v of t.units.filter((x) => x.lane === lane && !branchOf(x))) {
-    for (const n of v.needs)
-      if (byId.has(n) && byId.get(n)!.lane === lane && branchOf(byId.get(n)!))
-        add(branchOf(byId.get(n)!));
+    add(
+      new Set(
+        v.needs
+          .filter((n) => byId.has(n) && byId.get(n)!.lane === lane && branchOf(byId.get(n)!))
+          .map((n) => branchOf(byId.get(n)!)),
+      ),
+    );
     out.push(v.id);
   }
-  for (const v of t.units) if (v.lane === lane && branchOf(v)) add(branchOf(v));
+  for (const v of t.units) if (v.lane === lane && branchOf(v)) add(new Set([branchOf(v)]));
   histOf.set(lane, out);
 }
 // The lanes start in the order of their first unit in the table, and that order is topological, so

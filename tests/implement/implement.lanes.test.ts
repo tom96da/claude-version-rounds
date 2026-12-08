@@ -12,6 +12,7 @@ import type { ImplementRun } from "./support.ts";
 import {
   forkOfCrossLaneTable,
   forkTable,
+  oneForkTable,
   planTable,
   queueTable,
   startedTable,
@@ -470,6 +471,24 @@ test("a resume keeps the fork units of a join that an earlier run made", async (
   expectEveryImplementCheck(run);
   const remap = unitJson(callOf(run, "remap PR1 W")) as { units: Array<{ unit: string }> };
   expect(remap.units.map((u) => u.unit).sort()).toEqual(["F-1", "F-2", "F-3", "F-4", "F-5"]);
+});
+
+test("a resume takes a fork that was joined before its join unit finished as joined", async () => {
+  const done = (id: string, sha: string) => ({ lane: "L", sha, subject: `msg ${id}`, extra: "" });
+  const run = await runImplement({
+    table: oneForkTable(),
+    args: {
+      done: {
+        "L-1": done("L-1", "sha-L-1"),
+        "L-3": done("L-3", "sha-L-3"),
+        "L-2": done("L-2", "sha-L-2-joined"),
+      },
+      joined: ["L+x"],
+    },
+  });
+  expectEveryImplementCheck(run);
+  expect(labels(run)).not.toContain("integrate L-4 join");
+  expect((unitJson(callOf(run, "history L-4")) as { head: string }).head).toBe("sha-L-2-joined");
 });
 
 describe("a resume of a lane that an earlier run rebased onto other lanes", () => {

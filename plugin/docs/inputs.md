@@ -82,6 +82,7 @@ journals and the lane branches (the skill describes the steps). The keys go into
 | `done` | `{unit: {lane, sha, subject, extra, at?}}` | commit units that have a commit, which are not run again (a `measure` or `task` unit runs again); `at` (`review`, `checks`, `record`) runs the unit from that step, its commit being the head of its lane |
 | `donePrs` | `{pr: {commits: [{unit, sha, message}]}}` | PRs built and reviewed, taken as they are; never the last PR |
 | `covered` | `{line: [unit]}` | units of other lanes that a line holds already, so they are not integrated again |
+| `joined` | `[line]` | fork lines whose commits are on their lane already, so they are not joined again |
 | `madeLines` | `[line]` | fork lines that exist, so the last cleanup removes them |
 | `baseOf` | `{lane: sha}` | the commit a rebased lane sits on, which its history is checked from |
 

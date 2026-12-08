@@ -192,3 +192,20 @@ export const twoLinesTable = (): Table => ({
   prs: [{ id: "PR1", branch: "feature/two-lines", units: ["B-1", "C-1", "A-1"] }],
   units: [unit("B-1", "WB"), unit("C-1", "WC"), unit("A-1", "WA", { needs: ["B-1", "C-1"] })],
 });
+
+/** One lane with two forks, L-2 on x and L-3 on y, joined by L-4 whose needs name y first. */
+export const twoForkTable = (): Table => ({
+  version: "vmock2fork",
+  prs: [
+    { id: "P1", branch: "feature/m-p1", units: ["L-1", "L-2", "L-3", "L-4"] },
+    { id: "P2", branch: "feature/m-p2", units: ["L-5"] },
+  ],
+  units: [1, 2, 3, 4, 5].map((i) =>
+    unit(`L-${i}`, "L", {
+      needs: i === 4 ? ["L-3", "L-2"] : [],
+      ...(i === 2 ? { branch: "x" } : i === 3 ? { branch: "y" } : {}),
+      title: `refactor(node): step ${i}`,
+      files: [`mods/c${i}/src/lib.rs`],
+    }),
+  ),
+});

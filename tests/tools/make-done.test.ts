@@ -208,3 +208,28 @@ test("a commit is found by the unit of its trailer, whatever its subject is", as
   ) as Report;
   expect(r.done["B-1"]).toMatchObject({ sha: head, subject: "another title" });
 });
+
+test("a fork whose commits are on its lane is listed as joined, one that is not is left out", async () => {
+  git("switch", "-q", "-c", "lane/v/W3", "main");
+  git("commit", "-q", "--allow-empty", "-m", "on x\n\nRound-Unit: C-2");
+  git("switch", "-q", "-c", "lane/v/W3+y", "main");
+  git("commit", "-q", "--allow-empty", "-m", "on y\n\nRound-Unit: C-3");
+  git("switch", "-q", "main");
+  const table = path.join(dir, "units-join.json");
+  const fork = (id: string, branch: string) => ({ ...unit(id, id), lane: "W3", branch });
+  await fs.writeFile(
+    table,
+    JSON.stringify({ version: "v", units: [fork("C-2", "x"), fork("C-3", "y")] }),
+  );
+  const file = path.join(dir, "j-join.jsonl");
+  await fs.writeFile(
+    file,
+    [...steps("C-2", "on x", true), ...steps("C-3", "on y", true)]
+      .map((l) => JSON.stringify(l))
+      .join("\n"),
+  );
+  const r = JSON.parse(
+    execFileSync("node", [TOOL, table, repo, "--journal", file], { encoding: "utf8" }),
+  ) as { joined: string[] };
+  expect(r.joined).toEqual(["W3+x"]);
+});
