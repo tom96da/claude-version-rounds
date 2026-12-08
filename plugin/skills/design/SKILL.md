@@ -11,8 +11,8 @@ conversation has not named the place of the version's `designs.json`, ask the us
 
 ## Inputs
 
-`${CLAUDE_PLUGIN_ROOT}/docs/inputs.md` describes every file and key, and `docs/reading.md` what
-each role reads. The round needs the project
+`${CLAUDE_PLUGIN_ROOT}/docs/inputs.md` describes every file and key, `docs/reading.md` what
+each role reads, and `docs/models.md` the model each role runs on. The round needs the project
 file, the rules file, and in the artifact directory `PLAN.md`, `designs.json` and `FEEDBACK.md`.
 The plan says what each feature must do and how it is to be realized, with a chapter for each
 design (`chapter` in `designs.json`): report a missing `PLAN.md` and stop. There is no goal file
