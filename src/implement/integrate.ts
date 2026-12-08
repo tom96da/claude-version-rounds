@@ -682,8 +682,9 @@ export async function chainPr(pr: Pr, segs: { lane: string; ids: string[] }[]) {
 }
 
 /**
- * Takes a PR of an earlier run as built: its branch is the base of the PR above it, and the lanes
- * hold the PRs up to it.
+ * Takes a PR of an earlier run as built: its branch is the base of the PR above it. What the lanes
+ * hold is the input's `covered`, which is read from git; an input without it takes every lane to
+ * hold the PRs up to this one.
  *
  * @param pr - the PR
  * @param index - the index of the PR in the plan
@@ -696,7 +697,7 @@ export function adoptPr(
 ) {
   prStarted.add(pr.id);
   const upTo = plan.prs.slice(0, index + 1).flatMap((p) => p.units);
-  for (const l of lanes) covered[l] = new Set(upTo);
+  if (!args.covered) for (const l of lanes) covered[l] = new Set(upTo);
   prevBranch = pr.branch;
   prevRed = [];
   prOutcome[index] = "built";

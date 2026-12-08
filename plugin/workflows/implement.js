@@ -4026,7 +4026,7 @@ async function chainPr(pr, segs) {
 function adoptPr(pr, index, commits) {
 	prStarted.add(pr.id);
 	const upTo = plan.prs.slice(0, index + 1).flatMap((p) => p.units);
-	for (const l of lanes) covered[l] = new Set(upTo);
+	if (!input.covered) for (const l of lanes) covered[l] = new Set(upTo);
 	prevBranch = pr.branch;
 	prevRed = [];
 	prOutcome[index] = "built";

@@ -479,8 +479,16 @@ describe("a resume of a lane that an earlier run rebased onto other lanes", () =
     subject: `msg ${id}`,
     extra: "",
   });
+  /** The PRs of the plan table that an earlier run built, with the commits of their units. */
+  const donePrs = (prs: Record<string, string[]>) =>
+    Object.fromEntries(
+      Object.entries(prs).map(([pr, ids]) => [
+        pr,
+        { commits: ids.map((id) => ({ unit: id, sha: `sha-${id}`, message: `msg ${id}` })) },
+      ]),
+    );
   /** W3 was rebased onto the commits of W1 (R-1 needs P-4); only R-2 is left. */
-  const resume = (covered?: Record<string, string[]>) =>
+  const resume = (covered?: Record<string, string[]>, prs?: Record<string, string[]>) =>
     runImplement({
       table: planTable(),
       args: {
@@ -494,6 +502,7 @@ describe("a resume of a lane that an earlier run rebased onto other lanes", () =
           "R-1": done("R-1", "W3"),
         },
         ...(covered ? { covered } : {}),
+        ...(prs ? { donePrs: donePrs(prs) } : {}),
       },
     });
 
@@ -506,6 +515,19 @@ describe("a resume of a lane that an earlier run rebased onto other lanes", () =
 
   test("integrates them again without what the input says the line holds", async () => {
     const run = await resume();
+    expectEveryImplementCheck(run);
+    expect(labels(run)).toContain("integrate R-2 rebase");
+  });
+
+  test("keeps what the input says the line holds when a PR below was built", async () => {
+    const run = await resume({ W3: ["P-1", "P-2", "P-3", "P-4"] }, { PR1: ["P-1", "P-2"] });
+    expectEveryImplementCheck(run);
+    expect(labels(run)).toContain("impl R-2");
+    expect(labels(run)).not.toContain("integrate R-2 rebase");
+  });
+
+  test("does not take a built PR as held by a line that the input does not name", async () => {
+    const run = await resume({}, { PR1: ["P-1", "P-2"], PR2: ["P-3", "P-4", "Q-1", "Q-2"] });
     expectEveryImplementCheck(run);
     expect(labels(run)).toContain("integrate R-2 rebase");
   });

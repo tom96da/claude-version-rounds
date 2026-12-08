@@ -68,8 +68,9 @@ interface Report {
   /**
    * The units of other lanes whose commits a line holds below its own, by line (a lane, or a lane
    * and a fork branch as `<lane>+<branch>`). A unit is held when its commit is an ancestor of the
-   * head of the line, or the line has a commit with its subject (a commit picked from another lane
-   * is a copy with another sha).
+   * head of the line, the line has a commit with its subject (a commit picked from another lane
+   * is a copy with another sha), or the line is on the branch of the unit's PR (a PR stage may have
+   * rewritten the commit, its subject too).
    */
   covered: Record<string, string[]>;
   /** The fork lines whose branch exists: the round removes the lines it made, at its end. */
@@ -313,11 +314,24 @@ for (const line of lineNames) {
   const subjects = new Set(
     (tryGit("log", "--format=%s", `${base}..${head}`) ?? "").split("\n").filter(Boolean),
   );
+  // the units of the PR branches under the head: `point` makes a PR branch only with the commits
+  // of its units. A branch with nothing above the base (merged, or from another round) says nothing
+  const inPr = new Set(
+    (table.prs ?? [])
+      .filter(
+        (pr) =>
+          tryGit("merge-base", "--is-ancestor", pr.branch, head) !== null &&
+          tryGit("merge-base", "--is-ancestor", pr.branch, base) === null,
+      )
+      .flatMap((pr) => pr.units),
+  );
   const held = Object.entries(done)
     .filter(([id]) => byId.get(id)?.kind === "commit" && byId.get(id)?.lane !== lane)
     .filter(
-      ([, d]) =>
-        tryGit("merge-base", "--is-ancestor", d.sha, head) !== null || subjects.has(d.subject),
+      ([id, d]) =>
+        inPr.has(id) ||
+        tryGit("merge-base", "--is-ancestor", d.sha, head) !== null ||
+        subjects.has(d.subject),
     )
     .map(([id]) => id);
   if (held.length) covered[line] = held;

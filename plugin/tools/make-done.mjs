@@ -178,7 +178,8 @@ for (const line of lineNames) {
 	}
 	if (head === null) continue;
 	const subjects = new Set((tryGit("log", "--format=%s", `${base}..${head}`) ?? "").split("\n").filter(Boolean));
-	const held = Object.entries(done).filter(([id]) => byId.get(id)?.kind === "commit" && byId.get(id)?.lane !== lane).filter(([, d]) => tryGit("merge-base", "--is-ancestor", d.sha, head) !== null || subjects.has(d.subject)).map(([id]) => id);
+	const inPr = new Set((table.prs ?? []).filter((pr) => tryGit("merge-base", "--is-ancestor", pr.branch, head) !== null && tryGit("merge-base", "--is-ancestor", pr.branch, base) === null).flatMap((pr) => pr.units));
+	const held = Object.entries(done).filter(([id]) => byId.get(id)?.kind === "commit" && byId.get(id)?.lane !== lane).filter(([id, d]) => inPr.has(id) || tryGit("merge-base", "--is-ancestor", d.sha, head) !== null || subjects.has(d.subject)).map(([id]) => id);
 	if (held.length) covered[line] = held;
 }
 const madeLines = lineNames.filter((l) => l.includes("+") && tryGit("rev-parse", "--verify", `lane/${table.version}/${l}`) !== null);
