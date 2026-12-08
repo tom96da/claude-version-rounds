@@ -32,12 +32,55 @@ import {
 } from "./integrate.ts";
 import { laneRuns, refusedRewinds, schedule } from "./lanes.ts";
 import { ONE_LANE, lanes, lineOf, plan, planWarnings } from "./plan.ts";
-import { errText, guardAtStart } from "./recovery.ts";
+import { MOVING, errText, guardAtStart } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import type { UnitToolOutput } from "./runner.ts";
 import { unitCommit } from "./runner.ts";
 import { GIT_SCHEMA, LOG_SCHEMA } from "./schemas.ts";
-import { baseOf, bump, joined, madeLines, prStarted, records, report, until } from "./state.ts";
+import {
+  baseOf,
+  bump,
+  joined,
+  madeLines,
+  prStarted,
+  records,
+  report,
+  runBase,
+  until,
+} from "./state.ts";
+import type { Report } from "./state.ts";
+
+/**
+ * Takes the unit trailers out of the PR branches once the round is complete: every PR was built and
+ * no lane stopped, so no later run has to find the units by them.
+ *
+ * @param integrated - the PRs that were built
+ * @param head - the branch of the last of them
+ * @param reviewed - whether the whole review ran on that branch
+ */
+async function removeMarks(integrated: Report["prs"], head: string | undefined, reviewed: boolean) {
+  // the command for the user runs in the repository: the cleanup removes the stage worktree
+  const command = `node ${TOOLS}/unit-commit.mjs strip ${REPO} ${head ?? ""}`;
+  const input = { below: runBase(), branches: MOVING };
+  const keep = (why: string) => {
+    report.marks = {
+      removed: false,
+      note: head
+        ? `the PR branches keep the Round-Unit trailers: ${why}. To remove them before a push: ${command} <<< '${JSON.stringify(input)}'`
+        : `no PR branch was built, so there are no Round-Unit trailers to remove: ${why}`,
+    };
+  };
+  if (!reviewed || integrated.length < plan.prs.length || report.stoppedLanes.length)
+    return keep("the round is not complete");
+  const v = await unitCommit("strip marks", "Whole review", `strip ${stageOf().wt} ${head}`, input);
+  if (!v.ok) return keep(v.errors.join("; "));
+  for (const p of integrated)
+    if (p.integrated === true) for (const c of p.commits) c.sha = v.moved?.[c.sha!] ?? c.sha;
+  report.marks = {
+    removed: true,
+    note: "the Round-Unit trailers were removed from the PR branches",
+  };
+}
 
 /** Runs the round and returns its report; a week at its usage threshold ends it early, resumable. */
 export async function main() {
@@ -275,10 +318,16 @@ async function round() {
             sha: p.branch,
             below,
             atHead: i === integrated.length - 1,
-            units: p.commits.map((c) => ({ unit: c.unit, subject: c.message })),
+            folded: true,
+            branches: MOVING,
+            units: p.commits.map((c) => ({ unit: c.unit, old: c.sha, subject: c.message })),
             standardsPaths: P.standardsCommitPaths,
           },
         );
+        for (const x of (k.ok && k.units) || []) {
+          const c = p.commits.find((y) => y.unit === x.unit);
+          if (c) Object.assign(c, { sha: x.new, message: x.subject || c.message });
+        }
         if (!k.ok)
           report.unresolved.push({
             stage: "chain",
@@ -313,6 +362,7 @@ async function round() {
         green: false,
       };
     }
+    await removeMarks(integrated, lastPr.branch, true);
     // the commits as they are on the PR branches now, after every fold
     try {
       const log = await run(
@@ -330,6 +380,9 @@ async function round() {
       });
     }
   }
+
+  // a round that ends short of the whole review keeps the trailers, and says so
+  if (!report.marks) await removeMarks(integrated, lastPr?.branch, false);
 
   // 5. cleanup
   phase("Cleanup");
@@ -388,6 +441,8 @@ function result() {
     suppressions: report.suppressions,
     advice: { count: report.advice.length, records: report.advice },
     stoppedLanes: report.stoppedLanes,
+    // whether the unit trailers are still on the PR branches
+    marks: report.marks,
     disk: report.disk,
     bench: report.bench,
     skippedUnits: report.skipped,

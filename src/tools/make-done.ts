@@ -48,6 +48,8 @@ interface DonePr {
 interface Commit {
   sha: string;
   subject: string;
+  /** The unit that its trailer names, null for a commit without one. */
+  unit: string | null;
 }
 
 /** The commits that follow the last finished unit of a lane branch. */
@@ -57,7 +59,7 @@ interface Unfinished {
   /** The last commit of a finished unit, or the base when none is. */
   after: string;
   /** The commits above it, oldest first: a unit that was committed but did not finish, or others. */
-  commits: Commit[];
+  commits: Pick<Commit, "sha" | "subject">[];
 }
 
 /** What the tool prints. */
@@ -166,17 +168,22 @@ if (doneFile) {
     if (byId.has(id) && !finished.has(id)) finished.set(id, { subject: d.subject, at: d.at });
 }
 
-/** The commits of a branch above the base, oldest first. */
-const commitsOf = (branch: string): Commit[] | null => {
-  const out = tryGit("log", "--reverse", "--format=%H%x1f%s", `${base}..${branch}`);
-  if (out === null) return null;
-  return out
+/** The sha, the subject and the unit of the trailer of a commit. */
+const FORMAT = "%H%x1f%s%x1f%(trailers:key=Round-Unit,valueonly,separator=%x2C)";
+const parse = (log: string): Commit[] =>
+  log
     .split("\n")
     .filter(Boolean)
     .map((l) => {
-      const [sha = "", subject = ""] = l.split("\x1f");
-      return { sha, subject };
+      const [sha = "", subject = "", unit = ""] = l.split("\x1f");
+      return { sha, subject, unit: unit.trim() || null };
     });
+
+/** The commits of a branch above the base, oldest first. */
+const commitsOf = (branch: string): Commit[] | null => {
+  const out = tryGit("log", "--reverse", `--format=${FORMAT}`, `${base}..${branch}`);
+  if (out === null) return null;
+  return parse(out);
 };
 
 const done: Record<string, Done> = {};
@@ -209,14 +216,16 @@ const reworded: [string, { subject: string; at?: Done["at"] }][] = [];
 for (const [id, f] of finished) {
   const u = byId.get(id)!;
   const lists = listsOf(u);
-  const hits = lists.map((l) => l.filter((c) => c.subject === f.subject));
-  const found = hits.find((h) => h.length) ?? [];
+  // the trailer names the commit; a commit without one is found by its subject
+  const named = lists.map((l) => l.filter((c) => c.unit === id)).find((h) => h.length);
+  const hits = lists.map((l) => l.filter((c) => c.unit === null && c.subject === f.subject));
+  const found = named ?? hits.find((h) => h.length) ?? [];
   if (found.length === 1) {
     done[id] = {
       lane: u.lane,
       sha: found[0]!.sha,
       extra: "",
-      subject: f.subject,
+      subject: found[0]!.subject,
       ...(f.at ? { at: f.at } : {}),
     };
   } else if (!found.length) {
@@ -246,7 +255,8 @@ for (const [id, f] of reworded) {
   for (const list of lists) {
     const at = before ? list.findIndex((c) => c.sha === done[before.id]!.sha) : -1;
     const next = list[at + 1];
-    if ((before ? at >= 0 : true) && next && !taken.has(next.sha) && touches(next.sha, u)) {
+    const free = next && next.unit === null && !taken.has(next.sha);
+    if ((before ? at >= 0 : true) && free && touches(next.sha, u)) {
       found = next;
       break;
     }
@@ -279,7 +289,7 @@ for (const [lane, commits] of onLane) {
       .map((d) => d.sha),
   );
   const last = commits.map((c) => c.sha).findLastIndex((s) => shas.has(s));
-  const above = commits.slice(last + 1);
+  const above = commits.slice(last + 1).map(({ sha, subject }) => ({ sha, subject }));
   if (above.length)
     unfinished.push({
       lane,
@@ -311,9 +321,9 @@ for (const line of lineNames) {
     head = (before && done[before.id]?.sha) || tryGit("rev-parse", "--verify", base);
   }
   if (head === null) continue;
-  const subjects = new Set(
-    (tryGit("log", "--format=%s", `${base}..${head}`) ?? "").split("\n").filter(Boolean),
-  );
+  const below = commitsOf(head) ?? [];
+  const subjects = new Set(below.map((c) => c.subject));
+  const named = new Set(below.map((c) => c.unit));
   // the units of the PR branches under the head: `point` makes a PR branch only with the commits
   // of its units. A branch with nothing above the base (merged, or from another round) says nothing
   const inPr = new Set(
@@ -330,6 +340,7 @@ for (const line of lineNames) {
     .filter(
       ([id, d]) =>
         inPr.has(id) ||
+        named.has(id) ||
         tryGit("merge-base", "--is-ancestor", d.sha, head) !== null ||
         subjects.has(d.subject),
     )
@@ -364,15 +375,11 @@ for (const pr of prs.slice(0, -1)) {
     tryGit("rev-parse", "--verify", pr.branch) === null
   )
     break;
-  const onBranch = tryGit("log", "--reverse", "--format=%H%x1f%s", `${below}..${pr.branch}`) ?? "";
-  const commits = onBranch
-    .split("\n")
-    .filter(Boolean)
-    .flatMap((l) => {
-      const [sha = "", message = ""] = l.split("\x1f");
-      const unit = units.find((id) => done[id]?.subject === message);
-      return unit ? [{ unit, sha, message }] : [];
-    });
+  const onBranch = tryGit("log", "--reverse", `--format=${FORMAT}`, `${below}..${pr.branch}`) ?? "";
+  const commits = parse(onBranch).flatMap((c) => {
+    const unit = units.find((id) => (c.unit ? c.unit === id : done[id]?.subject === c.subject));
+    return unit ? [{ unit, sha: c.sha, message: c.subject }] : [];
+  });
   if (commits.length !== units.length) {
     notes.push(
       `${pr.id}: its branch ${pr.branch} does not hold the commit of every unit; it is built again`,

@@ -23,7 +23,7 @@ import {
   wtOf,
 } from "./plan.ts";
 import { readList, readingText } from "./reading.ts";
-import { guard, recover } from "./recovery.ts";
+import { MOVING, guard, recover } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import { unitCommit } from "./runner.ts";
 import { GIT_SCHEMA, INTEGRATE_SCHEMA } from "./schemas.ts";
@@ -786,7 +786,13 @@ export async function integrate(pr: Pr, index: number) {
       sha: when === "before" ? lastRec.sha : "HEAD",
       below: prevBranch,
       atHead: true,
-      units: units.map((r) => ({ unit: r.unit, subject: r.subject || unitById[r.unit].title })),
+      folded: when === "after",
+      branches: MOVING,
+      units: units.map((r) => ({
+        unit: r.unit,
+        old: r.sha,
+        subject: r.subject || unitById[r.unit].title,
+      })),
       standardsPaths: P.standardsCommitPaths,
     });
   const p0 = await point("before");
@@ -883,6 +889,13 @@ export async function integrate(pr: Pr, index: number) {
   }
   if (ONE_LANE) records[lastRec.unit].sha = p.sha;
   g.commits[g.commits.length - 1].sha = p.sha;
+  // the folds of the stage rewrote the commits, and may have reworded them. With one lane the lane
+  // holds the new commits; with several it keeps the old ones until the next chain
+  for (const x of p.units || []) {
+    if (ONE_LANE && records[x.unit]) records[x.unit].sha = x.new;
+    const c = g.commits.find((y) => y.unit === x.unit);
+    if (c) Object.assign(c, { sha: x.new, message: x.subject || c.message });
+  }
   // with several lanes the stage worktree goes back to its lane branch, whose later commits the
   // next PR chain rebases
   if (!ONE_LANE) {

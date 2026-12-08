@@ -89,6 +89,9 @@ of `impl-args.json` as a JSON object (not a string).
   failed, one for each rewind) are listed by `git for-each-ref refs/rounds/`; tell the user, and that
   `git for-each-ref --format='%(refname)' refs/rounds/<version>/ | xargs -n1 git update-ref -d`
   removes them.
+- Each commit of a unit carries the trailer `Round-Unit: <id>`, which a later run finds it by. A
+  complete round removes it. When `marks` says it was kept, tell the user; run the command it gives
+  only on the user's word, when no run will follow.
 - Never push, never open a PR and never commit on `main` from this skill. Those wait for the user's
   word after the review.
 - Stop and wait for the user on a lane that the script stopped, a decision in `reportAfterwards`,

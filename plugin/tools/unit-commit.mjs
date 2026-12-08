@@ -53,11 +53,76 @@ if (!wt || ![
 	"point",
 	"remap",
 	"history",
-	"guard"
-].includes(mode ?? "") || mode === "point" && !branch) {
-	errors.push("usage: record|remap|history <worktree> | point <worktree> <branch> | guard <repository>");
+	"guard",
+	"strip"
+].includes(mode ?? "") || (mode === "point" || mode === "strip") && !branch) {
+	errors.push("usage: record|remap|history <worktree> | point|strip <worktree> <branch> | guard <repository>");
 	out({});
 }
+const MARK = "Round-Unit";
+const unitOf = (sha) => git("log", "-1", `--format=%(trailers:key=${MARK},valueonly,separator=%x2C)`, sha).trim() || null;
+const subjectOf = (sha) => git("log", "-1", "--format=%s", sha);
+const unmarked = (message) => message.includes(`${MARK}: `) ? message.split(/\n{2,}/).map((p) => p.split("\n").filter((l) => !l.startsWith(`${MARK}: `)).join("\n")).filter((p) => p.trim()).join("\n\n").trimEnd() : message;
+const marked = (message, unit) => execFileSync("git", [
+	"-C",
+	wt,
+	"interpret-trailers",
+	"--no-divider",
+	"--trailer",
+	`${MARK}: ${unit}`
+], {
+	input: `${unmarked(message)}\n`,
+	encoding: "utf8"
+}).trimEnd();
+const standsFor = (sha, unit, subject, folded) => {
+	const mark = unitOf(sha);
+	if (mark !== null) return mark === unit;
+	const now = subjectOf(sha);
+	if (now === subject) return true;
+	return !!folded?.old && !folded.others.includes(now) && filesOf(sha).some((f) => filesOf(folded.old).includes(f));
+};
+const rewrite = (below, head, change, branches = []) => {
+	const moved = /* @__PURE__ */ new Map();
+	const sign = tryGit("config", "--bool", "commit.gpgsign") === "true" ? ["-S"] : [];
+	const list = git("rev-list", "--reverse", "--topo-order", "--parents", `${below}..${head}`);
+	for (const line of list.split("\n").filter(Boolean)) {
+		const [sha = "", ...parents] = line.split(" ");
+		const message = git("log", "-1", "--format=%B", sha);
+		const next = change(sha, message);
+		const onto = parents.map((p) => moved.get(p) ?? p);
+		if (next === message && onto.every((p, i) => p === parents[i])) continue;
+		const [name, email, date] = git("log", "-1", "--format=%an%x00%ae%x00%aD", sha).split("\0");
+		const written = execFileSync("git", [
+			"-C",
+			wt,
+			"commit-tree",
+			...sign,
+			`${sha}^{tree}`,
+			...onto.flatMap((p) => ["-p", p])
+		], {
+			input: `${next}\n`,
+			encoding: "utf8",
+			env: {
+				...process.env,
+				GIT_AUTHOR_NAME: name,
+				GIT_AUTHOR_EMAIL: email,
+				GIT_AUTHOR_DATE: date
+			}
+		});
+		moved.set(sha, written.trim());
+	}
+	if (!moved.size) return moved;
+	const at = git("rev-parse", "HEAD");
+	const current = tryGit("symbolic-ref", "-q", "HEAD");
+	const mine = (b) => branches.some((p) => p.endsWith("/") ? b.startsWith(p) : b === p);
+	for (const line of git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").split("\n")) {
+		const [ref = "", sha = ""] = line.split(" ");
+		const to = moved.get(sha);
+		if (to && (ref === current || mine(ref.slice(11)))) git("update-ref", ref, to, sha);
+	}
+	if (current === null && moved.has(at)) git("update-ref", "--no-deref", "HEAD", moved.get(at), at);
+	return moved;
+};
 function record() {
 	const sha = tryGit("rev-parse", "--verify", "HEAD^{commit}");
 	const parent = tryGit("rev-parse", "--verify", `${a.parent}^{commit}`);
@@ -77,8 +142,10 @@ function record() {
 	const declared = under([...listed, ...a.changed || []]);
 	const lost = git("diff", "--diff-filter=D", "--name-only", parent, sha).split("\n").filter(Boolean).filter((f) => !declared(f));
 	if (lost.length) errors.push(`HEAD ${sha} deletes ${lost.length} paths outside the unit's files and the reported paths: ${JSON.stringify(lost.slice(0, 20))}`);
+	let at = sha;
+	if (!errors.length && a.unit) at = rewrite(parent, sha, (c, m) => c === sha ? marked(m, a.unit) : m).get(sha) ?? sha;
 	out({
-		sha,
+		sha: at,
 		subject,
 		files,
 		...lost.length ? {
@@ -99,6 +166,7 @@ function remap() {
 	}
 	const head = a.head || "HEAD";
 	const logged = commitsOf(below, head).map((c) => c.sha);
+	const olds = (a.units || []).map((u) => tryGit("log", "-1", "--format=%s", `${u.old}`));
 	const units = [];
 	for (const [i, u] of (a.units || []).entries()) {
 		const read = u.new === void 0;
@@ -112,9 +180,13 @@ function remap() {
 			errors.push(`${u.unit}: ${!o ? u.old : u.new} is not a commit`);
 			continue;
 		}
-		const so = git("log", "-1", "--format=%s", o);
-		const sn = git("log", "-1", "--format=%s", n);
-		if (so !== sn) errors.push(`${u.unit}: the new commit ${n} has the subject "${sn}", the old one "${so}"`);
+		const so = subjectOf(o);
+		const sn = subjectOf(n);
+		const others = olds.filter((_, j) => j !== i);
+		if (!standsFor(n, u.unit, so, read ? {
+			old: o,
+			others
+		} : null)) errors.push(`${u.unit}: the new commit ${n} has the subject "${sn}"${unitOf(n) ? ` and the unit ${unitOf(n)}` : ""}, the old one "${so}"`);
 		const delta = (c) => countOf(c) - (tryGit("rev-parse", "--verify", `${c}^`) ? countOf(`${c}^`) : 0);
 		if (!read && delta(o) !== delta(n)) errors.push(`${u.unit}: the new commit ${n} changes the file count by ${delta(n)}, the old one by ${delta(o)}`);
 		units.push({
@@ -126,6 +198,12 @@ function remap() {
 	}
 	const want = units.map((u) => u.new);
 	if (JSON.stringify(logged) !== JSON.stringify(want)) errors.push(`the commits ${a.below}..${head} are not the new commits in order: expected ${JSON.stringify(want)}, found ${JSON.stringify(logged)}`);
+	if (!errors.length && units.some((u) => (a.units || []).find((x) => x.unit === u.unit)?.new === void 0)) {
+		const of = new Map(units.map((u) => [u.new, u.unit]));
+		const named = tryGit("rev-parse", "--verify", `refs/heads/${a.head}`) ? [a.head] : [];
+		const moved = rewrite(below, head, (sha, m) => of.has(sha) ? marked(m, of.get(sha)) : m, [...named, ...a.branches || []]);
+		for (const u of units) u.new = moved.get(u.new) ?? u.new;
+	}
 	out({
 		units,
 		below
@@ -136,7 +214,8 @@ function history() {
 	const want = tryGit("rev-parse", "--verify", `${a.head}^{commit}`);
 	if (head !== want) errors.push(`the head of the lane is ${head}, not the recorded ${a.head} (${want || "not a commit"})`);
 	const subjects = new Set(a.subjects || []);
-	const stray = commitsOf(a.base, "HEAD").filter((c) => !subjects.has(c.subject) && !filesOf(c.sha).every(standardsOnly));
+	const known = new Set(a.known || []);
+	const stray = commitsOf(a.base, "HEAD").filter((c) => !known.has(unitOf(c.sha) ?? "") && !subjects.has(c.subject) && !filesOf(c.sha).every(standardsOnly));
 	if (stray.length) errors.push(`commits of the lane that no unit record names: ${JSON.stringify(stray.map((c) => `${c.sha.slice(0, 8)}: ${c.subject}`))}`);
 	out({ head });
 }
@@ -162,7 +241,7 @@ function guard() {
 	out({});
 }
 function point() {
-	const sha = tryGit("rev-parse", "--verify", `${a.sha}^{commit}`);
+	let sha = tryGit("rev-parse", "--verify", `${a.sha}^{commit}`);
 	const below = tryGit("rev-parse", "--verify", `${a.below}^{commit}`);
 	if (!sha) errors.push(`${a.sha} is not a commit`);
 	if (!below) errors.push(`the branch below ${a.below} is not a commit`);
@@ -176,17 +255,28 @@ function point() {
 	} catch {
 		errors.push(`${a.below} (${below}) is not an ancestor of ${sha}, so the branch would not stack on the one below`);
 	}
-	const range = (tryGit("log", "--reverse", "--format=%H%x09%s", `${below}..${sha}`) || "").split("\n").filter(Boolean).map((l) => ({
-		sha: l.slice(0, l.indexOf("	")),
-		subject: l.slice(l.indexOf("	") + 1)
-	})).filter((c) => !filesOf(c.sha).every(standardsOnly));
-	const want = (a.units || []).map((u) => u.subject);
-	const have = range.map((c) => c.subject);
-	if (JSON.stringify(want) !== JSON.stringify(have)) errors.push(`the commits ${a.below}..${sha} are not the commits of the PR's units in order: expected ${JSON.stringify((a.units || []).map((u) => `${u.unit}: ${u.subject}`))}, found ${JSON.stringify(range.map((c) => `${c.sha.slice(0, 8)}: ${c.subject}`))}`);
+	let range = commitsOf(below, sha).filter((c) => !filesOf(c.sha).every(standardsOnly));
+	const units = a.units || [];
+	const want = units.map((u) => u.subject);
+	if (!(units.length === range.length && range.every((c, i) => standsFor(c.sha, units[i].unit, want[i], a.folded ? {
+		old: tryGit("rev-parse", "--verify", `${units[i].old}^{commit}`),
+		others: want.filter((_, j) => j !== i)
+	} : null)))) errors.push(`the commits ${a.below}..${sha} are not the commits of the PR's units in order: expected ${JSON.stringify((a.units || []).map((u) => `${u.unit}: ${u.subject}`))}, found ${JSON.stringify(range.map((c) => `${c.sha.slice(0, 8)}: ${c.subject}`))}`);
 	if (errors.length) out({
 		branch,
 		sha
 	});
+	if (a.folded && range.some((c) => unitOf(c.sha) === null)) {
+		const of = new Map(range.map((c, i) => [c.sha, units[i].unit]));
+		const head = git("rev-parse", "HEAD");
+		const top = tryGit("merge-base", "--is-ancestor", sha, head) === null ? sha : head;
+		const moved = rewrite(below, top, (c, m) => of.has(c) ? marked(m, of.get(c)) : m, a.branches);
+		sha = moved.get(sha) ?? sha;
+		range = range.map((c) => ({
+			...c,
+			sha: moved.get(c.sha) ?? c.sha
+		}));
+	}
 	const old = tryGit("rev-parse", "--verify", `refs/heads/${branch}`);
 	if (old !== sha) git("branch", "-f", branch, sha);
 	const now = tryGit("rev-parse", "--verify", `refs/heads/${branch}`);
@@ -194,13 +284,32 @@ function point() {
 	out({
 		branch,
 		sha,
+		units: units.map((u, i) => ({
+			unit: u.unit,
+			new: range[i].sha,
+			subject: range[i].subject
+		})),
 		...old && old !== sha ? { movedFrom: old } : {}
 	});
+}
+function strip() {
+	const below = tryGit("rev-parse", "--verify", `${a.below}^{commit}`);
+	const head = tryGit("rev-parse", "--verify", `${branch}^{commit}`);
+	if (!below || !head) {
+		errors.push(`${!below ? a.below : branch} is not a commit`);
+		out({});
+	}
+	const [first] = commitsOf(below, head);
+	if (first && git("for-each-ref", "--contains", first.sha, "refs/remotes")) errors.push(`${first.sha} is on a remote branch, so the commits are not written again`);
+	if (errors.length) out({});
+	const moved = rewrite(below, head, (_, m) => unmarked(m), [branch, ...a.branches || []]);
+	out({ moved: Object.fromEntries(moved) });
 }
 if (mode === "record") record();
 else if (mode === "remap") remap();
 else if (mode === "history") history();
 else if (mode === "guard") guard();
+else if (mode === "strip") strip();
 else point();
 
 export {  };

@@ -1479,10 +1479,15 @@ const UNIT_TOOL_SCHEMA = toolSchema({
 			type: "object",
 			properties: {
 				unit: STR,
-				new: STR
+				new: STR,
+				subject: STR
 			},
 			required: ["unit", "new"]
 		}
+	},
+	moved: {
+		type: "object",
+		additionalProperties: STR
 	},
 	below: STR,
 	head: STR,
@@ -2679,6 +2684,7 @@ const OWN = {
 	],
 	worktrees: `${ROOT}/`
 };
+const MOVING = [`lane/${input.version}/`, ...input.prs.map((p) => p.branch)];
 let saveSeq = 0;
 function rewindError(c) {
 	return Object.assign(/* @__PURE__ */ new Error(`rewind: the decision agent chose to go back to ${c.rewind?.target}: ${c.reason}`), { rewind: c });
@@ -4094,8 +4100,11 @@ async function integrate(pr, index) {
 		sha: when === "before" ? lastRec.sha : "HEAD",
 		below: prevBranch,
 		atHead: true,
+		folded: when === "after",
+		branches: MOVING,
 		units: units.map((r) => ({
 			unit: r.unit,
+			old: r.sha,
 			subject: r.subject || unitById[r.unit].title
 		})),
 		standardsPaths: P.standardsCommitPaths
@@ -4177,6 +4186,14 @@ async function integrate(pr, index) {
 	}
 	if (ONE_LANE) records[lastRec.unit].sha = p.sha;
 	g.commits[g.commits.length - 1].sha = p.sha;
+	for (const x of p.units || []) {
+		if (ONE_LANE && records[x.unit]) records[x.unit].sha = x.new;
+		const c = g.commits.find((y) => y.unit === x.unit);
+		if (c) Object.assign(c, {
+			sha: x.new,
+			message: x.subject || c.message
+		});
+	}
 	if (!ONE_LANE) {
 		const b = await run("haiku", `Work in the worktree ${stage.wt}. Run git switch lane/${input.version}/${stageLane} and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
 			label: `head ${pr.id} back`,
@@ -4297,6 +4314,7 @@ function commitPrompt(u, lane, headBefore, impl) {
 	return `Work in the worktree ${wtOf(lane)} (branch lane/${input.version}/${lane}). You are the committer of unit ${u.id}. The implementer of the unit has finished and ran no git command.
 ${readingText(readList("committer", u.id), u.id)} The model that wrote the content is ${TRAILER[u.model] || TRAILER.sonnet}.
 The head before the unit: ${headBefore}. The planned title: "${u.title}". The files that the unit expects: ${JSON.stringify(u.files)}. The paths that the implementer reports as changed: ${JSON.stringify(impl.changedPaths)}. The outside paths that it declared, with their reasons: ${JSON.stringify(impl.outsideFiles)}.
+End the message of the unit's commit with the trailer line \`Round-Unit: ${u.id}\`, with the other trailers.
 Final reply: ok, the sha, the full message, headMoved, deviations (the declared outside paths with their reasons), undeclared, a note.`;
 }
 function auditPrompt(u, lane, impl, n) {
@@ -4461,7 +4479,16 @@ async function runUnit(u) {
 	const history = (label) => unitCommit(label, "Implement", `history ${wtOf(line)}`, {
 		base: guardStart && guardStart.branches[BASE] || BASE,
 		head: recHead(),
-		subjects: [.../* @__PURE__ */ new Set([...Object.values(records).filter((r) => r.sha).map((r) => r.subject || unitById[r.unit]?.title), ...resume && resume.subject ? [resume.subject] : []])].sort(),
+		subjects: [.../* @__PURE__ */ new Set([
+			...Object.values(records).filter((r) => r.sha).map((r) => r.subject || unitById[r.unit]?.title),
+			...Object.values(input.donePrs || {}).flatMap((p) => p.commits.map((c) => c.message)),
+			...resume && resume.subject ? [resume.subject] : []
+		])].sort(),
+		known: [.../* @__PURE__ */ new Set([
+			...Object.values(records).filter((r) => r.sha).map((r) => r.unit),
+			...Object.values(input.donePrs || {}).flatMap((p) => p.commits.map((c) => c.unit)),
+			...resume ? [u.id] : []
+		])].sort(),
 		standardsPaths: P.standardsCommitPaths
 	});
 	const h = await history(`history ${u.id}`);
@@ -5075,6 +5102,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 		return endUnit(await ask(what, head0), what, head0);
 	}
 	const recordInput = {
+		unit: u.id,
 		parent,
 		files: u.files,
 		changed: [...impl.changedPaths || [], ...(impl.outsideFiles || []).map((o) => o.path)]
@@ -5472,6 +5500,27 @@ async function schedule() {
 }
 
 // src/implement/main.ts
+async function removeMarks(integrated, head, reviewed) {
+	const command = `node ${TOOLS}/unit-commit.mjs strip ${REPO} ${head ?? ""}`;
+	const input = {
+		below: runBase(),
+		branches: MOVING
+	};
+	const keep = (why) => {
+		report.marks = {
+			removed: false,
+			note: head ? `the PR branches keep the Round-Unit trailers: ${why}. To remove them before a push: ${command} <<< '${JSON.stringify(input)}'` : `no PR branch was built, so there are no Round-Unit trailers to remove: ${why}`
+		};
+	};
+	if (!reviewed || integrated.length < plan.prs.length || report.stoppedLanes.length) return keep("the round is not complete");
+	const v = await unitCommit("strip marks", "Whole review", `strip ${stageOf().wt} ${head}`, input);
+	if (!v.ok) return keep(v.errors.join("; "));
+	for (const p of integrated) if (p.integrated === true) for (const c of p.commits) c.sha = v.moved?.[c.sha] ?? c.sha;
+	report.marks = {
+		removed: true,
+		note: "the Round-Unit trailers were removed from the PR branches"
+	};
+}
 async function main() {
 	startUsageWatch();
 	try {
@@ -5658,12 +5707,22 @@ async function round() {
 					sha: p.branch,
 					below,
 					atHead: i === integrated.length - 1,
+					folded: true,
+					branches: MOVING,
 					units: p.commits.map((c) => ({
 						unit: c.unit,
+						old: c.sha,
 						subject: c.message
 					})),
 					standardsPaths: P.standardsCommitPaths
 				});
+				for (const x of k.ok && k.units || []) {
+					const c = p.commits.find((y) => y.unit === x.unit);
+					if (c) Object.assign(c, {
+						sha: x.new,
+						message: x.subject || c.message
+					});
+				}
 				if (!k.ok) report.unresolved.push({
 					stage: "chain",
 					id: p.branch,
@@ -5700,6 +5759,7 @@ async function round() {
 				green: false
 			};
 		}
+		await removeMarks(integrated, lastPr.branch, true);
 		try {
 			const log = await run("haiku", `Work in ${REPO}. Read only. For each branch of this chain, in order, run git log --reverse --format=%H%x09%B%x1e <below>..<branch> (<below> is main for the first branch, then the branch before it) and return the commits of every branch (sha, full message): ${JSON.stringify(integrated.map((p) => p.branch))}.`, {
 				label: "commit list",
@@ -5717,6 +5777,7 @@ async function round() {
 			});
 		}
 	}
+	if (!report.marks) await removeMarks(integrated, lastPr?.branch, false);
 	phase("Cleanup");
 	try {
 		await cleanupLanes([...lanes, ...madeLines].filter((l) => !cleaned.has(l)), lastPr ? lastPr.branch : "main", true);
@@ -5760,6 +5821,7 @@ function result() {
 			records: report.advice
 		},
 		stoppedLanes: report.stoppedLanes,
+		marks: report.marks,
 		disk: report.disk,
 		bench: report.bench,
 		skippedUnits: report.skipped,

@@ -108,6 +108,7 @@ export function commitPrompt(u: Unit, lane: string, headBefore: string, impl: Im
   return `Work in the worktree ${wtOf(lane)} (branch lane/${args.version}/${lane}). You are the committer of unit ${u.id}. The implementer of the unit has finished and ran no git command.
 ${readingText(readList("committer", u.id), u.id)} The model that wrote the content is ${TRAILER[u.model] || TRAILER.sonnet}.
 The head before the unit: ${headBefore}. The planned title: "${u.title}". The files that the unit expects: ${JSON.stringify(u.files)}. The paths that the implementer reports as changed: ${JSON.stringify(impl.changedPaths)}. The outside paths that it declared, with their reasons: ${JSON.stringify(impl.outsideFiles)}.
+End the message of the unit's commit with the trailer line \`Round-Unit: ${u.id}\`, with the other trailers.
 Final reply: ok, the sha, the full message, headMoved, deviations (the declared outside paths with their reasons), undeclared, a note.`;
 }
 
@@ -294,7 +295,18 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
           ...Object.values(records)
             .filter((r) => r.sha)
             .map((r) => r.subject || unitById[r.unit]?.title),
+          // the titles of the PRs of an earlier run, whose commits may have no trailer any more
+          ...Object.values(args.donePrs || {}).flatMap((p) => p.commits.map((c) => c.message)),
           ...(resume && resume.subject ? [resume.subject] : []),
+        ]),
+      ].sort(),
+      known: [
+        ...new Set([
+          ...Object.values(records)
+            .filter((r) => r.sha)
+            .map((r) => r.unit),
+          ...Object.values(args.donePrs || {}).flatMap((p) => p.commits.map((c) => c.unit)),
+          ...(resume ? [u.id] : []),
         ]),
       ].sort(),
       standardsPaths: P.standardsCommitPaths,
@@ -971,6 +983,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
   // on the head before the unit (a re-run can record the lane tip as a unit's commit). A failed
   // record, or a tree that lost files, goes to the recovery role, and the record is checked again.
   const recordInput = {
+    unit: u.id,
     parent,
     files: u.files,
     changed: [...(impl.changedPaths || []), ...(impl.outsideFiles || []).map((o) => o.path)],

@@ -84,16 +84,19 @@ if (doneFile) {
 		at: d.at
 	});
 }
+const FORMAT = "%H%x1f%s%x1f%(trailers:key=Round-Unit,valueonly,separator=%x2C)";
+const parse = (log) => log.split("\n").filter(Boolean).map((l) => {
+	const [sha = "", subject = "", unit = ""] = l.split("");
+	return {
+		sha,
+		subject,
+		unit: unit.trim() || null
+	};
+});
 const commitsOf = (branch) => {
-	const out = tryGit("log", "--reverse", "--format=%H%x1f%s", `${base}..${branch}`);
+	const out = tryGit("log", "--reverse", `--format=${FORMAT}`, `${base}..${branch}`);
 	if (out === null) return null;
-	return out.split("\n").filter(Boolean).map((l) => {
-		const [sha = "", subject = ""] = l.split("");
-		return {
-			sha,
-			subject
-		};
-	});
+	return parse(out);
 };
 const done = {};
 const lanes = [...new Set(table.units.map((u) => u.lane))];
@@ -114,12 +117,15 @@ const touches = (sha, u) => {
 const reworded = [];
 for (const [id, f] of finished) {
 	const u = byId.get(id);
-	const found = listsOf(u).map((l) => l.filter((c) => c.subject === f.subject)).find((h) => h.length) ?? [];
+	const lists = listsOf(u);
+	const named = lists.map((l) => l.filter((c) => c.unit === id)).find((h) => h.length);
+	const hits = lists.map((l) => l.filter((c) => c.unit === null && c.subject === f.subject));
+	const found = named ?? hits.find((h) => h.length) ?? [];
 	if (found.length === 1) done[id] = {
 		lane: u.lane,
 		sha: found[0].sha,
 		extra: "",
-		subject: f.subject,
+		subject: found[0].subject,
 		...f.at ? { at: f.at } : {}
 	};
 	else if (!found.length) reworded.push([id, f]);
@@ -135,7 +141,8 @@ for (const [id, f] of reworded) {
 	for (const list of lists) {
 		const at = before ? list.findIndex((c) => c.sha === done[before.id].sha) : -1;
 		const next = list[at + 1];
-		if ((before ? at >= 0 : true) && next && !taken.has(next.sha) && touches(next.sha, u)) {
+		const free = next && next.unit === null && !taken.has(next.sha);
+		if ((before ? at >= 0 : true) && free && touches(next.sha, u)) {
 			found = next;
 			break;
 		}
@@ -155,7 +162,10 @@ const unfinished = [];
 for (const [lane, commits] of onLane) {
 	const shas = new Set(Object.values(done).filter((d) => d.lane === lane).map((d) => d.sha));
 	const last = commits.map((c) => c.sha).findLastIndex((s) => shas.has(s));
-	const above = commits.slice(last + 1);
+	const above = commits.slice(last + 1).map(({ sha, subject }) => ({
+		sha,
+		subject
+	}));
 	if (above.length) unfinished.push({
 		lane,
 		branch: branchOf(lane),
@@ -177,9 +187,11 @@ for (const line of lineNames) {
 		head = before && done[before.id]?.sha || tryGit("rev-parse", "--verify", base);
 	}
 	if (head === null) continue;
-	const subjects = new Set((tryGit("log", "--format=%s", `${base}..${head}`) ?? "").split("\n").filter(Boolean));
+	const below = commitsOf(head) ?? [];
+	const subjects = new Set(below.map((c) => c.subject));
+	const named = new Set(below.map((c) => c.unit));
 	const inPr = new Set((table.prs ?? []).filter((pr) => tryGit("merge-base", "--is-ancestor", pr.branch, head) !== null && tryGit("merge-base", "--is-ancestor", pr.branch, base) === null).flatMap((pr) => pr.units));
-	const held = Object.entries(done).filter(([id]) => byId.get(id)?.kind === "commit" && byId.get(id)?.lane !== lane).filter(([id, d]) => inPr.has(id) || tryGit("merge-base", "--is-ancestor", d.sha, head) !== null || subjects.has(d.subject)).map(([id]) => id);
+	const held = Object.entries(done).filter(([id]) => byId.get(id)?.kind === "commit" && byId.get(id)?.lane !== lane).filter(([id, d]) => inPr.has(id) || named.has(id) || tryGit("merge-base", "--is-ancestor", d.sha, head) !== null || subjects.has(d.subject)).map(([id]) => id);
 	if (held.length) covered[line] = held;
 }
 const madeLines = lineNames.filter((l) => l.includes("+") && tryGit("rev-parse", "--verify", `lane/${table.version}/${l}`) !== null);
@@ -199,13 +211,12 @@ for (const pr of prs.slice(0, -1)) {
 	const ok = results.get(`point ${pr.id} after`)?.ok;
 	const units = pr.units.filter((id) => byId.get(id)?.kind === "commit");
 	if (!ok || units.some((id) => !done[id] || done[id].at) || tryGit("rev-parse", "--verify", pr.branch) === null) break;
-	const commits = (tryGit("log", "--reverse", "--format=%H%x1f%s", `${below}..${pr.branch}`) ?? "").split("\n").filter(Boolean).flatMap((l) => {
-		const [sha = "", message = ""] = l.split("");
-		const unit = units.find((id) => done[id]?.subject === message);
+	const commits = parse(tryGit("log", "--reverse", `--format=${FORMAT}`, `${below}..${pr.branch}`) ?? "").flatMap((c) => {
+		const unit = units.find((id) => c.unit ? c.unit === id : done[id]?.subject === c.subject);
 		return unit ? [{
 			unit,
-			sha,
-			message
+			sha: c.sha,
+			message: c.subject
 		}] : [];
 	});
 	if (commits.length !== units.length) {

@@ -86,8 +86,8 @@ journals and the lane branches (the skill describes the steps). The keys go into
 | `baseOf` | `{lane: sha}` | the commit a rebased lane sits on, which its history is checked from |
 
 A line is a lane, or `<lane>+<branch>` for a fork branch. `sha` and `subject` are those of the lane
-now: a commit that a review reworded or folded is found by the commit before it and the files of its
-unit, and the notes say so. An input made before such a change stops the unit at the resume; run
+now. The commit of a unit is found by its `Round-Unit` trailer; one without it by its subject, or,
+when a review reworded it, by the commit before it and the files of its unit, and the notes say so. An input made before such a change stops the unit at the resume; run
 `make-done` again.
 
 ## Project file

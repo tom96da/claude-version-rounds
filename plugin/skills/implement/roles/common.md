@@ -11,6 +11,8 @@ that command writes git (a tool of the workflow does).
   that you are starting. A later date wins over an earlier entry that conflicts with it. An entry never overrides a fixed rule of
   the round.
 - The decisions named in the prompt are FINAL.
+- A trailer `Round-Unit: <id>` in a commit message names the unit of the commit for the round. Keep it when you write the
+  message again, copy or fold the commit, and do not report it as a finding. The round removes it at its end.
 - Then read the rules of your role (`roles/<role>.md` of this workflow) and the project rules named in the prompt.
 - Run no git write command, not even `git rm --cached`, except the roles whose rules say that they may (the committer, the
   integrator and the recovery agent).

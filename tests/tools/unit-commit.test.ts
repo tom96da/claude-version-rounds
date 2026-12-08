@@ -152,7 +152,7 @@ test("remap refuses a new commit that changes the file count otherwise", async (
 });
 
 test("remap reads the new commits from the log when they are not given", async () => {
-  const { d, g, base, o1, o2, n1 } = await rebased();
+  const { d, g, base, o1, o2 } = await rebased();
   // a fold rewrote the second commit and added a file to it
   await writeFile(path.join(d, "u/3.txt"), "3\n");
   g("add", ".");
@@ -165,7 +165,29 @@ test("remap reads the new commits from the log when they are not given", async (
     ],
   });
   expect(r.ok, JSON.stringify(r.errors)).toBe(true);
-  expect(r.units.map((u: { new: string }) => u.new)).toEqual([n1, g("rev-parse", "HEAD")]);
+  // the commits had no trailer, so they are written again with it
+  expect(r.units.map((u: { new: string }) => u.new)).toEqual([
+    g("rev-parse", "HEAD^"),
+    g("rev-parse", "HEAD"),
+  ]);
+});
+
+test("remap that writes the commits again moves the branch it was given, not only HEAD", async () => {
+  const { d, g, base, o1, o2 } = await rebased();
+  // the stage worktree is detached at the branch, so no branch is checked out
+  g("branch", "-f", "lane/v/A", "HEAD");
+  g("switch", "-q", "--detach", "HEAD");
+  const r = tool(["remap", d], {
+    below: base,
+    head: "lane/v/A",
+    units: [
+      { unit: "U1", old: o1 },
+      { unit: "U2", old: o2 },
+    ],
+  });
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(g("rev-parse", "lane/v/A")).toBe(g("rev-parse", "HEAD"));
+  expect(g("rev-parse", "lane/v/A")).toBe(r.units[1].new);
 });
 
 test("remap reading the log refuses a range with fewer commits than units", async () => {
@@ -300,3 +322,139 @@ test("guard refuses a changed remote", async () => {
   g("push", "-q", "origin", "lane/v/L");
   expect(check().errors.join()).toMatch(/ls-remote origin differs/);
 });
+
+const markOf = (g: (...a: string[]) => string, rev: string) =>
+  g("log", "-1", "--format=%(trailers:key=Round-Unit,valueonly)", rev).trim();
+
+test("record names the unit in the commit and keeps its tree, author and other trailers", async () => {
+  const { d, g, commit } = await repo();
+  const parent = await commit("one", ["u/x.txt"]);
+  await writeFile(path.join(d, "u/y.txt"), "y\n");
+  g("add", ".");
+  g("commit", "-qm", "two\n\n- body\n\nCo-Authored-By: a <a@x>", "--author=other <o@x>");
+  const before = g("log", "-1", "--format=%T %an %ae %ad");
+  const r = tool(["record", d], { unit: "U-2", parent, files: ["u/"] });
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(r.sha).toBe(g("rev-parse", "HEAD"));
+  expect(g("rev-parse", "lane/v/L")).toBe(r.sha);
+  expect(markOf(g, "HEAD")).toBe("U-2");
+  expect(g("log", "-1", "--format=%B")).toContain("Co-Authored-By: a <a@x>\nRound-Unit: U-2");
+  expect(g("log", "-1", "--format=%T %an %ae %ad")).toBe(before);
+  // a second record leaves the commit as it is
+  expect(tool(["record", d], { unit: "U-2", parent, files: ["u/"] }).sha).toBe(r.sha);
+});
+
+/** Two commits of units with their trailers. */
+const marked = async () => {
+  const r = await repo();
+  const o1 = await r.commit("u1\n\nRound-Unit: U1", ["u/1.txt"]);
+  const o2 = await r.commit("u2\n\nRound-Unit: U2", ["u/2.txt"]);
+  const units = [
+    { unit: "U1", old: o1, subject: "u1" },
+    { unit: "U2", old: o2, subject: "u2" },
+  ];
+  /** Gives the first commit another message, as the fold of a stage does. */
+  const reword = (message: string) => {
+    r.g("reset", "-q", "--hard", o1);
+    r.g("commit", "-q", "--amend", "-m", message);
+    r.g("cherry-pick", o2);
+  };
+  return { ...r, o1, o2, units, reword };
+};
+const pointed = (d: string, units: object[], more: object = {}) =>
+  tool(["point", d, "feature/p"], { sha: "HEAD", below: "main", units, ...more });
+
+test("point finds the units by their trailers whatever the subjects are", async () => {
+  const { d, g, units, reword } = await marked();
+  reword("anything else\n\nRound-Unit: U1");
+  const r = pointed(d, units);
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(r.units).toEqual([
+    { unit: "U1", new: g("rev-parse", "HEAD^"), subject: "anything else" },
+    { unit: "U2", new: g("rev-parse", "HEAD"), subject: "u2" },
+  ]);
+});
+
+test("point after a fold puts back a trailer that a reword dropped", async () => {
+  const { d, g, units, reword } = await marked();
+  reword("u1, reworded");
+  g("branch", "feature/other", "HEAD^");
+  const r = pointed(d, units, { folded: true, branches: ["feature/other"] });
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(markOf(g, "HEAD^")).toBe("U1");
+  expect(markOf(g, "HEAD")).toBe("U2");
+  expect(g("rev-parse", "feature/p")).toBe(g("rev-parse", "HEAD"));
+  expect(g("rev-parse", "feature/other")).toBe(g("rev-parse", "HEAD^"));
+  expect(g("status", "--porcelain")).toBe("");
+});
+
+test("point refuses a dropped trailer where no fold ran, a lost commit and another order", async () => {
+  const { d, g, units, reword } = await marked();
+  expect(pointed(d, [units[1]!, units[0]!], { folded: true }).ok).toBe(false);
+  expect(pointed(d, [...units, { unit: "U3", subject: "u3" }], { folded: true }).ok).toBe(false);
+  reword("u1, reworded");
+  expect(pointed(d, units).ok).toBe(false);
+  expect(g("branch", "--list", "feature/p")).toBe("");
+});
+
+test("history takes a commit whose trailer names a unit that has a commit", async () => {
+  const { d, g, reword } = await marked();
+  reword("anything else\n\nRound-Unit: U1");
+  const input = { base: "main", head: g("rev-parse", "HEAD"), subjects: ["u2"] };
+  expect(tool(["history", d], input).ok).toBe(false);
+  expect(tool(["history", d], { ...input, known: ["U1", "U2"] }).ok).toBe(true);
+});
+
+test("strip takes the trailers out, keeps the trees and moves the branches of the round", async () => {
+  const { d, g } = await marked();
+  g("branch", "feature/p1", "HEAD^");
+  g("branch", "feature/p2", "HEAD");
+  g("branch", "mine", "HEAD^");
+  const trees = g("log", "--format=%T %an %ad", "main..HEAD");
+  const kept = g("rev-parse", "mine");
+  const r = tool(["strip", d, "feature/p2"], {
+    below: "main",
+    branches: ["feature/p1", "lane/v/"],
+  });
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(g("log", "--format=%B", "main..feature/p2")).not.toContain("Round-Unit");
+  expect(g("log", "--format=%T %an %ad", "main..feature/p2")).toBe(trees);
+  expect(g("rev-parse", "feature/p1")).toBe(g("rev-parse", "feature/p2^"));
+  expect(g("rev-parse", "lane/v/L")).toBe(g("rev-parse", "feature/p2"));
+  expect(g("rev-parse", "mine")).toBe(kept);
+  expect(r.moved[kept]).toBe(g("rev-parse", "feature/p1"));
+});
+
+test("strip leaves commits that a remote branch holds", async () => {
+  const { d, g } = await marked();
+  g("update-ref", "refs/remotes/origin/p", "HEAD");
+  const before = g("rev-parse", "HEAD");
+  const r = tool(["strip", d, "lane/v/L"], { below: "main" });
+  expect(r.errors.join()).toMatch(/is on a remote branch/);
+  expect(g("rev-parse", "HEAD")).toBe(before);
+});
+
+const CO = "Co-Authored-By: a <a@x>";
+const SHAPES = {
+  "beside the other trailers": `two\n\n- body\n\n${CO}`,
+  "with no body": "two",
+  "with a divider line in the body": `two\n\n- body\n---\n- more\n\n${CO}`,
+  "marked above the other trailers": `two\n\n- body\n\nRound-Unit: U-2\n\n${CO}`,
+  "marked below the other trailers": `two\n\n- body\n\n${CO}\n\nRound-Unit: U-2`,
+};
+for (const [shape, message] of Object.entries(SHAPES))
+  test(`the unit trailer leaves the message as it was: ${shape}`, async () => {
+    const { d, g, commit } = await repo();
+    const parent = await commit("one", ["u/x.txt"]);
+    await writeFile(path.join(d, "u/y.txt"), "y\n");
+    g("add", ".");
+    g("commit", "-qm", message);
+    expect(tool(["record", d], { unit: "U-2", parent, files: ["u/"] }).ok).toBe(true);
+    expect(markOf(g, "HEAD")).toBe("U-2");
+    // the other trailers are still read as trailers while the unit is named
+    const co = g("log", "-1", "--format=%(trailers:key=Co-Authored-By,valueonly)").trim();
+    if (message.includes(CO)) expect(co).toBe("a <a@x>");
+    expect(tool(["strip", d, "lane/v/L"], { below: parent }).ok).toBe(true);
+    const plain = message.replace(/\n\nRound-Unit: U-2/, "");
+    expect(g("log", "-1", "--format=%B")).toBe(plain);
+  });

@@ -479,6 +479,7 @@ function defaults(run: {
       },
     },
     { on: /^point /, reply: { ok: true, sha: "sha-point", errors: [] } },
+    { on: /^strip /, reply: { ok: true, moved: {}, errors: [] } },
     {
       on: /^review /,
       reply: { report: "", production: [], other: [], previous: [], unmeasured: [] },

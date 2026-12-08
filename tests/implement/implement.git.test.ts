@@ -159,7 +159,7 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
     },
     {
       // the runners run their tools for real, on the repository of the lane
-      on: /^(record|point|clean|history|guard|remap) /,
+      on: /^(record|point|clean|history|guard|remap|strip) /,
       reply: async (c) => {
         const cmd = c.prompt
           .slice(c.prompt.indexOf("\nnode ") + 1)
@@ -557,6 +557,72 @@ test("a fold of a PR finding moves the PR branch to the folded commit", async ()
   expect(await lane.ref("feature/m-p1")).not.toBe(preFold);
   expect(await lane.ref("feature/m-p1")).toBe(await lane.sha("refactor(node): step 2"));
   expect(await lane.anc("feature/m-p1", "feature/m-p2")).toBe(true);
+});
+
+test("a round that stops keeps the unit trailers on the commits and says how to remove them", async () => {
+  const { run, lane } = await runLane(() => [], {}, { addOn: true });
+  const marks = (run.out as unknown as { marks?: { removed: boolean; note: string } }).marks;
+  expect(marks?.removed).toBe(false);
+  expect(marks?.note).toContain("unit-commit.mjs strip");
+  expect(await lane.git("git log --format=%B main..feature/m-p1")).toContain("Round-Unit: L-1");
+});
+
+test("a round that built no PR does not name a branch to strip", async () => {
+  const run = await runImplement({
+    rules: [{ on: /^point PR1 before/, reply: { ok: false, sha: "", errors: ["x"] } }],
+  });
+  const marks = (run.out as unknown as { marks?: { removed: boolean; note: string } }).marks;
+  expect(run.out?.prs.some((p) => p.integrated)).toBe(false);
+  expect(marks?.removed).toBe(false);
+  expect(marks?.note).not.toContain("unit-commit.mjs strip");
+});
+
+describe("a stage that rewords the title of a recorded commit", () => {
+  const finding = reviewed({
+    id: "F1",
+    kind: "finding",
+    content: "the title",
+    evidence: "e",
+    commit: "HEAD",
+    score: 3,
+    scoreReason: "r",
+  });
+  /** Gives the commit of step 1 another title and moves the branches of the range with it. */
+  const reword = async (l: Lane) => {
+    const title = `${l.root}/title`;
+    await sh(`echo 'refactor(node): step 1, reworded' > ${title}`);
+    await l.git(
+      `GIT_SEQUENCE_EDITOR="sed -i '0,/^pick .*/s##&\\nexec git commit --amend -qF ${title}#'" git rebase -q -i --update-refs main`,
+    );
+    return { ok: true, note: "" };
+  };
+
+  for (const [stage, review, fixup] of [
+    ["the PR stage", /^review P1 opus 1$/, /^fixup P1/],
+    ["the whole review", /^review whole fable 1$/, /^fixup whole/],
+  ] as const)
+    test(`goes on when ${stage} rewords it`, async () => {
+      const { run, lane, prs } = await runLane((_ctx, l) => [
+        { on: review, reply: finding },
+        { on: fixup, nth: 1, reply: () => reword(l) },
+      ]);
+      expectOneLane(run);
+      expect(prs).toBe("P1:true,P2:true,P3:true");
+      expect(run.out?.failedUnits).toEqual([]);
+      expect(run.out?.unresolved.filter((x) => x.stage === "chain")).toEqual([]);
+      expect(labels(run).filter((x) => x.startsWith("recover "))).toEqual([]);
+      expect(await lane.git("git log --format=%s main..feature/m-p1")).toContain(
+        "step 1, reworded",
+      );
+      const [first] = (run.out?.prs ?? []) as Array<{
+        commits?: Array<{ sha: string; message: string }>;
+      }>;
+      expect(first?.commits?.map((c) => c.message)).toContain("refactor(node): step 1, reworded");
+      expect(await lane.anc("feature/m-p1", "feature/m-p2")).toBe(true);
+      // the trailers are gone from the finished branches, and the report names the commits there are
+      expect(await lane.git("git log --format=%B main..feature/m-p3")).not.toContain("Round-Unit");
+      expect(first?.commits?.at(-1)?.sha).toBe(await lane.ref("feature/m-p1"));
+    });
 });
 
 test("a unit resumed at its review, whose commit a fix pass rewords and folds, is recorded on the new head", async () => {

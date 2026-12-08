@@ -7,12 +7,17 @@
  * Records the commit of a unit and points the PR branches of a run with one lane. Reads one
  * {@link Input} on stdin and prints one JSON line {"ok": bool, ..., "errors": [...]}.
  *
+ * The commit of a unit carries the trailer `Round-Unit: <id>`, which names it whatever its subject
+ * becomes. `record` adds it, `remap` and `point` find the units by it (and put it back where a fold
+ * rewrote a message without it), and `strip` takes it out at the end of the round.
+ *
  * usage:
  *   node unit-commit.mjs record <worktree>
  *   node unit-commit.mjs remap <worktree>
  *   node unit-commit.mjs history <worktree>
  *   node unit-commit.mjs guard <repository>
  *   node unit-commit.mjs point <worktree> <branch>
+ *   node unit-commit.mjs strip <worktree> <branch>
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -29,16 +34,24 @@ interface Snapshot {
 /** A unit whose commit moves or is pointed at. */
 interface UnitCommit {
   unit: string;
-  /** The commit before a join or a rebase. */
+  /** The commit before a join, a rebase or a fold. */
   old?: string;
   /** The commit after it, missing when a fold rewrote the commits. */
   new?: string;
-  /** The subject of the commit, which point compares. */
+  /** The subject of the commit, which names a commit without the trailer. */
   subject?: string;
 }
 
 /** The input on stdin, with the fields of every mode. */
 interface Input {
+  /** record: the unit. */
+  unit?: string;
+  /** history: the units that have a commit. */
+  known?: string[];
+  /** point and strip: the branches that move with a rewritten commit, a name or a prefix with "/". */
+  branches?: string[];
+  /** point: whether a fold may have rewritten the commits since they were recorded. */
+  folded?: boolean;
   /** record: the head before the unit. */
   parent?: string;
   /** record: the paths of the unit. */
@@ -107,14 +120,119 @@ try {
 }
 if (
   !wt ||
-  !["record", "point", "remap", "history", "guard"].includes(mode ?? "") ||
-  (mode === "point" && !branch)
+  !["record", "point", "remap", "history", "guard", "strip"].includes(mode ?? "") ||
+  ((mode === "point" || mode === "strip") && !branch)
 ) {
   errors.push(
-    "usage: record|remap|history <worktree> | point <worktree> <branch> | guard <repository>",
+    "usage: record|remap|history <worktree> | point|strip <worktree> <branch> | guard <repository>",
   );
   out({});
 }
+
+/** The trailer that names the unit of a commit. */
+const MARK = "Round-Unit";
+const unitOf = (sha: string) =>
+  git("log", "-1", `--format=%(trailers:key=${MARK},valueonly,separator=%x2C)`, sha).trim() || null;
+const subjectOf = (sha: string) => git("log", "-1", "--format=%s", sha);
+/** The message without the trailer of a unit, and without a paragraph that held nothing else. */
+const unmarked = (message: string) =>
+  message.includes(`${MARK}: `)
+    ? message
+        .split(/\n{2,}/)
+        .map((p) =>
+          p
+            .split("\n")
+            .filter((l) => !l.startsWith(`${MARK}: `))
+            .join("\n"),
+        )
+        .filter((p) => p.trim())
+        .join("\n\n")
+        .trimEnd()
+    : message;
+/** The message with the trailer of a unit in one block with its other trailers. */
+const marked = (message: string, unit: string) =>
+  execFileSync(
+    "git",
+    ["-C", wt!, "interpret-trailers", "--no-divider", "--trailer", `${MARK}: ${unit}`],
+    { input: `${unmarked(message)}\n`, encoding: "utf8" },
+  ).trimEnd();
+
+/**
+ * Whether a commit is the one of a unit. Its trailer says so. Without one it has the recorded
+ * subject, or, after a fold, changes a path that the old commit changed under a subject that is not
+ * the one of another unit.
+ */
+const standsFor = (
+  sha: string,
+  unit: string,
+  subject: string | undefined,
+  folded: { old: string | null; others: (string | undefined)[] } | null,
+) => {
+  const mark = unitOf(sha);
+  if (mark !== null) return mark === unit;
+  const now = subjectOf(sha);
+  if (now === subject) return true;
+  return (
+    !!folded?.old &&
+    !folded.others.includes(now) &&
+    filesOf(sha).some((f) => filesOf(folded.old!).includes(f))
+  );
+};
+
+/**
+ * Writes the commits of below..head again with other messages, each with its tree and its author,
+ * and moves the checked out head and the given branches to the new commits. The files do not change.
+ *
+ * @returns the new commit of each commit that was written again
+ */
+const rewrite = (
+  below: string,
+  head: string,
+  change: (sha: string, message: string) => string,
+  branches: string[] = [],
+) => {
+  const moved = new Map<string, string>();
+  const sign = tryGit("config", "--bool", "commit.gpgsign") === "true" ? ["-S"] : [];
+  const list = git("rev-list", "--reverse", "--topo-order", "--parents", `${below}..${head}`);
+  for (const line of list.split("\n").filter(Boolean)) {
+    const [sha = "", ...parents] = line.split(" ");
+    const message = git("log", "-1", "--format=%B", sha);
+    const next = change(sha, message);
+    const onto = parents.map((p) => moved.get(p) ?? p);
+    if (next === message && onto.every((p, i) => p === parents[i])) continue;
+    const [name, email, date] = git("log", "-1", "--format=%an%x00%ae%x00%aD", sha).split("\0");
+    const written = execFileSync(
+      "git",
+      ["-C", wt!, "commit-tree", ...sign, `${sha}^{tree}`, ...onto.flatMap((p) => ["-p", p])],
+      {
+        input: `${next}\n`,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: name,
+          GIT_AUTHOR_EMAIL: email,
+          GIT_AUTHOR_DATE: date,
+        },
+      },
+    );
+    moved.set(sha, written.trim());
+  }
+  if (!moved.size) return moved;
+  const at = git("rev-parse", "HEAD");
+  const current = tryGit("symbolic-ref", "-q", "HEAD");
+  const mine = (b: string) => branches.some((p) => (p.endsWith("/") ? b.startsWith(p) : b === p));
+  for (const line of git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").split(
+    "\n",
+  )) {
+    const [ref = "", sha = ""] = line.split(" ");
+    const to = moved.get(sha);
+    if (to && (ref === current || mine(ref.slice("refs/heads/".length))))
+      git("update-ref", ref, to, sha);
+  }
+  if (current === null && moved.has(at))
+    git("update-ref", "--no-deref", "HEAD", moved.get(at)!, at);
+  return moved;
+};
 
 /**
  * Checks the commit of a unit. HEAD must be one commit on parent, no fixup, and touch a path of the
@@ -158,7 +276,11 @@ function record(): never {
     errors.push(
       `HEAD ${sha} deletes ${lost.length} paths outside the unit's files and the reported paths: ${JSON.stringify(lost.slice(0, 20))}`,
     );
-  out({ sha, subject, files, ...(lost.length ? { truncated: true, lost } : {}) });
+  let at: string = sha;
+  // also a trailer that the committer put apart from the others is moved to them
+  if (!errors.length && a.unit)
+    at = rewrite(parent, sha, (c, m) => (c === sha ? marked(m, a.unit!) : m)).get(sha) ?? sha;
+  out({ sha: at, subject, files, ...(lost.length ? { truncated: true, lost } : {}) });
 }
 
 const commitsOf = (from: string | undefined, to: string) =>
@@ -169,9 +291,10 @@ const commitsOf = (from: string | undefined, to: string) =>
 
 /**
  * Maps the units to their commits after a join or a rebase. below..head must be exactly the new
- * commits in order, and each new commit has the subject of its old one and changes the file count
- * of the tree as much as the old one did. Without "new" the new commits are below..head in order,
- * and only the subjects are compared. Prints the units with their new shas, and below as a sha.
+ * commits in order, and each new commit is the one of its unit and changes the file count of the
+ * tree as much as the old one did. Without "new" a fold rewrote the commits: the new commits are
+ * below..head in order, and a lost trailer is put back. Prints the units with their new shas, and
+ * below as a sha.
  *
  * @returns never, since it prints and exits
  */
@@ -183,6 +306,7 @@ function remap(): never {
   }
   const head = a.head || "HEAD";
   const logged = commitsOf(below, head).map((c) => c.sha);
+  const olds = (a.units || []).map((u) => tryGit("log", "-1", "--format=%s", `${u.old}`));
   const units = [];
   for (const [i, u] of (a.units || []).entries()) {
     const read = u.new === undefined;
@@ -196,10 +320,13 @@ function remap(): never {
       errors.push(`${u.unit}: ${!o ? u.old : u.new} is not a commit`);
       continue;
     }
-    const so = git("log", "-1", "--format=%s", o);
-    const sn = git("log", "-1", "--format=%s", n);
-    if (so !== sn)
-      errors.push(`${u.unit}: the new commit ${n} has the subject "${sn}", the old one "${so}"`);
+    const so = subjectOf(o);
+    const sn = subjectOf(n);
+    const others = olds.filter((_, j) => j !== i) as string[];
+    if (!standsFor(n, u.unit, so, read ? { old: o, others } : null))
+      errors.push(
+        `${u.unit}: the new commit ${n} has the subject "${sn}"${unitOf(n) ? ` and the unit ${unitOf(n)}` : ""}, the old one "${so}"`,
+      );
     const delta = (c: string) =>
       countOf(c) - (tryGit("rev-parse", "--verify", `${c}^`) ? countOf(`${c}^`) : 0);
     if (!read && delta(o) !== delta(n))
@@ -213,12 +340,25 @@ function remap(): never {
     errors.push(
       `the commits ${a.below}..${head} are not the new commits in order: expected ${JSON.stringify(want)}, found ${JSON.stringify(logged)}`,
     );
+  if (
+    !errors.length &&
+    units.some((u) => (a.units || []).find((x) => x.unit === u.unit)?.new === undefined)
+  ) {
+    const of = new Map(units.map((u) => [u.new, u.unit]));
+    // the branch that was given moves with its commits, though the worktree may be detached
+    const named = tryGit("rev-parse", "--verify", `refs/heads/${a.head}`) ? [a.head!] : [];
+    const moved = rewrite(below, head, (sha, m) => (of.has(sha) ? marked(m, of.get(sha)!) : m), [
+      ...named,
+      ...(a.branches || []),
+    ]);
+    for (const u of units) u.new = moved.get(u.new) ?? u.new;
+  }
   out({ units, below });
 }
 
 /**
  * Checks the history of a lane. HEAD must be the recorded head, and every commit of base..HEAD
- * has a recorded subject. A commit that only adds a standard submodule, touching only .gitmodules
+ * is the one of a unit with a commit, by its trailer or its recorded subject. A commit that only adds a standard submodule, touching only .gitmodules
  * and the standardsPaths, is passed over.
  *
  * @returns never, since it prints and exits
@@ -231,8 +371,12 @@ function history(): never {
       `the head of the lane is ${head}, not the recorded ${a.head} (${want || "not a commit"})`,
     );
   const subjects = new Set(a.subjects || []);
+  const known = new Set(a.known || []);
   const stray = commitsOf(a.base, "HEAD").filter(
-    (c) => !subjects.has(c.subject) && !filesOf(c.sha).every(standardsOnly),
+    (c) =>
+      !known.has(unitOf(c.sha) ?? "") &&
+      !subjects.has(c.subject) &&
+      !filesOf(c.sha).every(standardsOnly),
   );
   if (stray.length)
     errors.push(
@@ -286,13 +430,14 @@ function guard(): never {
 
 /**
  * Points a PR branch at sha. sha must be a commit (the HEAD of the worktree when atHead), below its
- * ancestor, and the commits below..sha exactly the units' commits in order by subject, passing over
- * a commit that only adds a standard submodule. Only then makes the branch, or moves it, to sha.
+ * ancestor, and the commits below..sha exactly the units' commits in order, passing over a commit
+ * that only adds a standard submodule. After a fold (`folded`) a lost trailer is put back. Only
+ * then makes the branch, or moves it, to sha, and prints the units with their commits.
  *
  * @returns never, since it prints and exits
  */
 function point(): never {
-  const sha = tryGit("rev-parse", "--verify", `${a.sha}^{commit}`);
+  let sha = tryGit("rev-parse", "--verify", `${a.sha}^{commit}`);
   const below = tryGit("rev-parse", "--verify", `${a.below}^{commit}`);
   if (!sha) errors.push(`${a.sha} is not a commit`);
   if (!below) errors.push(`the branch below ${a.below} is not a commit`);
@@ -308,27 +453,78 @@ function point(): never {
       `${a.below} (${below}) is not an ancestor of ${sha}, so the branch would not stack on the one below`,
     );
   }
-  const range = (tryGit("log", "--reverse", "--format=%H%x09%s", `${below}..${sha}`) || "")
-    .split("\n")
-    .filter(Boolean)
-    .map((l) => ({ sha: l.slice(0, l.indexOf("\t")), subject: l.slice(l.indexOf("\t") + 1) }))
-    .filter((c) => !filesOf(c.sha).every(standardsOnly));
-  const want = (a.units || []).map((u) => u.subject);
-  const have = range.map((c) => c.subject);
-  if (JSON.stringify(want) !== JSON.stringify(have))
+  let range = commitsOf(below, sha).filter((c) => !filesOf(c.sha).every(standardsOnly));
+  const units = a.units || [];
+  const want = units.map((u) => u.subject);
+  const same =
+    units.length === range.length &&
+    range.every((c, i) =>
+      standsFor(
+        c.sha,
+        units[i]!.unit,
+        want[i],
+        a.folded
+          ? {
+              old: tryGit("rev-parse", "--verify", `${units[i]!.old}^{commit}`),
+              others: want.filter((_, j) => j !== i),
+            }
+          : null,
+      ),
+    );
+  if (!same)
     errors.push(
       `the commits ${a.below}..${sha} are not the commits of the PR's units in order: expected ${JSON.stringify((a.units || []).map((u) => `${u.unit}: ${u.subject}`))}, found ${JSON.stringify(range.map((c) => `${c.sha.slice(0, 8)}: ${c.subject}`))}`,
     );
   if (errors.length) out({ branch, sha });
+  if (a.folded && range.some((c) => unitOf(c.sha) === null)) {
+    const of = new Map(range.map((c, i) => [c.sha, units[i]!.unit]));
+    // the commits above sha move with it: the whole review points the branches below its head
+    const head = git("rev-parse", "HEAD");
+    const top = tryGit("merge-base", "--is-ancestor", sha, head) === null ? sha : head;
+    const moved = rewrite(
+      below,
+      top,
+      (c, m) => (of.has(c) ? marked(m, of.get(c)!) : m),
+      a.branches,
+    );
+    sha = moved.get(sha) ?? sha;
+    range = range.map((c) => ({ ...c, sha: moved.get(c.sha) ?? c.sha }));
+  }
   const old = tryGit("rev-parse", "--verify", `refs/heads/${branch}`);
   if (old !== sha) git("branch", "-f", branch!, sha);
   const now = tryGit("rev-parse", "--verify", `refs/heads/${branch}`);
   if (now !== sha) errors.push(`${branch} is ${now} after the branch command, not ${sha}`);
-  out({ branch, sha, ...(old && old !== sha ? { movedFrom: old } : {}) });
+  out({
+    branch,
+    sha,
+    units: units.map((u, i) => ({ unit: u.unit, new: range[i]!.sha, subject: range[i]!.subject })),
+    ...(old && old !== sha ? { movedFrom: old } : {}),
+  });
+}
+
+/**
+ * Takes the trailers of the units out of the commits below..branch, at the end of the round, and
+ * moves the given branches along. A commit that a remote branch holds is not written again. Prints
+ * the new commit of each commit that changed.
+ */
+function strip(): never {
+  const below = tryGit("rev-parse", "--verify", `${a.below}^{commit}`);
+  const head = tryGit("rev-parse", "--verify", `${branch}^{commit}`);
+  if (!below || !head) {
+    errors.push(`${!below ? a.below : branch} is not a commit`);
+    out({});
+  }
+  const [first] = commitsOf(below, head);
+  if (first && git("for-each-ref", "--contains", first.sha, "refs/remotes"))
+    errors.push(`${first.sha} is on a remote branch, so the commits are not written again`);
+  if (errors.length) out({});
+  const moved = rewrite(below, head, (_, m) => unmarked(m), [branch!, ...(a.branches || [])]);
+  out({ moved: Object.fromEntries(moved) });
 }
 
 if (mode === "record") record();
 else if (mode === "remap") remap();
 else if (mode === "history") history();
 else if (mode === "guard") guard();
+else if (mode === "strip") strip();
 else point();

@@ -185,3 +185,26 @@ test("the PRs whose branch holds every commit of their units are done, but not t
   expect(Object.keys(r.donePrs)).toEqual(["PR1"]);
   expect(r.donePrs["PR1"]?.commits.map((c) => c.unit)).toEqual(["A-1", "A-2"]);
 });
+
+test("a commit is found by the unit of its trailer, whatever its subject is", async () => {
+  git("switch", "-q", "-c", "lane/v/W2", "main");
+  git("commit", "-q", "--allow-empty", "-m", "another title\n\nRound-Unit: B-1");
+  const head = git("rev-parse", "HEAD");
+  git("switch", "-q", "main");
+  const table = path.join(dir, "units-mark.json");
+  await fs.writeFile(
+    table,
+    JSON.stringify({ version: "v", units: [{ ...unit("B-1", "first title"), lane: "W2" }] }),
+  );
+  const file = path.join(dir, "j-mark.jsonl");
+  await fs.writeFile(
+    file,
+    steps("B-1", "first title", true)
+      .map((l) => JSON.stringify(l))
+      .join("\n"),
+  );
+  const r = JSON.parse(
+    execFileSync("node", [TOOL, table, repo, "--journal", file], { encoding: "utf8" }),
+  ) as Report;
+  expect(r.done["B-1"]).toMatchObject({ sha: head, subject: "another title" });
+});

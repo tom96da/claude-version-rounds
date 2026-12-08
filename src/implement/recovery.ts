@@ -77,6 +77,8 @@ export const OWN = {
   branches: [`lane/${args.version}/`, "backup-", ...args.prs.map((p) => p.branch)],
   worktrees: `${ROOT}/`,
 };
+/** The branches of the run that move when a tool writes their commits again. */
+export const MOVING = [`lane/${args.version}/`, ...args.prs.map((p) => p.branch)];
 /** The count of saved sets of edits. */
 export let saveSeq = 0;
 

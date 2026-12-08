@@ -29,6 +29,8 @@ export interface Report {
   finalCommits: unknown[];
   /** The findings the reviewers escalated to the decision agent. */
   decisions: { id: string; [field: string]: unknown }[];
+  /** Whether the unit trailers were taken out of the PR branches, and how to do it when not. */
+  marks?: { removed: boolean; note: string };
   /** What was left unresolved, by stage. */
   unresolved: { stage: string; id: string; [field: string]: unknown }[];
   /** The departures from a design that an implementer declared. */

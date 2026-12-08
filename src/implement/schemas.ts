@@ -209,8 +209,13 @@ export const UNIT_TOOL_SCHEMA = toolSchema({
   lost: STRS,
   units: {
     type: "array",
-    items: { type: "object", properties: { unit: STR, new: STR }, required: ["unit", "new"] },
+    items: {
+      type: "object",
+      properties: { unit: STR, new: STR, subject: STR },
+      required: ["unit", "new"],
+    },
   },
+  moved: { type: "object", additionalProperties: STR },
   below: STR,
   head: STR,
   branch: STR,
