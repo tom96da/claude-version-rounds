@@ -1155,7 +1155,6 @@ function readList(role, fb) {
 		...(ROLE_BEFORE[role] || []).map((r) => `${FLOW}/roles/${r}.md`),
 		`${FLOW}/roles/${ROLE_FILE[role] || role}.md`,
 		...[...input.rules.common, ...input.rules.roles[role]].filter((p) => p !== FEEDBACK_ENTRY).map((p) => inRoot(REPO, p.replaceAll("<outDir>", input.outDir))),
-		...["integrator", "recovery"].includes(role) ? [LEDGER] : [],
 		GOAL,
 		feedbackOf(fb),
 		...role === "implementer" && fb !== void 0 && notices[fb] ? [notices[fb]] : []
@@ -2753,7 +2752,7 @@ async function recover(ev) {
 	}));
 	const label = `recover ${ev.unit} ${slug(ev.event)}`;
 	const r = await call(RECOVERY_MODEL, `Work in the worktree ${ev.wt}${String(ev.wt).startsWith(`${ROOT}/wt/`) ? ` (branch lane/${input.version}/${ev.wt.split("/").pop()})` : ""}. You are the recovery agent of the implementation round of ${input.version}.
-${readingText(readList("recovery", ev.unit), ev.unit)}
+${readingText(readList("recovery", ev.unit), ev.unit)}${searchText(DIR)}
 Event: ${ev.event}. Where: ${ev.unit}. What happened: ${ev.what}
 The recorded commits of the lane: ${JSON.stringify(recs)}. The run directory: ${ROOT}.
 Final reply: the schema.`, {
@@ -2805,7 +2804,7 @@ async function rescue(ctx, resetTo) {
 	const event = ctx.event || "skip";
 	const why = ctx.why || "A unit or a fixer stopped before it finished";
 	const label = `discard ${name}`;
-	const r = await call(RECOVERY_MODEL, `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${input.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
+	const r = await call(RECOVERY_MODEL, `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${input.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
 Event: ${event}. ${why}, so its edits are taken out of this worktree. Save them to ${at}: the patch ${at}.patch, the untracked files under ${at}/${resetTo ? `, and the commits after ${resetTo} under ${at}/commits` : ""}. Then take them out${resetTo ? ` and reset the worktree to ${resetTo}` : ""}.
 Final reply: ok true only when git status --porcelain prints nothing at the end, and the place of the saved patch as "note".`, {
 		label,
@@ -2833,7 +2832,7 @@ Final reply: ok true only when git status --porcelain prints nothing at the end,
 async function restoreSaved(ctx, saved) {
 	const at = saved.replace(/\.patch$/, "");
 	const label = `restore ${ctx.label}`;
-	const r = await call(RECOVERY_MODEL, `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${input.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
+	const r = await call(RECOVERY_MODEL, `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${input.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
 Event: restore. The edits of ${ctx.label} were saved to ${at}.patch (and the untracked files under ${at}/) before its lane was rebased onto the units it needs from now on. Put them back: apply the patch with git apply --3way, and copy the untracked files from ${at}/ to the same paths of the worktree. Leave the saved files where they are. Commit nothing.
 Final reply: ok true when every part is back; otherwise ok false and the paths that could not be put back as "detail" (a patch that does not apply cleanly stays in place for the implementer to read). The paths you put back are in "note".`, {
 		label,
@@ -2861,7 +2860,7 @@ Final reply: ok true when every part is back; otherwise ok false and the paths t
 async function leaveOutPart(ctx, part) {
 	const name = saveName(ctx);
 	const label = `leaveout ${name}`;
-	const g = await call(RECOVERY_MODEL, `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${input.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
+	const g = await call(RECOVERY_MODEL, `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${input.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
 Event: partial. The decision agent chose to leave this part of the uncommitted edits out: ${part}. The patch: ${DIR}/left-out/${name}.patch, its untracked files under ${DIR}/left-out/${name}/.
 Final reply: ok, and the patch path as "note".`, {
 		label,
@@ -3713,7 +3712,7 @@ let STAGE_WT = ONE_LANE ? wtOf(lanes[0]) : null;
 let STAGE_TARGET = ONE_LANE ? targetOf(lanes[0]) : null;
 function integratePrompt(job, wt, data, fb) {
 	return `Work in the worktree ${wt}. You are the integrator of the implementation round of ${input.version}. The job: ${job}.
-${readingText(readList("integrator", fb), fb)}
+${readingText(readList("integrator", fb), fb)}${searchText(DIR)}
 ${data}
 Final reply: the schema.`;
 }
@@ -4312,7 +4311,7 @@ The results file: ${DIR}/measure-results-audit-${u.id}-${n}.md.
 Final reply: the schema.`;
 }
 function leaveOutTestsPrompt(u, lane, parent, red) {
-	return `Work in the worktree ${wtOf(lane)}. You are the recovery agent of unit ${u.id} of ${input.version}. ${readingText(readList("recovery", u.id), u.id)}
+	return `Work in the worktree ${wtOf(lane)}. You are the recovery agent of unit ${u.id} of ${input.version}. ${readingText(readList("recovery", u.id), u.id)}${searchText(DIR)}
 Event: a new test that stays red. The whole-repo checks of the unit stay red after the fix rounds: ${JSON.stringify(red)}. The logs are ${OUT}/${u.id}-c*.log. The commit of the unit: git diff ${parent}..HEAD. The patch of a test left out: ${DIR}/failing-tests/${u.id}.patch, the note of its cause: ${DIR}/failing-tests/${u.id}.md.
 ${foldText({
 		base: parent,

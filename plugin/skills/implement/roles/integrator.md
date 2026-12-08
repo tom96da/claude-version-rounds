@@ -33,6 +33,8 @@ the slots written in capitals below: INTEGRATION METHOD and COMMIT RULES. Read t
 ## Conflicts
 
 - Read the designs of the units on both sides of the conflict, and the files whole, before you solve it.
+- Search the decision record for the files and the units of the conflict (the prompt gives the command; do not read all of it),
+  and follow a decision that settles it.
 - Keep the behaviour of both designs. Take nothing from a side only because it is simpler.
 - Change only what the conflict needs. When the result needs a change that is not on a conflict marker (a call that no longer
   fits, a moved import), make it and say so: set "beyondMarkers" true and list the paths. The script has that resolution

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { appendLedger, call, field } from "#core";
+import { appendLedger, call, field, searchText } from "#core";
 
 import { DIR, RECOVERY_MODEL, REPO, ROOT } from "./config.ts";
 import type { ConsultTicket, Consulted } from "./consult.ts";
@@ -211,7 +211,7 @@ export async function recover(ev: RecoveryEvent) {
   const r = await call(
     RECOVERY_MODEL,
     `Work in the worktree ${ev.wt}${String(ev.wt).startsWith(`${ROOT}/wt/`) ? ` (branch lane/${args.version}/${ev.wt.split("/").pop()})` : ""}. You are the recovery agent of the implementation round of ${args.version}.
-${readingText(readList("recovery", ev.unit), ev.unit)}
+${readingText(readList("recovery", ev.unit), ev.unit)}${searchText(DIR)}
 Event: ${ev.event}. Where: ${ev.unit}. What happened: ${ev.what}
 The recorded commits of the lane: ${JSON.stringify(recs)}. The run directory: ${ROOT}.
 Final reply: the schema.`,
@@ -282,7 +282,7 @@ export async function rescue(ctx: SaveContext, resetTo?: string) {
   const label = `discard ${name}`;
   const r = await call(
     RECOVERY_MODEL,
-    `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
+    `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
 Event: ${event}. ${why}, so its edits are taken out of this worktree. Save them to ${at}: the patch ${at}.patch, the untracked files under ${at}/${resetTo ? `, and the commits after ${resetTo} under ${at}/commits` : ""}. Then take them out${resetTo ? ` and reset the worktree to ${resetTo}` : ""}.
 Final reply: ok true only when git status --porcelain prints nothing at the end, and the place of the saved patch as "note".`,
     {
@@ -327,7 +327,7 @@ export async function restoreSaved(ctx: SaveContext, saved: string) {
   const label = `restore ${ctx.label}`;
   const r = await call(
     RECOVERY_MODEL,
-    `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
+    `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
 Event: restore. The edits of ${ctx.label} were saved to ${at}.patch (and the untracked files under ${at}/) before its lane was rebased onto the units it needs from now on. Put them back: apply the patch with git apply --3way, and copy the untracked files from ${at}/ to the same paths of the worktree. Leave the saved files where they are. Commit nothing.
 Final reply: ok true when every part is back; otherwise ok false and the paths that could not be put back as "detail" (a patch that does not apply cleanly stays in place for the implementer to read). The paths you put back are in "note".`,
     {
@@ -371,7 +371,7 @@ export async function leaveOutPart(ctx: SaveContext, part: string) {
   const label = `leaveout ${name}`;
   const g = await call(
     RECOVERY_MODEL,
-    `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}
+    `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
 Event: partial. The decision agent chose to leave this part of the uncommitted edits out: ${part}. The patch: ${DIR}/left-out/${name}.patch, its untracked files under ${DIR}/left-out/${name}/.
 Final reply: ok, and the patch path as "note".`,
     {

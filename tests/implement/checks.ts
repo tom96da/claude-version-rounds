@@ -348,10 +348,6 @@ function expectReading(run: ImplementRun, none: None): void {
       run.goal,
       `${dir}/feedback/`,
       ...(before ? [`${run.flow}/roles/${before}.md`] : []),
-      // the decision agent searches the record; the integrator and the recovery role read all of it
-      ...(role === "integrator" || role === "recovery"
-        ? [args.ledger ? path.resolve(args.root, args.ledger) : `${dir}/DECISIONS.md`]
-        : []),
     ];
     // the list the prompt tells to read, the list it asks "reads" to hold, and the checked list
     const told =
@@ -367,6 +363,13 @@ function expectReading(run: ImplementRun, none: None): void {
       ["held", held],
       ["expected", expectedOf(c.prompt).join(", ")],
     ];
+    // the integrator and the recovery role search the record, which grows past what an agent can read
+    if (role === "integrator" || role === "recovery") {
+      const ledger = args.ledger ? path.resolve(args.root, args.ledger) : `${dir}/DECISIONS.md`;
+      if (lists.some(([, list]) => list.includes(ledger))) bad.push(`${c.label}: reads the record`);
+      if (!c.prompt.includes(`/search-record.mjs ${dir} --record ${ledger} <`))
+        bad.push(`${c.label}: no search of the record`);
+    }
     for (const [what, list] of lists) {
       const missing = need.filter((x) => !list.includes(x));
       if (missing.length || list.includes("<outDir>"))

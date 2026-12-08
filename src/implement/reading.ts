@@ -37,8 +37,9 @@ export const ROLE_BEFORE: Record<string, string[]> = {
 /** The skip notice of a unit that continues after a unit it depends on was skipped, by unit. */
 export const notices: Record<string, string> = {};
 /**
- * The reading list of a role: the role files, the project rules, the record, the goal and the
- * feedback copy of the unit or stage.
+ * The reading list of a role: the role files, the project rules, the goal and the feedback copy of
+ * the unit or stage. No role reads the record, which grows past what an agent can read; the roles
+ * that need it search it.
  *
  * @param role - the role
  * @param fb - the key of the feedback copy
@@ -53,8 +54,6 @@ export function readList(role: string, fb: string | undefined): ReadEntry[] {
       ...[...args.rules.common, ...args.rules.roles[role]]
         .filter((p) => p !== FEEDBACK_ENTRY)
         .map((p) => inRoot(REPO, p.replaceAll("<outDir>", args.outDir))),
-      // the decision agent searches the record in place of reading all of it
-      ...(["integrator", "recovery"].includes(role) ? [LEDGER] : []),
       GOAL,
       feedbackOf(fb),
       ...(role === "implementer" && fb !== undefined && notices[fb] ? [notices[fb]] : []),

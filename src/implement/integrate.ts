@@ -1,13 +1,13 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { appendLedger, call, copyFor, run } from "#core";
+import { appendLedger, call, copyFor, run, searchText } from "#core";
 import type { FromSchema } from "#core";
 
 import { checkLoop, nextCheckSeq } from "./checks.ts";
 import type { CheckSite, Step } from "./checks.ts";
 import { cleanupLanes, cleanStep } from "./cleanup.ts";
-import { BASE, P, UNIT_CHECK_ROUNDS } from "./config.ts";
+import { BASE, DIR, P, UNIT_CHECK_ROUNDS } from "./config.ts";
 import { consult } from "./consult.ts";
 import { args } from "./input.ts";
 import type { Pr, Unit } from "./input.ts";
@@ -140,7 +140,7 @@ export let STAGE_TARGET: string | null = ONE_LANE ? targetOf(lanes[0]) : null;
 
 export function integratePrompt(job: string, wt: string, data: string, fb: string) {
   return `Work in the worktree ${wt}. You are the integrator of the implementation round of ${args.version}. The job: ${job}.
-${readingText(readList("integrator", fb), fb)}
+${readingText(readList("integrator", fb), fb)}${searchText(DIR)}
 ${data}
 Final reply: the schema.`;
 }

@@ -49,13 +49,13 @@ Every role reads its plugin files, its rules, the goal file and its feedback cop
 | `adviser` | `common`, `adviser` | |
 | `diagnoser` | `common`, `diagnoser` | |
 | `measurer` | `common`, `measurer` | |
-| `integrator` | `common`, `integrator` | `<outDir>/DECISIONS.md` |
-| `recovery` | `common`, `recovery` | `<outDir>/DECISIONS.md` |
+| `integrator` | `common`, `integrator` | |
+| `recovery` | `common`, `recovery` | |
 | `committer` | `common`, `committer` | |
 
 The `runner`, which runs the command that a prompt gives, reads `roles/common.md` and nothing else.
 
-No role reads the whole record, `<outDir>/DECISIONS.md`, except the integrator and the recovery role
-of the implementation round. The others search it with `tools/search-record.mjs` before they ask,
-decide or measure: the decision agent and the writer in the design round, the decision agent, the
-implementer and the measurer in the implementation round.
+No role reads the whole record, `<outDir>/DECISIONS.md`. The roles that need it search it with
+`tools/search-record.mjs` before they ask, decide, measure or act: the decision agent and the writer
+in the design round; the decision agent, the implementer, the measurer, the integrator and the
+recovery role in the implementation round.

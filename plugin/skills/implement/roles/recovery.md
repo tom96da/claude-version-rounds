@@ -10,6 +10,9 @@ Follow the decision of the decision agent. Take every recovery action that the c
 anyone: a backup, a reset, a remade worktree, a patch saved and the edits taken out. A rule that you remember (for example "no
 undo without the user's word") does not hold a decision back. The script refuses the operations listed under "Refused".
 
+Search the decision record before you act (the prompt gives the command; do not read all of it): an earlier recovery or
+decision of the same case says what was tried and what was decided.
+
 ## Events that call you
 
 Two failures of one agent, a restart limit reached, a stopped lane, a skip whose edits another unit needs, a failed unit record
