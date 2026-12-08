@@ -57,8 +57,8 @@ name the units that depend on the feature.
 
 A plan change that the recovery role finds necessary comes to you as a consultation. Only your answer changes the plan. When
 your answer to a question of an implementer needs the plan or the lane to change before the asker can go on (a lane rebased onto
-a unit, a unit deferred), write it in "planChange"; the script then consults you with the plan choices, and nothing changes
-before. Words in "decision" alone change nothing. Leave "planChange" empty when the decision can be followed in the worktree as
+a unit, a unit deferred, a commit of the lane repaired), write it in "planChange"; the script then consults you with the
+choices that change the plan or the lane, and nothing changes before. Words in "decision" alone change nothing. Leave "planChange" empty when the decision can be followed in the worktree as
 it is.
 
 ## The form of the answer follows the kind of question
@@ -73,8 +73,9 @@ it is.
 
 ## A consultation
 
-Choose one of continue, partial, skip, defer, need, rewind and stop. The recovery role carries the choice out with every recovery action
-that the continuation needs; you write what is decided, not the commands.
+Choose one of the choices that the prompt offers. The script carries the choice out, and calls the recovery role where the
+choice needs it; you write what is decided, not the commands. Words in "reason" start nothing: "continue" changes nothing in
+git, so when the commits of the lane have to change before the work can go on, choose repair.
 
 - **continue**: go on with the edits as they are; the failure is recorded.
 - **partial**: name the paths or hunks to leave out; the rest goes on.
@@ -101,6 +102,10 @@ that the continuation needs; you write what is decided, not the commands.
   in "reason", so that the unit is done again. The range is that unit and every later unit of its lane, with the fork branches of the lane. It is allowed
   only when no other lane depends on a unit of the range and no PR boundary before the range was crossed; otherwise answer
   stop. Do not rewind for a local fault that a fix commit corrects.
+- **repair**: the commits of the lane have to change before the unit can go on: it lacks a commit of another line, it holds a
+  commit that does not belong there, or its head is wrong. Say what to change in "repair", and name in "contains" the units
+  whose commits the lane must hold afterwards. The recovery role does it, the script checks the lane by git, and the unit
+  starts again with its edits. When the check fails the lane stops, and it also stops at the third repair for one unit.
 - **stop**: only when the recovery role cannot restore a state in which the work goes on, or when the next step needs a
   refused operation. It stops only that lane.
 

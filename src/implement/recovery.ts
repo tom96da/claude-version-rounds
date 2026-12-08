@@ -46,6 +46,8 @@ export interface RecoveryEvent {
   design?: string;
   /** What happened, in detail. */
   what?: string;
+  /** What the step after the call accepts, which the script checks. */
+  accepts?: string;
 }
 /** Where a set of edits is saved and taken out. */
 export interface SaveContext {
@@ -215,7 +217,7 @@ export async function recover(ev: RecoveryEvent) {
     `Work in the worktree ${ev.wt}${String(ev.wt).startsWith(`${ROOT}/wt/`) ? ` (branch lane/${args.version}/${ev.wt.split("/").pop()})` : ""}. You are the recovery agent of the implementation round of ${args.version}.
 ${readingText(readList("recovery", ev.unit), ev.unit)}${searchText(DIR)}
 Event: ${ev.event}. Where: ${ev.unit}. What happened: ${ev.what}
-The recorded commits of the lane: ${JSON.stringify(recs)}. The run directory: ${ROOT}.
+The recorded commits of the lane: ${JSON.stringify(recs)}. The run directory: ${ROOT}.${ev.accepts ? `\nThe next step accepts only this, and the script checks it by git: ${ev.accepts}` : ""}
 Final reply: the schema.`,
     {
       label,
@@ -330,7 +332,7 @@ export async function restoreSaved(ctx: SaveContext, saved: string) {
   const r = await call(
     RECOVERY_MODEL,
     `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${args.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
-Event: restore. The edits of ${ctx.label} were saved to ${at}.patch (and the untracked files under ${at}/) before its lane was rebased onto the units it needs from now on. Put them back: apply the patch with git apply --3way, and copy the untracked files from ${at}/ to the same paths of the worktree. Leave the saved files where they are. Commit nothing.
+Event: restore. The edits of ${ctx.label} were saved to ${at}.patch (and the untracked files under ${at}/) before the commits of its lane changed (a rebase onto the units it needs from now on, or a repair). Put them back: apply the patch with git apply --3way, and copy the untracked files from ${at}/ to the same paths of the worktree. Leave the saved files where they are. Commit nothing.
 Final reply: ok true when every part is back; otherwise ok false and the paths that could not be put back as "detail" (a patch that does not apply cleanly stays in place for the implementer to read). The paths you put back are in "note".`,
     {
       label,
@@ -344,13 +346,13 @@ Final reply: ok true when every part is back; otherwise ok false and the paths t
     event: "restore",
     unit: ctx.fb,
     lane: ctx.lane,
-    what: `the edits saved to ${at} are put back after the rebase`,
+    what: `the edits saved to ${at} are put back after the commits of the lane changed`,
     ok: !!(r && r.ok),
     actions: r
       ? [
           {
             what: `applied ${at}.patch with a three-way merge and copied the untracked files back`,
-            why: "the lane was rebased onto the units that the unit needs from now on",
+            why: "the commits of the lane changed under the unit",
             check: r.ok ? "every part is back" : `not back: ${(r.detail || []).join(", ")}`,
           },
         ]

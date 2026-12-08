@@ -218,6 +218,7 @@ export const UNIT_TOOL_SCHEMA = toolSchema({
   moved: { type: "object", additionalProperties: STR },
   below: STR,
   head: STR,
+  holds: STRS,
   branch: STR,
   movedFrom: STR,
   snapshot: {
@@ -412,7 +413,7 @@ export const BENCH_SCHEMA = {
 export const CHOICES = ["continue", "partial", "skip", "stop"];
 
 /** The choices at a failure of a unit before its commit, the plan changes among them. */
-export const UNIT_CHOICES = ["skip", "defer", "move", "split", "need", "rewind", "stop"];
+export const UNIT_CHOICES = ["skip", "defer", "move", "split", "need", "rewind", "repair", "stop"];
 
 /**
  * The choices of a consultation that change the plan. defer, move and split apply to a unit that
@@ -450,6 +451,19 @@ export const PLAN_FIELDS = {
       properties: { title: STR, files: STRS, needs: STRS },
       required: ["title", "files", "needs"],
     },
+  },
+} as const;
+
+/** The fields of a repair (roles/decider.md, "A consultation"). */
+export const REPAIR_FIELDS = {
+  repair: {
+    type: "string",
+    description: "repair: what the recovery role has to change in git, in words",
+  },
+  contains: {
+    type: "array",
+    description: "repair: the units of other lines whose commits the line must hold afterwards",
+    items: STR,
   },
 } as const;
 
@@ -510,6 +524,7 @@ export function consultSchema(choices: readonly string[], deps: readonly unknown
       ...CONSULT_FIELDS,
       ...(deps.length ? { dependents: DEPENDENTS } : {}),
       ...(choices.some((c) => PLAN_CHOICES.includes(c)) ? PLAN_FIELDS : {}),
+      ...(choices.includes("repair") ? REPAIR_FIELDS : {}),
     },
     required: [
       "choice",
@@ -520,6 +535,7 @@ export function consultSchema(choices: readonly string[], deps: readonly unknown
       "designChange",
       ...(deps.length ? ["dependents"] : []),
       ...(choices.some((c) => PLAN_CHOICES.includes(c)) ? Object.keys(PLAN_FIELDS) : []),
+      ...(choices.includes("repair") ? Object.keys(REPAIR_FIELDS) : []),
     ],
   } as ConsultSchema;
 }

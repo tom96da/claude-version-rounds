@@ -15,6 +15,7 @@ import {
   reviewed,
 } from "./facts.ts";
 import { REPO, consultAnswer, removeTemps, runImplement } from "./support.ts";
+import { forkTable } from "./tables.ts";
 
 afterAll(removeTemps);
 
@@ -195,5 +196,78 @@ describe("an error of the script inside a unit", () => {
     expect(run.out?.stoppedLanes.some((x) => x.lane === "WC" && x.unit === "C-4")).toBe(true);
     expect(labels(run)).not.toContain("impl A-1");
     expect(run.out?.blockedUnits.map((b) => b.unit)).toContain("A-1");
+  });
+});
+
+test("a repair that names a fork which its lane has not joined is refused", async () => {
+  const run = await runImplement({
+    table: forkTable(),
+    args: { done: { "F-2": { lane: "W", sha: "sha-F-2", subject: "msg F-2", extra: "" } } },
+    rules: [
+      {
+        on: /^impl F-4$/,
+        nth: [1],
+        reply: built({ changedPaths: [], blocked: "the fork is not on the lane" }),
+      },
+      {
+        on: /^consult F-4/,
+        reply: (c) => consultAnswer(c, { choice: "repair", repair: "pick x", contains: ["F-2"] }),
+      },
+    ],
+  });
+  expect(promptOf(run, "consult F-4 again")).toMatch(/not joined into the lane: F-2/);
+  expect(labels(run)).not.toContain("recover F-4 repair");
+});
+
+describe("a repair that the decision agent chooses", () => {
+  const blockedImpl = (times: number[]): Rule => ({
+    on: /^impl A-1$/,
+    nth: times,
+    reply: built({ changedPaths: [], blocked: "the lane has the wrong base" }),
+  });
+  const repair: Rule = {
+    on: /^consult A-1/,
+    reply: (c) =>
+      consultAnswer(c, {
+        choice: "repair",
+        repair: "put the lane on the commit of the base",
+        contains: [],
+      }),
+  };
+
+  test("starts the recovery role with the repair and the unit again after it holds", async () => {
+    const run = await runImplement({ rules: [blockedImpl([1]), repair] });
+    expectEveryImplementCheck(run);
+    const all = labels(run);
+    expect(all.indexOf("recover A-1 repair")).toBeGreaterThan(all.indexOf("consult A-1"));
+    expect(all.indexOf("verify A-1")).toBeGreaterThan(all.indexOf("recover A-1 repair"));
+    expect(promptOf(run, "recover A-1 repair")).toContain("put the lane on the commit of the base");
+    expect(promptOf(run, "recover A-1 repair")).toContain("The next step accepts");
+    expect(all.filter((l) => l === "impl A-1")).toHaveLength(2);
+    expect(all).toContain("record A-1");
+    expect(run.out?.stoppedLanes).toEqual([]);
+  });
+
+  test("stops the lane with what the recovery role said when it does not hold", async () => {
+    const run = await runImplement({
+      rules: [
+        blockedImpl([1]),
+        repair,
+        { on: /^recover A-1 repair$/, reply: cannot("the base is gone") },
+        { on: /^verify /, reply: { ok: false, errors: ["the line is not repaired"] } },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    const why = run.out?.failedUnits.find((f) => f.unit === "A-1")?.reason ?? "";
+    expect(why).toContain("the line is not repaired");
+    expect(why).toContain("the base is gone");
+    expect(run.out?.stoppedLanes.map((l) => l.unit)).toContain("A-1");
+  });
+
+  test("is refused the third time for one unit", async () => {
+    const run = await runImplement({ rules: [blockedImpl([1, 2, 3]), repair] });
+    expectEveryImplementCheck(run);
+    expect(labels(run).filter((l) => l === "recover A-1 repair")).toHaveLength(2);
+    expect(run.out?.failedUnits.find((f) => f.unit === "A-1")?.reason).toContain("twice already");
   });
 });

@@ -54,9 +54,14 @@ if (!wt || ![
 	"remap",
 	"history",
 	"guard",
-	"strip"
-].includes(mode ?? "") || (mode === "point" || mode === "strip") && !branch) {
-	errors.push("usage: record|remap|history <worktree> | point|strip <worktree> <branch> | guard <repository>");
+	"strip",
+	"verify"
+].includes(mode ?? "") || [
+	"point",
+	"strip",
+	"verify"
+].includes(mode) && !branch) {
+	errors.push("usage: record|remap|history <worktree> | point|strip|verify <worktree> <branch> | guard <repository>");
 	out({});
 }
 const MARK = "Round-Unit";
@@ -219,6 +224,56 @@ function history() {
 	if (stray.length) errors.push(`commits of the lane that no unit record names: ${JSON.stringify(stray.map((c) => `${c.sha.slice(0, 8)}: ${c.subject}`))}`);
 	out({ head });
 }
+function verify() {
+	if (tryGit("symbolic-ref", "-q", "HEAD") !== `refs/heads/${branch}`) errors.push(`the worktree is not on ${branch}`);
+	const dirty = git("status", "--porcelain");
+	if (dirty) errors.push(`the worktree is not clean: ${dirty.split("\n").join(", ")}`);
+	const head = git("rev-parse", "HEAD");
+	const log = commitsOf(a.base, "HEAD");
+	const known = new Set(a.known || []);
+	const holds = [];
+	const found = /* @__PURE__ */ new Map();
+	const wanted = [...a.units || [], ...a.contains || []];
+	for (const c of log) {
+		const mark = unitOf(c.sha);
+		const stands = wanted.filter((w) => standsFor(c.sha, w.unit, w.subject, null));
+		const u = (stands.find((w) => !found.has(w.unit)) ?? stands[0])?.unit ?? (mark !== null && known.has(mark) ? mark : null);
+		if (u === null) {
+			if (!(a.subjects || []).includes(c.subject) && !filesOf(c.sha).every(standardsOnly)) errors.push(`${c.sha.slice(0, 8)}: ${c.subject} is a commit that no unit record names`);
+			continue;
+		}
+		if (found.has(u)) errors.push(`the line holds two commits of ${u}`);
+		holds.push(u);
+		found.set(u, c);
+	}
+	for (const w of wanted) {
+		const c = found.get(w.unit);
+		if (!c) {
+			errors.push(`the line does not hold the commit of ${w.unit}`);
+			continue;
+		}
+		const old = tryGit("rev-parse", "--verify", `${w.old}^{commit}`);
+		const files = old ? filesOf(old) : [];
+		if (files.length && !filesOf(c.sha).some((f) => files.includes(f))) errors.push(`the commit of ${w.unit} changes none of the paths it changed`);
+	}
+	const own = (a.units || []).map((u) => u.unit);
+	const last = own.at(-1);
+	if (last && found.get(last) && found.get(last).sha !== head) errors.push(`the head of the line is not the commit of ${last}`);
+	const first = own.length ? found.get(own[0]) : void 0;
+	out({
+		head,
+		below: first ? tryGit("rev-parse", "--verify", `${first.sha}^`) : head,
+		holds: [...new Set(holds)],
+		units: own.flatMap((u) => {
+			const c = found.get(u);
+			return c ? [{
+				unit: u,
+				new: c.sha,
+				subject: c.subject
+			}] : [];
+		})
+	});
+}
 function guard() {
 	const branches = Object.fromEntries(git("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads").split("\n").filter(Boolean).map((l) => l.split(" ")));
 	const worktrees = git("worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
@@ -310,6 +365,7 @@ else if (mode === "remap") remap();
 else if (mode === "history") history();
 else if (mode === "guard") guard();
 else if (mode === "strip") strip();
+else if (mode === "verify") verify();
 else point();
 
 export {  };

@@ -10,8 +10,8 @@ import path from "node:path";
 import type { Reply, Rule } from "../support/runtime.ts";
 import { expectEveryImplementCheck } from "./checks.ts";
 import type { Options } from "./checks.ts";
-import { firstOfEach, labels, promptOf, reviewed } from "./facts.ts";
-import { output, removeTemps, runImplement, sh, toolReply } from "./support.ts";
+import { built, firstOfEach, labels, promptOf, reviewed } from "./facts.ts";
+import { consultAnswer, output, removeTemps, runImplement, sh, toolReply } from "./support.ts";
 import type { ImplementContext, ImplementRun, ImplementScenario, Table } from "./support.ts";
 import { oneForkTable, oneLaneTable, twoForkTable } from "./tables.ts";
 
@@ -159,7 +159,7 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
     },
     {
       // the runners run their tools for real, on the repository of the lane
-      on: /^(record|point|clean|history|guard|remap|strip) /,
+      on: /^(record|point|clean|history|guard|remap|strip|verify) /,
       reply: async (c) => {
         const cmd = c.prompt
           .slice(c.prompt.indexOf("\nnode ") + 1)
@@ -905,4 +905,50 @@ test("a whole stage whose worktree cannot be detached does not run", async () =>
         /could not be detached at feature\/part-4: the worktree is in use/.test(u.reason),
     ),
   ).toBe(true);
+});
+
+describe("a repair on a real repository", () => {
+  const repairing =
+    (command: string) =>
+    (_: ImplementContext, lane: Lane): Rule[] => [
+      {
+        on: /^impl L-2$/,
+        nth: [1],
+        reply: built({ changedPaths: [], blocked: "the commit below is wrong" }),
+      },
+      {
+        on: /^consult L-2/,
+        reply: (c) =>
+          consultAnswer(c, {
+            choice: "repair",
+            repair: "write the commit of L-1 again",
+            contains: [],
+          }),
+      },
+      {
+        on: /^recover L-2 repair$/,
+        reply: async () => {
+          await lane.git(command);
+          return { ok: true, actions: [], consult: "", note: "done" };
+        },
+      },
+    ];
+
+  test("records the new commits, so that the unit starts again and the round goes on", async () => {
+    const { run } = await runLane(
+      repairing("git commit -q --amend -m 'written again' -m 'Round-Unit: L-1'"),
+    );
+    expectEveryImplementCheck(run);
+    expect(run.out?.failedUnits).toEqual([]);
+    expect(run.out?.prs.map((p) => p.integrated)).not.toContain(false);
+    expect(labels(run).filter((l) => l.startsWith("recover "))).toEqual(["recover L-2 repair"]);
+  });
+
+  test("stops the lane when it lost the commit of a unit", async () => {
+    const { run } = await runLane(repairing("git reset -q --hard HEAD^"));
+    expect(run.out?.failedUnits.find((f) => f.unit === "L-2")?.reason).toContain(
+      "does not hold the commit of L-1",
+    );
+    expect(run.out?.stoppedLanes.map((l) => l.unit)).toContain("L-2");
+  });
 });

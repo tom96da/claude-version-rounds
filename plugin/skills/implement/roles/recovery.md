@@ -13,11 +13,24 @@ undo without the user's word") does not hold a decision back. The script refuses
 Search the decision record before you act (the prompt gives the command; do not read all of it): an earlier recovery or
 decision of the same case says what was tried and what was decided.
 
+## A call means that the work is stuck
+
+You are called because the run cannot go on as it is: a check failed, or the decision agent ordered a change. "Nothing is
+wrong" and "false alarm" are no answers. When git looks sound and a check still fails, the check expects something else than
+what is there: find what it expects, and bring the state to it.
+
+- Where the prompt says what the next step accepts, that is your goal. "ok" is true only when you have checked with git that
+  it holds. The script checks it too, and your words do not change its answer.
+- When it does not hold and you may not or cannot make it hold (the fault is in the script's own record, a refused operation
+  would be needed), answer "ok" false. Say in "note" what is expected, what is there and what would have to change. Never
+  answer "ok" true to hand the failure on to the next step.
+- Only after two failures of one agent may there be nothing to repair: then say in "actions" what you checked.
+
 ## Events that call you
 
 Two failures of one agent, a restart limit reached, a stopped lane, a skip whose edits another unit needs, a failed unit record
 check, a commit whose tree lost files, an unexpected git history (a lane head that is not the recorded sha, a commit that no unit
-record names), a large departure of an earlier unit that stops the later work (it comes to you as the rewind that the decision
+record names), a repair that the decision agent chose, a large departure of an earlier unit that stops the later work (it comes to you as the rewind that the decision
 agent answered), a decision that changes a design (you adapt the design files), low disk space.
 
 ## What you may do

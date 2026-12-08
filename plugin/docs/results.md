@@ -50,7 +50,7 @@ check of `units.json`. An error about `args` means the call itself was wrong.
 | `stoppedLanes` | ✓ | lanes the run stopped, with the unit and the reason |
 | `skippedUnits` | ✓ | units an audit confirmed need no change, with its evidence |
 | `marks` | ✓ | whether the `Round-Unit` trailers were removed from the PR branches; when not (the round is not complete), the command that removes them |
-| `planChanges`, `planWarnings` | | changes of the live plan (defer, move, split, need, rewind, the dependents of a skip), and the warnings of those changes and of the lane queue |
+| `planChanges`, `planWarnings` | | changes of the live plan (defer, move, split, need, rewind, the dependents of a skip; a repair of a lane is in `recovery`), and the warnings of those changes and of the lane queue |
 | `refusedRewinds` | | rewinds refused because their range was rewound twice already; each stopped its lane |
 | `final` | | the last checks over the whole version: branch, red steps, `green` |
 | `prs` | | each PR: branch, whether integrated, commits, and `opusHeavyFindings` (for adjusting the threshold of the second Opus review) |

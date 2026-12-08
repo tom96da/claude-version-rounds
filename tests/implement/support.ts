@@ -312,6 +312,8 @@ export const consultAnswer = (c: Call, fields: Reply): Reply => ({
   pr: "",
   parts: [],
   addNeeds: [],
+  repair: "",
+  contains: [],
   ...fields,
   ...(c.opts.schema?.properties?.["dependents"]
     ? {
@@ -480,6 +482,7 @@ function defaults(run: {
     },
     { on: /^point /, reply: { ok: true, sha: "sha-point", errors: [] } },
     { on: /^strip /, reply: { ok: true, moved: {}, errors: [] } },
+    { on: /^verify /, reply: { ok: true, units: [], holds: [], errors: [] } },
     {
       on: /^review /,
       reply: { report: "", production: [], other: [], previous: [], unmeasured: [] },

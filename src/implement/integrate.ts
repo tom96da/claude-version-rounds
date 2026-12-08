@@ -280,8 +280,9 @@ export function newOf(g: IntegrateReply, unit: string) {
  */
 export async function remap(label: string, u: Unit, wt: string, input: unknown) {
   let v = await unitCommit(label, "Integrate", `remap ${wt}`, input);
+  let said = "";
   if (!v.ok) {
-    await recover({
+    const r = await recover({
       event: "failed unit record check",
       unit: u.id,
       lane: u.lane,
@@ -289,12 +290,14 @@ export async function remap(label: string, u: Unit, wt: string, input: unknown) 
       phase: "Integrate",
       design: u.design,
       what: `the record of the new commits (${label}) failed: ${v.errors.join("; ")}`,
+      accepts: `the commits from below to the head are exactly one for each unit, in this order: ${JSON.stringify(input)}.`,
     });
+    said = ` The recovery agent said: ${r?.note || "nothing"}`;
     v = await unitCommit(`${label} again`, "Integrate", `remap ${wt}`, input);
   }
   if (!v.ok)
     return {
-      error: `the new commits (${label}) could not be recorded, so the lane stops: ${v.errors.join("; ")}`,
+      error: `the new commits (${label}) could not be recorded, so the lane stops: ${v.errors.join("; ")}.${said}`,
     };
   for (const x of v.units || []) if (records[x.unit]) records[x.unit].sha = x.new;
   return { error: "", below: v.below };

@@ -458,3 +458,59 @@ for (const [shape, message] of Object.entries(SHAPES))
     const plain = message.replace(/\n\nRound-Unit: U-2/, "");
     expect(g("log", "-1", "--format=%B")).toBe(plain);
   });
+
+/** A line with the commit of U2, to be rebased onto the commit of U1 of another line. */
+const repaired = async () => {
+  const r = await repo();
+  const o1 = await r.commit("u1\n\nRound-Unit: U1", ["u/1.txt"]);
+  r.g("switch", "-qc", "lane/v/M", "main");
+  const o2 = await r.commit("u2\n\nRound-Unit: U2", ["u/2.txt"]);
+  const input = {
+    base: "main",
+    units: [{ unit: "U2", old: o2, subject: "u2" }],
+    contains: [{ unit: "U1", old: o1, subject: "u1" }],
+    known: ["U1", "U2"],
+  };
+  const verify = (more: object = {}) => tool(["verify", r.d, "lane/v/M"], { ...input, ...more });
+  return { ...r, o1, o2, verify };
+};
+
+test("verify takes a repair that put the units it names under the line, and reads the commits", async () => {
+  const { g, o1, verify } = await repaired();
+  expect(verify().errors.join()).toMatch(/does not hold the commit of U1/);
+  g("rebase", "-q", o1);
+  const r = verify();
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(r.units).toEqual([{ unit: "U2", new: g("rev-parse", "HEAD"), subject: "u2" }]);
+  expect(r.head).toBe(g("rev-parse", "HEAD"));
+  expect(r.below).toBe(o1);
+  expect(r.holds).toEqual(["U1", "U2"]);
+});
+
+test("verify refuses a line that holds two commits of one unit", async () => {
+  const { g, o1, verify } = await repaired();
+  g("rebase", "-q", o1);
+  const head = g("rev-parse", "HEAD");
+  g("commit", "-q", "--allow-empty", "-m", "u2 once more\n\nRound-Unit: U2");
+  expect(verify().errors.join()).toMatch(/two commits of U2/);
+  g("reset", "-q", "--hard", head);
+  expect(verify().ok).toBe(true);
+});
+
+test("verify refuses a repair that lost a commit of the line", async () => {
+  const { g, o1, verify } = await repaired();
+  g("reset", "-q", "--hard", o1);
+  expect(verify().errors.join()).toMatch(/does not hold the commit of U2/);
+});
+
+test("verify refuses a commit of no unit, a unit on top of the line's own and a detached head", async () => {
+  const { g, o1, o2, commit, verify } = await repaired();
+  g("cherry-pick", o1);
+  expect(verify().errors.join()).toMatch(/the head of the line is not the commit of U2/);
+  g("reset", "-q", "--hard", o2);
+  g("rebase", "-q", o1);
+  await commit("stray", ["s.txt"]);
+  expect(verify({ units: [] }).errors.join()).toMatch(/no unit record names/);
+  g("switch", "-q", "--detach", "HEAD^");
+  expect(verify().errors.join()).toMatch(/is not on lane\/v\/M/);
+});

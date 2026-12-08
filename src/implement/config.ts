@@ -114,6 +114,8 @@ export const MAX_RESTARTS = LIMITS.maxAskRounds;
 export const STALL_ROUNDS = 3;
 /** The consultations of one unit that may answer continue after such a halt. */
 export const MAX_HALT_CONTINUES = 2;
+/** The repairs of its lane that one unit may have before the lane stops. */
+export const MAX_REPAIRS = 2;
 
 /**
  * The reading of every agent but the runner: roles/common.md and roles/<role>.md of this workflow,

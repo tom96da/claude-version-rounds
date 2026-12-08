@@ -12,6 +12,7 @@ import {
   DIR,
   ENV,
   MAX_HALT_CONTINUES,
+  MAX_REPAIRS,
   MAX_RESTARTS,
   OUT,
   P,
@@ -30,7 +31,7 @@ import { foldText, serveAsks, settle } from "./fix.ts";
 import { benchExec, heavy } from "./heavy.ts";
 import { args } from "./input.ts";
 import type { Unit } from "./input.ts";
-import { fetchLine, joinBranches, specNotes } from "./integrate.ts";
+import { coveredOf, fetchLine, joinBranches, snapshot, specNotes } from "./integrate.ts";
 import { dependentsOf, lineOf, targetOf, unitById, wtOf } from "./plan.ts";
 import { notices, readList, readingText } from "./reading.ts";
 import {
@@ -66,6 +67,9 @@ import {
   guardStart,
   slug,
   restoreOf,
+  repairs,
+  recordedBefore,
+  baseOf,
   rewound,
 } from "./state.ts";
 import type { UnitRecord } from "./state.ts";
@@ -264,7 +268,8 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
       design: u.design,
       section: u.section,
       what,
-      choices: ["continue", ...UNIT_CHOICES],
+      // a unit that has not started finds the history of its lane checked below
+      choices: ["continue", ...UNIT_CHOICES.filter((x) => x !== "repair")],
       dependents: deps,
     });
     for (const x of unplaced) x.placed = true;
@@ -286,34 +291,39 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
   // before this one
   const resume = args.done?.[u.id]?.at ? args.done[u.id] : null;
   const recHead = () => (resume ? resume.sha : recordedHead(lane, u.id));
+  const startBase = () => (guardStart && guardStart.branches[BASE]) || BASE;
+  // the commits that the lane may hold, by their subjects and by their trailers
+  const named = () => ({
+    subjects: [
+      ...new Set([
+        ...Object.values(records)
+          .filter((r) => r.sha)
+          .map((r) => r.subject || unitById[r.unit]?.title),
+        // the titles of the PRs of an earlier run, whose commits may have no trailer any more
+        ...Object.values(args.donePrs || {}).flatMap((p) => p.commits.map((c) => c.message)),
+        ...(resume && resume.subject ? [resume.subject] : []),
+      ]),
+    ].sort(),
+    known: [
+      ...new Set([
+        ...Object.values(records)
+          .filter((r) => r.sha)
+          .map((r) => r.unit),
+        ...Object.values(args.donePrs || {}).flatMap((p) => p.commits.map((c) => c.unit)),
+        ...(resume ? [u.id] : []),
+      ]),
+    ].sort(),
+    standardsPaths: P.standardsCommitPaths,
+  });
   const history = (label: string) =>
     unitCommit(label, "Implement", `history ${wtOf(line)}`, {
-      base: (guardStart && guardStart.branches[BASE]) || BASE,
+      base: startBase(),
       head: recHead(),
-      subjects: [
-        ...new Set([
-          ...Object.values(records)
-            .filter((r) => r.sha)
-            .map((r) => r.subject || unitById[r.unit]?.title),
-          // the titles of the PRs of an earlier run, whose commits may have no trailer any more
-          ...Object.values(args.donePrs || {}).flatMap((p) => p.commits.map((c) => c.message)),
-          ...(resume && resume.subject ? [resume.subject] : []),
-        ]),
-      ].sort(),
-      known: [
-        ...new Set([
-          ...Object.values(records)
-            .filter((r) => r.sha)
-            .map((r) => r.unit),
-          ...Object.values(args.donePrs || {}).flatMap((p) => p.commits.map((c) => c.unit)),
-          ...(resume ? [u.id] : []),
-        ]),
-      ].sort(),
-      standardsPaths: P.standardsCommitPaths,
+      ...named(),
     });
   const h = await history(`history ${u.id}`);
   if (!h.ok) {
-    await recover({
+    const r = await recover({
       event: "unexpected git history",
       unit: u.id,
       lane,
@@ -321,12 +331,13 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
       phase: "Implement",
       design: u.design,
       what: `before ${u.id} started: ${h.errors.join("; ")}`,
+      accepts: `HEAD is ${recHead()}, and every commit of ${startBase()}..HEAD is the commit of one of the units ${JSON.stringify(named().known)}, by its Round-Unit trailer or its recorded subject.`,
     });
     const h2 = await history(`history ${u.id} again`);
     if (!h2.ok) {
       report.failedUnits.push({
         unit: u.id,
-        reason: `the git history of the lane is not the recorded one after the recovery, so the lane stops: ${h2.errors.join("; ")}`,
+        reason: `the git history of the lane is not the recorded one after the recovery, so the lane stops: ${h2.errors.join("; ")}. The recovery agent said: ${r?.note || "nothing"}`,
       });
       return finish({ unit: u.id, failed: true, stopped: true });
     }
@@ -352,7 +363,75 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
       choices,
       dependents: choices.includes("skip") ? deps : [],
     });
+  // the decision agent chose repair: the recovery role changes the commits of the lane as the
+  // answer says, the script checks the lane by git, and the unit starts again
+  const repairUnit = async (c: Consulted, what: string, resetTo: string): Promise<UnitOutcome> => {
+    const stop = (why: string) => {
+      report.failedUnits.push({
+        unit: u.id,
+        reason: `${what}; the decision agent chose repair (${c.repair}), ${why}`,
+      });
+      return finish({ unit: u.id, failed: true, stopped: true });
+    };
+    if ((repairs[u.id] || 0) >= MAX_REPAIRS)
+      return stop("but the lane was repaired twice already for this unit, so it stops");
+    repairs[u.id] = (repairs[u.id] || 0) + 1;
+    const sv = await rescue(
+      {
+        wt: wtOf(line),
+        label: u.id,
+        tag: "repair",
+        phase: "Implement",
+        why: what,
+        fb: u.id,
+        lane,
+        event: "repair: save the edits",
+      },
+      resetTo,
+    );
+    if (!sv || !sv.ok)
+      return stop(
+        `and the edits could not be saved and taken out (${sv ? sv.note : "no answer"}), so the lane stops`,
+      );
+    const commitOf = (id: string) => ({
+      unit: id,
+      old: records[id].sha,
+      subject: records[id].subject || unitById[id]?.title,
+    });
+    const own = recordedBefore(lane, u.id).map(commitOf);
+    const contains = (c.contains || []).filter((n) => !own.some((o) => o.unit === n)).map(commitOf);
+    const branch = `lane/${args.version}/${wtOf(line).split("/").pop()}`;
+    const input = { base: startBase(), units: own, contains, ...named() };
+    const r = await recover({
+      event: "repair",
+      unit: u.id,
+      lane,
+      wt: wtOf(line),
+      phase: "Implement",
+      design: u.design,
+      what: `${what}. The decision agent chose repair: ${c.repair} (${c.reason})`,
+      accepts: `the worktree is clean and on ${branch}; every commit of ${input.base}..HEAD is the commit of a unit; it holds the commits of ${JSON.stringify([...own, ...contains])} (a rebase may give them new shas)${own.length ? `, and HEAD is the commit of ${own[own.length - 1].unit}` : ""}.`,
+    });
+    const v = await unitCommit(
+      `verify ${u.id}`,
+      "Implement",
+      `verify ${wtOf(line)} ${branch}`,
+      input,
+    );
+    if (!v.ok || !r || !r.ok)
+      return stop(
+        `and the lane is not repaired, so it stops: ${v.errors.join("; ") || "the recovery agent found that the work cannot go on"}. The recovery agent said: ${r?.note || "nothing"}`,
+      );
+    snapshot(u.id, lane);
+    for (const x of v.units || []) if (records[x.unit]) records[x.unit].sha = x.new;
+    if (v.below) baseOf[line] = v.below;
+    for (const id of v.holds || [])
+      if (unitById[id] && lineOf(unitById[id]) !== line) coveredOf(line).add(id);
+    restoreOf[u.id] = sv.note;
+    return { unit: u.id, replanned: "repair", saved: sv.note };
+  };
   const endUnit = async (c: Consulted, what: string, resetTo: string): Promise<UnitOutcome> => {
+    if (c.choice === "repair") return repairUnit(c, what, resetTo);
     // the rewind saves the edits itself, after the range is drained
     if (c.choice === "rewind") return { unit: u.id, rewind: c };
     if (["defer", "move", "split", "need"].includes(c.choice)) {
@@ -541,8 +620,8 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
       );
       restored =
         rs && rs.ok
-          ? `The lane was rebased onto the units you need now, and your earlier edits (saved in ${saved}) are back in the worktree: finish the unit from them.\n`
-          : `The lane was rebased onto the units you need now. Your earlier edits are saved in ${saved}.patch and under ${saved}/; ${rs ? `these did not come back cleanly: ${(rs.detail || []).join(", ") || rs.note}` : "putting them back gave no answer"}. Read the patch and redo those parts.\n`;
+          ? `The commits of the lane changed (a rebase onto the units you need, or a repair), and your earlier edits (saved in ${saved}) are back in the worktree: finish the unit from them.\n`
+          : `The commits of the lane changed (a rebase onto the units you need, or a repair). Your earlier edits are saved in ${saved}.patch and under ${saved}/; ${rs ? `these did not come back cleanly: ${(rs.detail || []).join(", ") || rs.note}` : "putting them back gave no answer"}. Read the patch and redo those parts.\n`;
     }
     // questions, advice, rejected departures and audits that find a change needed all restart the
     // implementer, within one limit
@@ -990,7 +1069,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
   };
   let k = await unitCommit(`record ${u.id}`, "Implement", `record ${wtOf(line)}`, recordInput);
   if (!k.ok) {
-    await recover({
+    const r = await recover({
       event: k.truncated ? "truncated tree" : "failed unit record check",
       unit: u.id,
       lane,
@@ -998,12 +1077,13 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
       phase: "Implement",
       design: u.design,
       what: `the record of the commit of ${u.id} on ${parent} failed: ${k.errors.join("; ")}`,
+      accepts: `HEAD is one commit on ${parent}, no fixup, that changes a path of ${JSON.stringify(u.files)} and deletes no path outside the unit; the worktree is clean.`,
     });
     k = await unitCommit(`record ${u.id} again`, "Implement", `record ${wtOf(line)}`, recordInput);
     if (!k.ok) {
       report.failedUnits.push({
         unit: u.id,
-        reason: `the commit of ${u.id} could not be recorded, so the lane stops before a PR branch is built on a wrong record: ${k.errors.join("; ")}`,
+        reason: `the commit of ${u.id} could not be recorded, so the lane stops before a PR branch is built on a wrong record: ${k.errors.join("; ")}. The recovery agent said: ${r?.note || "nothing"}`,
       });
       return finish({ unit: u.id, failed: true, stopped: true });
     }

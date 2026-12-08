@@ -18,6 +18,7 @@
  *   node unit-commit.mjs guard <repository>
  *   node unit-commit.mjs point <worktree> <branch>
  *   node unit-commit.mjs strip <worktree> <branch>
+ *   node unit-commit.mjs verify <worktree> <branch>
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -46,8 +47,10 @@ interface UnitCommit {
 interface Input {
   /** record: the unit. */
   unit?: string;
-  /** history: the units that have a commit. */
+  /** history and verify: the units that have a commit. */
   known?: string[];
+  /** verify: the units of other lines whose commits the line must hold. */
+  contains?: UnitCommit[];
   /** point and strip: the branches that move with a rewritten commit, a name or a prefix with "/". */
   branches?: string[];
   /** point: whether a fold may have rewritten the commits since they were recorded. */
@@ -120,11 +123,11 @@ try {
 }
 if (
   !wt ||
-  !["record", "point", "remap", "history", "guard", "strip"].includes(mode ?? "") ||
-  ((mode === "point" || mode === "strip") && !branch)
+  !["record", "point", "remap", "history", "guard", "strip", "verify"].includes(mode ?? "") ||
+  (["point", "strip", "verify"].includes(mode!) && !branch)
 ) {
   errors.push(
-    "usage: record|remap|history <worktree> | point|strip <worktree> <branch> | guard <repository>",
+    "usage: record|remap|history <worktree> | point|strip|verify <worktree> <branch> | guard <repository>",
   );
   out({});
 }
@@ -386,6 +389,69 @@ function history(): never {
 }
 
 /**
+ * Checks a lane that the recovery role repaired for what the next unit accepts. The worktree must
+ * be clean and on the branch, base..HEAD must hold only commits of known units, among them one for
+ * each unit of the line (HEAD for the last of them) and for each unit of contains, and each changes
+ * a path that its old commit changed. Prints the new commits of the line's units, the units the
+ * line holds, its head and the commit below its own commits.
+ *
+ * @returns never, since it prints and exits
+ */
+function verify(): never {
+  if (tryGit("symbolic-ref", "-q", "HEAD") !== `refs/heads/${branch}`)
+    errors.push(`the worktree is not on ${branch}`);
+  const dirty = git("status", "--porcelain");
+  if (dirty) errors.push(`the worktree is not clean: ${dirty.split("\n").join(", ")}`);
+  const head = git("rev-parse", "HEAD");
+  const log = commitsOf(a.base, "HEAD");
+  const known = new Set(a.known || []);
+  const holds: string[] = [];
+  const found = new Map<string, { sha: string; subject: string }>();
+  const wanted = [...(a.units || []), ...(a.contains || [])];
+  for (const c of log) {
+    const mark = unitOf(c.sha);
+    // two units may have one title, so a commit without a trailer takes the one still open
+    const stands = wanted.filter((w) => standsFor(c.sha, w.unit, w.subject, null));
+    const u =
+      (stands.find((w) => !found.has(w.unit)) ?? stands[0])?.unit ??
+      (mark !== null && known.has(mark) ? mark : null);
+    if (u === null) {
+      if (!(a.subjects || []).includes(c.subject) && !filesOf(c.sha).every(standardsOnly))
+        errors.push(`${c.sha.slice(0, 8)}: ${c.subject} is a commit that no unit record names`);
+      continue;
+    }
+    if (found.has(u)) errors.push(`the line holds two commits of ${u}`);
+    holds.push(u);
+    found.set(u, c);
+  }
+  for (const w of wanted) {
+    const c = found.get(w.unit);
+    if (!c) {
+      errors.push(`the line does not hold the commit of ${w.unit}`);
+      continue;
+    }
+    const old = tryGit("rev-parse", "--verify", `${w.old}^{commit}`);
+    const files = old ? filesOf(old) : [];
+    if (files.length && !filesOf(c.sha).some((f) => files.includes(f)))
+      errors.push(`the commit of ${w.unit} changes none of the paths it changed`);
+  }
+  const own = (a.units || []).map((u) => u.unit);
+  const last = own.at(-1);
+  if (last && found.get(last) && found.get(last)!.sha !== head)
+    errors.push(`the head of the line is not the commit of ${last}`);
+  const first = own.length ? found.get(own[0]!) : undefined;
+  out({
+    head,
+    below: first ? tryGit("rev-parse", "--verify", `${first.sha}^`) : head,
+    holds: [...new Set(holds)],
+    units: own.flatMap((u) => {
+      const c = found.get(u);
+      return c ? [{ unit: u, new: c.sha, subject: c.subject }] : [];
+    }),
+  });
+}
+
+/**
  * Without start, prints the snapshot of the repository. With it, checks that no branch or worktree
  * outside the run's own was made, moved or removed and that the remote is unchanged.
  *
@@ -527,4 +593,5 @@ else if (mode === "remap") remap();
 else if (mode === "history") history();
 else if (mode === "guard") guard();
 else if (mode === "strip") strip();
+else if (mode === "verify") verify();
 else point();

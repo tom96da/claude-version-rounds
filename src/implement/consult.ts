@@ -6,12 +6,12 @@ import type { FromSchema } from "#core";
 
 import { DIR, GOAL, REPO } from "./config.ts";
 import { args } from "./input.ts";
-import { PLAN_RUN, clone, deferIn, plan, planWarnings, unitById } from "./plan.ts";
+import { PLAN_RUN, clone, deferIn, lineOf, plan, planWarnings, unitById } from "./plan.ts";
 import { readList, readingText } from "./reading.ts";
 import type { PlanResult, Rewind, Ticket } from "./replan.ts";
 import { applyPlan, checkCandidate, planCandidate } from "./replan.ts";
 import { PLAN_CHOICES, WAYS, consultSchema } from "./schemas.ts";
-import { records, report, running, judged } from "./state.ts";
+import { joined, records, report, running, judged } from "./state.ts";
 
 /** A unit that depends on the unit of a ticket through needs. */
 export interface Dependent {
@@ -67,7 +67,11 @@ export interface DependentWay extends Dependent {
 type ConsultReply = FromSchema<ReturnType<typeof consultSchema>>;
 
 /** The answer to a ticket as the place applies it. */
-export type Consulted = Omit<ConsultReply, "dependents" | "citations"> & {
+export type Consulted = Omit<ConsultReply, "dependents" | "citations" | "repair" | "contains"> & {
+  /** What a repair changes. */
+  repair?: string;
+  /** The units whose commits a repaired line must hold. */
+  contains?: string[];
   /** The quoted passages of the basis. */
   citations: { file: string; line?: number; quote: string }[];
   /** The way of each dependent, for a skip. */
@@ -88,7 +92,7 @@ Where: ${t.unit} (worktree ${t.wt}). What happened: ${t.what}
 What was tried: ${t.tried || "nothing more"}
 Evidence: ${t.evidence || "none"}
 The diff: run git -C ${t.wt} status and git -C ${t.wt} diff ${t.base || "HEAD"} yourself. The design: ${t.design || GOAL}${t.section ? ", section " + t.section : ""}.
-Choose one of ${JSON.stringify(t.choices)}.${t.skipMeans ? ` At this place skip means: ${t.skipMeans}.` : ""}${t.choices.some((c) => PLAN_CHOICES.includes(c)) ? ` The live plan is ${PLAN_RUN} when the plan changed in this run, otherwise ${DIR}/units.json.` : ""}${t.choices.includes("need") ? ` need: ${t.unit} (or "target") builds on the code of units it does not yet need, often units of its after in another lane: name them in addNeeds. They go from after into needs, its lane is rebased onto their commits, and the unit starts again with its earlier edits put back.` : ""}
+Choose one of ${JSON.stringify(t.choices)}.${t.skipMeans ? ` At this place skip means: ${t.skipMeans}.` : ""}${t.choices.some((c) => PLAN_CHOICES.includes(c)) ? ` The live plan is ${PLAN_RUN} when the plan changed in this run, otherwise ${DIR}/units.json.` : ""}${t.choices.includes("need") ? ` need: ${t.unit} (or "target") builds on the code of units it does not yet need, often units of its after in another lane: name them in addNeeds. They go from after into needs, its lane is rebased onto their commits, and the unit starts again with its earlier edits put back.` : ""}${t.choices.includes("repair") ? ` repair: the commits of the lane have to change before the work can go on (a commit it lacks, a commit that does not belong there, a wrong head). Only this choice starts the recovery role for that: write in "repair" what it has to change, and name in "contains" the units of other lines whose commits the lane must hold afterwards. The edits of ${t.unit} are saved and put back, the script checks the lane by git, and the unit starts again.` : ""}
 ${(t.dependents || []).length ? `The units that depend on ${t.unit} through needs ("direct": their needs name ${t.unit}): ${JSON.stringify(t.dependents)}.` : ""}
 Final reply: the schema.`;
 }
@@ -147,6 +151,29 @@ export async function reviewAnswer(
 ): Promise<PlanResult> {
   const cascade = cascadeProblem(d, deps);
   if (!d) return { problem: "" };
+  if (d.choice === "repair") {
+    // only a ticket that offers repair has its fields
+    const { repair, contains } = d as Pick<Consulted, "repair" | "contains">;
+    const unknown = (contains || []).filter((n) => !records[n]?.sha);
+    // contains brings commits under the lane; a fork of the lane comes onto it by its join
+    const unjoined = (contains || []).filter((n) => {
+      const v = unitById[n];
+      return (
+        v?.lane === unitById[t.unit]?.lane &&
+        v.branch !== undefined &&
+        lineOf(v) !== lineOf(unitById[t.unit]) &&
+        !joined.has(lineOf(v))
+      );
+    });
+    const problem = [
+      unjoined.length
+        ? `contains names units of a fork that is not joined into the lane: ${unjoined.join(", ")}; a repair does not join, choose another way`
+        : "",
+      String(repair || "").trim() ? "" : 'a repair says in "repair" what has to change',
+      unknown.length ? `contains names units with no commit: ${unknown.join(", ")}` : "",
+    ];
+    return { problem: [cascade, ...problem].filter(Boolean).join("; ") };
+  }
   if (PLAN_CHOICES.includes(d.choice)) {
     const p = await planCandidate(d, t);
     return { ...p, problem: [cascade, p.problem || ""].filter(Boolean).join("; ") };
@@ -223,7 +250,7 @@ export function consult(t: ConsultTicket) {
     };
     // a plan change that is still refused after the second answer does not hold, and the place goes
     // on by its fallback
-    if (d && PLAN_CHOICES.includes(d.choice) && rv.problem) {
+    if (d && (PLAN_CHOICES.includes(d.choice) || d.choice === "repair") && rv.problem) {
       planWarnings.push({
         after: `consult ${t.unit}`,
         warning: `the ${d.choice} of the decision agent was refused twice, so ${fallback} holds: ${rv.problem}`,

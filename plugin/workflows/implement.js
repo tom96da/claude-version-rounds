@@ -1491,6 +1491,7 @@ const UNIT_TOOL_SCHEMA = toolSchema({
 	},
 	below: STR,
 	head: STR,
+	holds: STRS,
 	branch: STR,
 	movedFrom: STR,
 	snapshot: {
@@ -1745,6 +1746,7 @@ const UNIT_CHOICES = [
 	"split",
 	"need",
 	"rewind",
+	"repair",
 	"stop"
 ];
 const PLAN_CHOICES = [
@@ -1799,6 +1801,17 @@ const PLAN_FIELDS = {
 		}
 	}
 };
+const REPAIR_FIELDS = {
+	repair: {
+		type: "string",
+		description: "repair: what the recovery role has to change in git, in words"
+	},
+	contains: {
+		type: "array",
+		description: "repair: the units of other lines whose commits the line must hold afterwards",
+		items: STR
+	}
+};
 const CONSULT_FIELDS = {
 	reason: STR,
 	basis: STR,
@@ -1851,7 +1864,8 @@ function consultSchema(choices, deps = []) {
 			choice: { enum: choices },
 			...CONSULT_FIELDS,
 			...deps.length ? { dependents: DEPENDENTS } : {},
-			...choices.some((c) => PLAN_CHOICES.includes(c)) ? PLAN_FIELDS : {}
+			...choices.some((c) => PLAN_CHOICES.includes(c)) ? PLAN_FIELDS : {},
+			...choices.includes("repair") ? REPAIR_FIELDS : {}
 		},
 		required: [
 			"choice",
@@ -1861,7 +1875,8 @@ function consultSchema(choices, deps = []) {
 			"citations",
 			"designChange",
 			...deps.length ? ["dependents"] : [],
-			...choices.some((c) => PLAN_CHOICES.includes(c)) ? Object.keys(PLAN_FIELDS) : []
+			...choices.some((c) => PLAN_CHOICES.includes(c)) ? Object.keys(PLAN_FIELDS) : [],
+			...choices.includes("repair") ? Object.keys(REPAIR_FIELDS) : []
 		]
 	};
 }
@@ -2060,6 +2075,7 @@ const baseOf = {};
 let guardStart = null;
 const rewound = {};
 const restoreOf = {};
+const repairs = {};
 const audits = /* @__PURE__ */ new Set();
 let wake = () => {};
 let changed = new Promise((r) => wake = r);
@@ -2095,7 +2111,16 @@ function shaBefore(ids, id, counts) {
 function recordedHead(lane, id) {
 	const u = unitById[id];
 	const line = u ? lineOf(u) : lane;
-	return shaBefore(u && u.branch !== void 0 ? plan.units.filter((v) => lineOf(v) === line).map((v) => v.id) : histOf[lane] || [], id, (v) => line !== lane || inLane(v)) || baseOf[line] || runBase();
+	return shaBefore(orderOf(lane, id), id, (v) => line !== lane || inLane(v)) || baseOf[line] || runBase();
+}
+function orderOf(lane, id) {
+	const u = unitById[id];
+	return u && u.branch !== void 0 ? plan.units.filter((v) => lineOf(v) === lineOf(u)).map((v) => v.id) : histOf[lane] || [];
+}
+function recordedBefore(lane, id) {
+	const ids = orderOf(lane, id);
+	const own = unitById[id]?.branch === void 0;
+	return ids.slice(0, ids.indexOf(id)).filter((v) => records[v]?.sha && (!own || inLane(unitById[v])));
 }
 function byKeys(...ks) {
 	return (a, b) => {
@@ -2348,7 +2373,7 @@ Where: ${t.unit} (worktree ${t.wt}). What happened: ${t.what}
 What was tried: ${t.tried || "nothing more"}
 Evidence: ${t.evidence || "none"}
 The diff: run git -C ${t.wt} status and git -C ${t.wt} diff ${t.base || "HEAD"} yourself. The design: ${t.design || GOAL}${t.section ? ", section " + t.section : ""}.
-Choose one of ${JSON.stringify(t.choices)}.${t.skipMeans ? ` At this place skip means: ${t.skipMeans}.` : ""}${t.choices.some((c) => PLAN_CHOICES.includes(c)) ? ` The live plan is ${PLAN_RUN} when the plan changed in this run, otherwise ${DIR}/units.json.` : ""}${t.choices.includes("need") ? ` need: ${t.unit} (or "target") builds on the code of units it does not yet need, often units of its after in another lane: name them in addNeeds. They go from after into needs, its lane is rebased onto their commits, and the unit starts again with its earlier edits put back.` : ""}
+Choose one of ${JSON.stringify(t.choices)}.${t.skipMeans ? ` At this place skip means: ${t.skipMeans}.` : ""}${t.choices.some((c) => PLAN_CHOICES.includes(c)) ? ` The live plan is ${PLAN_RUN} when the plan changed in this run, otherwise ${DIR}/units.json.` : ""}${t.choices.includes("need") ? ` need: ${t.unit} (or "target") builds on the code of units it does not yet need, often units of its after in another lane: name them in addNeeds. They go from after into needs, its lane is rebased onto their commits, and the unit starts again with its earlier edits put back.` : ""}${t.choices.includes("repair") ? ` repair: the commits of the lane have to change before the work can go on (a commit it lacks, a commit that does not belong there, a wrong head). Only this choice starts the recovery role for that: write in "repair" what it has to change, and name in "contains" the units of other lines whose commits the lane must hold afterwards. The edits of ${t.unit} are saved and put back, the script checks the lane by git, and the unit starts again.` : ""}
 ${(t.dependents || []).length ? `The units that depend on ${t.unit} through needs ("direct": their needs name ${t.unit}): ${JSON.stringify(t.dependents)}.` : ""}
 Final reply: the schema.`;
 }
@@ -2365,6 +2390,19 @@ function cascadeProblem(d, deps) {
 async function reviewAnswer(d, t, deps) {
 	const cascade = cascadeProblem(d, deps);
 	if (!d) return { problem: "" };
+	if (d.choice === "repair") {
+		const { repair, contains } = d;
+		const unknown = (contains || []).filter((n) => !records[n]?.sha);
+		const unjoined = (contains || []).filter((n) => {
+			const v = unitById[n];
+			return v?.lane === unitById[t.unit]?.lane && v.branch !== void 0 && lineOf(v) !== lineOf(unitById[t.unit]) && !joined.has(lineOf(v));
+		});
+		return { problem: [cascade, ...[
+			unjoined.length ? `contains names units of a fork that is not joined into the lane: ${unjoined.join(", ")}; a repair does not join, choose another way` : "",
+			String(repair || "").trim() ? "" : "a repair says in \"repair\" what has to change",
+			unknown.length ? `contains names units with no commit: ${unknown.join(", ")}` : ""
+		]].filter(Boolean).join("; ") };
+	}
 	if (PLAN_CHOICES.includes(d.choice)) {
 		const p = await planCandidate(d, t);
 		return {
@@ -2421,7 +2459,7 @@ function consult(t) {
 			citations: [],
 			designChange: ""
 		} };
-		if (d && PLAN_CHOICES.includes(d.choice) && rv.problem) {
+		if (d && (PLAN_CHOICES.includes(d.choice) || d.choice === "repair") && rv.problem) {
 			planWarnings.push({
 				after: `consult ${t.unit}`,
 				warning: `the ${d.choice} of the decision agent was refused twice, so ${fallback} holds: ${rv.problem}`
@@ -2760,7 +2798,7 @@ async function recover(ev) {
 	const r = await call(RECOVERY_MODEL, `Work in the worktree ${ev.wt}${String(ev.wt).startsWith(`${ROOT}/wt/`) ? ` (branch lane/${input.version}/${ev.wt.split("/").pop()})` : ""}. You are the recovery agent of the implementation round of ${input.version}.
 ${readingText(readList("recovery", ev.unit), ev.unit)}${searchText(DIR)}
 Event: ${ev.event}. Where: ${ev.unit}. What happened: ${ev.what}
-The recorded commits of the lane: ${JSON.stringify(recs)}. The run directory: ${ROOT}.
+The recorded commits of the lane: ${JSON.stringify(recs)}. The run directory: ${ROOT}.${ev.accepts ? `\nThe next step accepts only this, and the script checks it by git: ${ev.accepts}` : ""}
 Final reply: the schema.`, {
 		label,
 		role: "recovery",
@@ -2839,7 +2877,7 @@ async function restoreSaved(ctx, saved) {
 	const at = saved.replace(/\.patch$/, "");
 	const label = `restore ${ctx.label}`;
 	const r = await call(RECOVERY_MODEL, `Work in the worktree ${ctx.wt}. You are the recovery agent of the implementation round of ${input.version}. ${readingText(readList("recovery", ctx.fb), ctx.fb)}${searchText(DIR)}
-Event: restore. The edits of ${ctx.label} were saved to ${at}.patch (and the untracked files under ${at}/) before its lane was rebased onto the units it needs from now on. Put them back: apply the patch with git apply --3way, and copy the untracked files from ${at}/ to the same paths of the worktree. Leave the saved files where they are. Commit nothing.
+Event: restore. The edits of ${ctx.label} were saved to ${at}.patch (and the untracked files under ${at}/) before the commits of its lane changed (a rebase onto the units it needs from now on, or a repair). Put them back: apply the patch with git apply --3way, and copy the untracked files from ${at}/ to the same paths of the worktree. Leave the saved files where they are. Commit nothing.
 Final reply: ok true when every part is back; otherwise ok false and the paths that could not be put back as "detail" (a patch that does not apply cleanly stays in place for the implementer to read). The paths you put back are in "note".`, {
 		label,
 		role: "recovery",
@@ -2851,11 +2889,11 @@ Final reply: ok true when every part is back; otherwise ok false and the paths t
 		event: "restore",
 		unit: ctx.fb,
 		lane: ctx.lane,
-		what: `the edits saved to ${at} are put back after the rebase`,
+		what: `the edits saved to ${at} are put back after the commits of the lane changed`,
 		ok: !!(r && r.ok),
 		actions: r ? [{
 			what: `applied ${at}.patch with a three-way merge and copied the untracked files back`,
-			why: "the lane was rebased onto the units that the unit needs from now on",
+			why: "the commits of the lane changed under the unit",
 			check: r.ok ? "every part is back" : `not back: ${(r.detail || []).join(", ")}`
 		}] : [],
 		note: r ? r.note : "the recovery agent gave no answer"
@@ -3641,7 +3679,7 @@ async function cleanupLanes(names, into, final) {
 }
 async function cleanStep(tag, unitId, lane, mode) {
 	const own = [...audits].filter((n) => unitId && n.startsWith(`audit-${unitId}-`));
-	const input$1 = {
+	const input$2 = {
 		root: ROOT,
 		runPrefix: P.runDirPrefix,
 		regenerable: TOOL.regenerable,
@@ -3670,7 +3708,7 @@ async function cleanStep(tag, unitId, lane, mode) {
 		report.disk.push(entry);
 		if (unitId && records[unitId]) records[unitId].disk = entry;
 	};
-	let v = await cleanUnit(`clean ${tag}`, input$1);
+	let v = await cleanUnit(`clean ${tag}`, input$2);
 	log(v, tag);
 	if (v.stop) {
 		let r = null;
@@ -3691,7 +3729,7 @@ async function cleanStep(tag, unitId, lane, mode) {
 			};
 		}
 		if (r) {
-			v = await cleanUnit(`clean ${tag} again`, input$1);
+			v = await cleanUnit(`clean ${tag} again`, input$2);
 			log(v, `${tag} again`);
 		}
 	}
@@ -3785,19 +3823,21 @@ function newOf(g, unit) {
 }
 async function remap(label, u, wt, input) {
 	let v = await unitCommit(label, "Integrate", `remap ${wt}`, input);
+	let said = "";
 	if (!v.ok) {
-		await recover({
+		said = ` The recovery agent said: ${(await recover({
 			event: "failed unit record check",
 			unit: u.id,
 			lane: u.lane,
 			wt,
 			phase: "Integrate",
 			design: u.design,
-			what: `the record of the new commits (${label}) failed: ${v.errors.join("; ")}`
-		});
+			what: `the record of the new commits (${label}) failed: ${v.errors.join("; ")}`,
+			accepts: `the commits from below to the head are exactly one for each unit, in this order: ${JSON.stringify(input)}.`
+		}))?.note || "nothing"}`;
 		v = await unitCommit(`${label} again`, "Integrate", `remap ${wt}`, input);
 	}
-	if (!v.ok) return { error: `the new commits (${label}) could not be recorded, so the lane stops: ${v.errors.join("; ")}` };
+	if (!v.ok) return { error: `the new commits (${label}) could not be recorded, so the lane stops: ${v.errors.join("; ")}.${said}` };
 	for (const x of v.units || []) if (records[x.unit]) records[x.unit].sha = x.new;
 	return {
 		error: "",
@@ -4442,7 +4482,7 @@ async function runUnit(u) {
 			design: u.design,
 			section: u.section,
 			what,
-			choices: ["continue", ...UNIT_CHOICES],
+			choices: ["continue", ...UNIT_CHOICES.filter((x) => x !== "repair")],
 			dependents: deps
 		});
 		for (const x of unplaced) x.placed = true;
@@ -4476,9 +4516,8 @@ async function runUnit(u) {
 	}
 	const resume = input.done?.[u.id]?.at ? input.done[u.id] : null;
 	const recHead = () => resume ? resume.sha : recordedHead(lane, u.id);
-	const history = (label) => unitCommit(label, "Implement", `history ${wtOf(line)}`, {
-		base: guardStart && guardStart.branches[BASE] || BASE,
-		head: recHead(),
+	const startBase = () => guardStart && guardStart.branches[BASE] || BASE;
+	const named = () => ({
 		subjects: [.../* @__PURE__ */ new Set([
 			...Object.values(records).filter((r) => r.sha).map((r) => r.subject || unitById[r.unit]?.title),
 			...Object.values(input.donePrs || {}).flatMap((p) => p.commits.map((c) => c.message)),
@@ -4491,22 +4530,28 @@ async function runUnit(u) {
 		])].sort(),
 		standardsPaths: P.standardsCommitPaths
 	});
+	const history = (label) => unitCommit(label, "Implement", `history ${wtOf(line)}`, {
+		base: startBase(),
+		head: recHead(),
+		...named()
+	});
 	const h = await history(`history ${u.id}`);
 	if (!h.ok) {
-		await recover({
+		const r = await recover({
 			event: "unexpected git history",
 			unit: u.id,
 			lane,
 			wt: wtOf(line),
 			phase: "Implement",
 			design: u.design,
-			what: `before ${u.id} started: ${h.errors.join("; ")}`
+			what: `before ${u.id} started: ${h.errors.join("; ")}`,
+			accepts: `HEAD is ${recHead()}, and every commit of ${startBase()}..HEAD is the commit of one of the units ${JSON.stringify(named().known)}, by its Round-Unit trailer or its recorded subject.`
 		});
 		const h2 = await history(`history ${u.id} again`);
 		if (!h2.ok) {
 			report.failedUnits.push({
 				unit: u.id,
-				reason: `the git history of the lane is not the recorded one after the recovery, so the lane stops: ${h2.errors.join("; ")}`
+				reason: `the git history of the lane is not the recorded one after the recovery, so the lane stops: ${h2.errors.join("; ")}. The recovery agent said: ${r?.note || "nothing"}`
 			});
 			return finish({
 				unit: u.id,
@@ -4530,7 +4575,70 @@ async function runUnit(u) {
 		choices,
 		dependents: choices.includes("skip") ? deps : []
 	});
+	const repairUnit = async (c, what, resetTo) => {
+		const stop = (why) => {
+			report.failedUnits.push({
+				unit: u.id,
+				reason: `${what}; the decision agent chose repair (${c.repair}), ${why}`
+			});
+			return finish({
+				unit: u.id,
+				failed: true,
+				stopped: true
+			});
+		};
+		if ((repairs[u.id] || 0) >= 2) return stop("but the lane was repaired twice already for this unit, so it stops");
+		repairs[u.id] = (repairs[u.id] || 0) + 1;
+		const sv = await rescue({
+			wt: wtOf(line),
+			label: u.id,
+			tag: "repair",
+			phase: "Implement",
+			why: what,
+			fb: u.id,
+			lane,
+			event: "repair: save the edits"
+		}, resetTo);
+		if (!sv || !sv.ok) return stop(`and the edits could not be saved and taken out (${sv ? sv.note : "no answer"}), so the lane stops`);
+		const commitOf = (id) => ({
+			unit: id,
+			old: records[id].sha,
+			subject: records[id].subject || unitById[id]?.title
+		});
+		const own = recordedBefore(lane, u.id).map(commitOf);
+		const contains = (c.contains || []).filter((n) => !own.some((o) => o.unit === n)).map(commitOf);
+		const branch = `lane/${input.version}/${wtOf(line).split("/").pop()}`;
+		const input$1 = {
+			base: startBase(),
+			units: own,
+			contains,
+			...named()
+		};
+		const r = await recover({
+			event: "repair",
+			unit: u.id,
+			lane,
+			wt: wtOf(line),
+			phase: "Implement",
+			design: u.design,
+			what: `${what}. The decision agent chose repair: ${c.repair} (${c.reason})`,
+			accepts: `the worktree is clean and on ${branch}; every commit of ${input$1.base}..HEAD is the commit of a unit; it holds the commits of ${JSON.stringify([...own, ...contains])} (a rebase may give them new shas)${own.length ? `, and HEAD is the commit of ${own[own.length - 1].unit}` : ""}.`
+		});
+		const v = await unitCommit(`verify ${u.id}`, "Implement", `verify ${wtOf(line)} ${branch}`, input$1);
+		if (!v.ok || !r || !r.ok) return stop(`and the lane is not repaired, so it stops: ${v.errors.join("; ") || "the recovery agent found that the work cannot go on"}. The recovery agent said: ${r?.note || "nothing"}`);
+		snapshot(u.id, lane);
+		for (const x of v.units || []) if (records[x.unit]) records[x.unit].sha = x.new;
+		if (v.below) baseOf[line] = v.below;
+		for (const id of v.holds || []) if (unitById[id] && lineOf(unitById[id]) !== line) coveredOf(line).add(id);
+		restoreOf[u.id] = sv.note;
+		return {
+			unit: u.id,
+			replanned: "repair",
+			saved: sv.note
+		};
+	};
 	const endUnit = async (c, what, resetTo) => {
+		if (c.choice === "repair") return repairUnit(c, what, resetTo);
 		if (c.choice === "rewind") return {
 			unit: u.id,
 			rewind: c
@@ -4712,7 +4820,7 @@ async function runUnit(u) {
 				fb: u.id,
 				lane
 			}, saved);
-			restored = rs && rs.ok ? `The lane was rebased onto the units you need now, and your earlier edits (saved in ${saved}) are back in the worktree: finish the unit from them.\n` : `The lane was rebased onto the units you need now. Your earlier edits are saved in ${saved}.patch and under ${saved}/; ${rs ? `these did not come back cleanly: ${(rs.detail || []).join(", ") || rs.note}` : "putting them back gave no answer"}. Read the patch and redo those parts.\n`;
+			restored = rs && rs.ok ? `The commits of the lane changed (a rebase onto the units you need, or a repair), and your earlier edits (saved in ${saved}) are back in the worktree: finish the unit from them.\n` : `The commits of the lane changed (a rebase onto the units you need, or a repair). Your earlier edits are saved in ${saved}.patch and under ${saved}/; ${rs ? `these did not come back cleanly: ${(rs.detail || []).join(", ") || rs.note}` : "putting them back gave no answer"}. Read the patch and redo those parts.\n`;
 		}
 		let res;
 		for (;;) {
@@ -5109,20 +5217,21 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 	};
 	let k = await unitCommit(`record ${u.id}`, "Implement", `record ${wtOf(line)}`, recordInput);
 	if (!k.ok) {
-		await recover({
+		const r = await recover({
 			event: k.truncated ? "truncated tree" : "failed unit record check",
 			unit: u.id,
 			lane,
 			wt: wtOf(line),
 			phase: "Implement",
 			design: u.design,
-			what: `the record of the commit of ${u.id} on ${parent} failed: ${k.errors.join("; ")}`
+			what: `the record of the commit of ${u.id} on ${parent} failed: ${k.errors.join("; ")}`,
+			accepts: `HEAD is one commit on ${parent}, no fixup, that changes a path of ${JSON.stringify(u.files)} and deletes no path outside the unit; the worktree is clean.`
 		});
 		k = await unitCommit(`record ${u.id} again`, "Implement", `record ${wtOf(line)}`, recordInput);
 		if (!k.ok) {
 			report.failedUnits.push({
 				unit: u.id,
-				reason: `the commit of ${u.id} could not be recorded, so the lane stops before a PR branch is built on a wrong record: ${k.errors.join("; ")}`
+				reason: `the commit of ${u.id} could not be recorded, so the lane stops before a PR branch is built on a wrong record: ${k.errors.join("; ")}. The recovery agent said: ${r?.note || "nothing"}`
 			});
 			return finish({
 				unit: u.id,

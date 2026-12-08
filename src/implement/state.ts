@@ -193,6 +193,8 @@ export const rewound: Record<string, string> = {};
  * rebased onto a unit it needs now (the plan choice need); they are put back after the rebase.
  */
 export const restoreOf: Record<string, string> = {};
+/** The repairs of the lane that each unit has had. */
+export const repairs: Record<string, number> = {};
 /** The throwaway worktrees of the audits, removed with force at the end without their edits. */
 export const audits = new Set<string>();
 /**
@@ -284,11 +286,30 @@ export function shaBefore(ids: string[], id: string, counts: (u: Unit) => boolea
 export function recordedHead(lane: string, id: string) {
   const u = unitById[id];
   const line = u ? lineOf(u) : lane;
-  const ids =
-    u && u.branch !== undefined
-      ? plan.units.filter((v) => lineOf(v) === line).map((v) => v.id)
-      : histOf[lane] || [];
-  return shaBefore(ids, id, (v) => line !== lane || inLane(v)) || baseOf[line] || runBase();
+  return (
+    shaBefore(orderOf(lane, id), id, (v) => line !== lane || inLane(v)) || baseOf[line] || runBase()
+  );
+}
+/** The units of the line of a unit, in the order of their commits. */
+function orderOf(lane: string, id: string) {
+  const u = unitById[id];
+  return u && u.branch !== undefined
+    ? plan.units.filter((v) => lineOf(v) === lineOf(u)).map((v) => v.id)
+    : histOf[lane] || [];
+}
+/**
+ * The recorded units whose commits the line of a unit holds before it.
+ *
+ * @param lane - the lane
+ * @param id - the unit
+ * @returns the units, in the order of their commits
+ */
+export function recordedBefore(lane: string, id: string) {
+  const ids = orderOf(lane, id);
+  const own = unitById[id]?.branch === undefined;
+  return ids
+    .slice(0, ids.indexOf(id))
+    .filter((v) => records[v]?.sha && (!own || inLane(unitById[v])));
 }
 /**
  * Orders a list that enters a prompt by stable keys, never by the order in which parallel work
