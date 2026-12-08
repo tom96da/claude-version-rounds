@@ -38,7 +38,7 @@ import {
   guard,
   leaveOutPart,
   logRecovery,
-  recover,
+  recoverUntil,
   rescue,
   restoreSaved,
   twoFailures,
@@ -321,23 +321,66 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
       head: recHead(),
       ...named(),
     });
+  const commitOf = (id: string) => ({
+    unit: id,
+    old: records[id].sha,
+    subject: records[id].subject || unitById[id]?.title,
+  });
+  // what verify reads: the units of this line before this one, and those of other lines it holds
+  const lineInput = (more: string[]) => {
+    const own = [
+      ...recordedBefore(lane, u.id).map(commitOf),
+      ...(resume ? [{ unit: u.id, old: resume.sha, subject: resume.subject }] : []),
+    ];
+    const contains = [...new Set(more)]
+      .filter((n) => records[n]?.sha && !own.some((o) => o.unit === n))
+      .map(commitOf);
+    return { base: startBase(), head: recHead(), units: own, contains, ...named() };
+  };
+  const branch = () => `lane/${args.version}/${wtOf(line).split("/").pop()}`;
+  const verifyLine = (label: string, input: unknown) =>
+    unitCommit(label, "Implement", `verify ${wtOf(line)} ${branch()}`, input);
+  // takes the commits that a recovery wrote as the record of the line
+  const adopt = (v: Awaited<ReturnType<typeof verifyLine>>) => {
+    snapshot(u.id, lane);
+    for (const x of v.units || []) {
+      if (records[x.unit]) records[x.unit].sha = x.new;
+      if (resume && x.unit === u.id) resume.sha = x.new;
+    }
+    if (v.below) baseOf[line] = v.below;
+    for (const id of v.holds || [])
+      if (unitById[id] && lineOf(unitById[id]) !== line) coveredOf(line).add(id);
+  };
   const h = await history(`history ${u.id}`);
   if (!h.ok) {
-    const r = await recover({
-      event: "unexpected git history",
-      unit: u.id,
-      lane,
-      wt: wtOf(line),
-      phase: "Implement",
-      design: u.design,
-      what: `before ${u.id} started: ${h.errors.join("; ")}`,
-      accepts: `HEAD is ${recHead()}, and every commit of ${startBase()}..HEAD is the commit of one of the units ${JSON.stringify(named().known)}, by its Round-Unit trailer or its recorded subject.`,
-    });
-    const h2 = await history(`history ${u.id} again`);
-    if (!h2.ok) {
+    const input = () => lineInput([...coveredOf(line)]);
+    const { v, said } = await recoverUntil(
+      (errors) => ({
+        event: "unexpected git history",
+        unit: u.id,
+        lane,
+        wt: wtOf(line),
+        phase: "Implement",
+        design: u.design,
+        what: `before ${u.id} started: ${errors.join("; ")}`,
+        accepts: `HEAD is ${recHead()}. Or, when the commits had to be written again: the worktree is clean and on ${branch()}, every commit of ${startBase()}..HEAD is the commit of a unit (its Round-Unit trailer), and it holds those of ${JSON.stringify([...input().units, ...input().contains])} in their order, the last of "units" at HEAD.`,
+      }),
+      async (r, again) => {
+        const same = await history(`history ${u.id} ${again}`);
+        if (same.ok) return same;
+        const written = await verifyLine(`verify ${u.id}`, input());
+        if (written.ok && r?.ok) {
+          adopt(written);
+          return written;
+        }
+        return { ...same, errors: [...same.errors, ...written.errors] };
+      },
+      h,
+    );
+    if (!v.ok) {
       report.failedUnits.push({
         unit: u.id,
-        reason: `the git history of the lane is not the recorded one after the recovery, so the lane stops: ${h2.errors.join("; ")}. The recovery agent said: ${r?.note || "nothing"}`,
+        reason: `the git history of the lane is not the recorded one after the recovery, so the lane stops: ${v.errors.join("; ")}. The recovery agent said: ${said}`,
       });
       return finish({ unit: u.id, failed: true, stopped: true });
     }
@@ -393,40 +436,38 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
       return stop(
         `and the edits could not be saved and taken out (${sv ? sv.note : "no answer"}), so the lane stops`,
       );
-    const commitOf = (id: string) => ({
-      unit: id,
-      old: records[id].sha,
-      subject: records[id].subject || unitById[id]?.title,
-    });
-    const own = recordedBefore(lane, u.id).map(commitOf);
-    const contains = (c.contains || []).filter((n) => !own.some((o) => o.unit === n)).map(commitOf);
-    const branch = `lane/${args.version}/${wtOf(line).split("/").pop()}`;
-    const input = { base: startBase(), units: own, contains, ...named() };
-    const r = await recover({
-      event: "repair",
-      unit: u.id,
-      lane,
-      wt: wtOf(line),
-      phase: "Implement",
-      design: u.design,
-      what: `${what}. The decision agent chose repair: ${c.repair} (${c.reason})`,
-      accepts: `the worktree is clean and on ${branch}; every commit of ${input.base}..HEAD is the commit of a unit; it holds the commits of ${JSON.stringify([...own, ...contains])} (a rebase may give them new shas)${own.length ? `, and HEAD is the commit of ${own[own.length - 1].unit}` : ""}.`,
-    });
-    const v = await unitCommit(
-      `verify ${u.id}`,
-      "Implement",
-      `verify ${wtOf(line)} ${branch}`,
-      input,
+    // the head moves with a repair, so the recorded one is not asked for
+    const { head: _, ...input } = lineInput(c.contains || []);
+    const { units: own, contains } = input;
+    const failed = { ok: false, errors: [] as string[] };
+    const { v, said } = await recoverUntil(
+      (errors) => ({
+        event: "repair",
+        unit: u.id,
+        lane,
+        wt: wtOf(line),
+        phase: "Implement",
+        design: u.design,
+        what: `${what}. The decision agent chose repair: ${c.repair} (${c.reason})${errors.length ? `. Still wrong: ${errors.join("; ")}` : ""}`,
+        accepts: `the worktree is clean and on ${branch()}; every commit of ${input.base}..HEAD is the commit of a unit; it holds the commits of ${JSON.stringify([...own, ...contains])} (a rebase may give them new shas)${own.length ? `, and HEAD is the commit of ${own[own.length - 1].unit}` : ""}.`,
+      }),
+      async (r) => {
+        const checked = await verifyLine(`verify ${u.id}`, input);
+        if (checked.ok && !r?.ok)
+          return {
+            ...checked,
+            ok: false,
+            errors: ["the recovery agent found that the work cannot go on"],
+          };
+        if (checked.ok) adopt(checked);
+        return checked;
+      },
+      failed,
     );
-    if (!v.ok || !r || !r.ok)
+    if (!v.ok)
       return stop(
-        `and the lane is not repaired, so it stops: ${v.errors.join("; ") || "the recovery agent found that the work cannot go on"}. The recovery agent said: ${r?.note || "nothing"}`,
+        `and the lane is not repaired, so it stops: ${v.errors.join("; ")}. The recovery agent said: ${said}`,
       );
-    snapshot(u.id, lane);
-    for (const x of v.units || []) if (records[x.unit]) records[x.unit].sha = x.new;
-    if (v.below) baseOf[line] = v.below;
-    for (const id of v.holds || [])
-      if (unitById[id] && lineOf(unitById[id]) !== line) coveredOf(line).add(id);
     restoreOf[u.id] = sv.note;
     return { unit: u.id, replanned: "repair", saved: sv.note };
   };
@@ -1069,21 +1110,27 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
   };
   let k = await unitCommit(`record ${u.id}`, "Implement", `record ${wtOf(line)}`, recordInput);
   if (!k.ok) {
-    const r = await recover({
-      event: k.truncated ? "truncated tree" : "failed unit record check",
-      unit: u.id,
-      lane,
-      wt: wtOf(line),
-      phase: "Implement",
-      design: u.design,
-      what: `the record of the commit of ${u.id} on ${parent} failed: ${k.errors.join("; ")}`,
-      accepts: `HEAD is one commit on ${parent}, no fixup, that changes a path of ${JSON.stringify(u.files)} and deletes no path outside the unit; the worktree is clean.`,
-    });
-    k = await unitCommit(`record ${u.id} again`, "Implement", `record ${wtOf(line)}`, recordInput);
+    const event = k.truncated ? "truncated tree" : "failed unit record check";
+    const { v, said } = await recoverUntil(
+      (errors) => ({
+        event,
+        unit: u.id,
+        lane,
+        wt: wtOf(line),
+        phase: "Implement",
+        design: u.design,
+        what: `the record of the commit of ${u.id} on ${parent} failed: ${errors.join("; ")}`,
+        accepts: `HEAD is one commit on ${parent}, no fixup, that changes a path of ${JSON.stringify(u.files)} and deletes no path outside the unit; the worktree is clean.`,
+      }),
+      (_, again) =>
+        unitCommit(`record ${u.id} ${again}`, "Implement", `record ${wtOf(line)}`, recordInput),
+      k,
+    );
+    k = v;
     if (!k.ok) {
       report.failedUnits.push({
         unit: u.id,
-        reason: `the commit of ${u.id} could not be recorded, so the lane stops before a PR branch is built on a wrong record: ${k.errors.join("; ")}. The recovery agent said: ${r?.note || "nothing"}`,
+        reason: `the commit of ${u.id} could not be recorded, so the lane stops before a PR branch is built on a wrong record: ${k.errors.join("; ")}. The recovery agent said: ${said}`,
       });
       return finish({ unit: u.id, failed: true, stopped: true });
     }

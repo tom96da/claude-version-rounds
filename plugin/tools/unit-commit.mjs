@@ -259,6 +259,10 @@ function verify() {
 	const own = (a.units || []).map((u) => u.unit);
 	const last = own.at(-1);
 	if (last && found.get(last) && found.get(last).sha !== head) errors.push(`the head of the line is not the commit of ${last}`);
+	const places = own.flatMap((u) => found.has(u) ? [log.indexOf(found.get(u))] : []);
+	if (places.some((p, i) => i > 0 && p < places[i - 1])) errors.push("the commits of the line are not in the order of their units");
+	const brought = (a.contains || []).some((c) => found.get(c.unit)?.sha === head);
+	if (!own.length && !brought && a.head && head !== tryGit("rev-parse", "--verify", `${a.head}^{commit}`)) errors.push(`the head is not the recorded ${a.head}`);
 	const first = own.length ? found.get(own[0]) : void 0;
 	out({
 		head,

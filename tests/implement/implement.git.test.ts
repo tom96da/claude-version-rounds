@@ -811,6 +811,28 @@ describe("an unexpected commit on the lane", () => {
     expect(run.out?.refusedOperations).toEqual([]);
   });
 
+  test("is taken out although the recovery role wrote the commit below it again", async () => {
+    const { run, prs } = await runLane(
+      (_ctx, l) => [
+        {
+          on: /^recover L-2 unexpected-git-history$/,
+          reply: async () => {
+            await l.git(
+              "git reset -q --hard HEAD^ && git commit -q --amend -m 'written again' -m 'Round-Unit: L-1'",
+            );
+            return recovered("rewrote the commit of L-1 without the stray one");
+          },
+        },
+      ],
+      {},
+      { stray: true },
+    );
+    expectOneLane(run);
+    expect(prs).toBe("P1:true,P2:true,P3:true");
+    expect(at(run, "verify L-2")).toBeLessThan(at(run, "impl L-2"));
+    expect(run.out?.stoppedLanes).toEqual([]);
+  });
+
   test("whose repair moves main is refused and stops the lane", async () => {
     const { run } = await runLane(takeOut(true), {}, { stray: true });
     expectOneLane(run);
@@ -945,7 +967,7 @@ describe("a repair on a real repository", () => {
   });
 
   test("stops the lane when it lost the commit of a unit", async () => {
-    const { run } = await runLane(repairing("git reset -q --hard HEAD^"));
+    const { run } = await runLane(repairing("git reset -q --hard main"));
     expect(run.out?.failedUnits.find((f) => f.unit === "L-2")?.reason).toContain(
       "does not hold the commit of L-1",
     );

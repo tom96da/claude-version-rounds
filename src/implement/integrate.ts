@@ -23,7 +23,7 @@ import {
   wtOf,
 } from "./plan.ts";
 import { readList, readingText } from "./reading.ts";
-import { MOVING, guard, recover } from "./recovery.ts";
+import { MOVING, guard, recoverUntil } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import { unitCommit } from "./runner.ts";
 import { GIT_SCHEMA, INTEGRATE_SCHEMA } from "./schemas.ts";
@@ -279,21 +279,31 @@ export function newOf(g: IntegrateReply, unit: string) {
  * @returns the error, empty when the commits were recorded, and the commit below them
  */
 export async function remap(label: string, u: Unit, wt: string, input: unknown) {
+  const withoutNew = (inp: unknown) => {
+    const x = inp as { units: { new?: string }[] };
+    // an undefined field is left out of the JSON that the tool reads
+    return { ...x, units: x.units.map((u) => ({ ...u, new: undefined })) };
+  };
   let v = await unitCommit(label, "Integrate", `remap ${wt}`, input);
   let said = "";
   if (!v.ok) {
-    const r = await recover({
-      event: "failed unit record check",
-      unit: u.id,
-      lane: u.lane,
-      wt,
-      phase: "Integrate",
-      design: u.design,
-      what: `the record of the new commits (${label}) failed: ${v.errors.join("; ")}`,
-      accepts: `the commits from below to the head are exactly one for each unit, in this order: ${JSON.stringify(input)}.`,
-    });
-    said = ` The recovery agent said: ${r?.note || "nothing"}`;
-    v = await unitCommit(`${label} again`, "Integrate", `remap ${wt}`, input);
+    const again = await recoverUntil(
+      (errors) => ({
+        event: "failed unit record check",
+        unit: u.id,
+        lane: u.lane,
+        wt,
+        phase: "Integrate",
+        design: u.design,
+        what: `the record of the new commits (${label}) failed: ${errors.join("; ")}`,
+        accepts: `the commits from below to the head are exactly one for each unit, in this order: ${JSON.stringify(input)}.`,
+      }),
+      // what failed may be a sha that the integrator reported: the commits are read by their trailers
+      (_, n) => unitCommit(`${label} ${n}`, "Integrate", `remap ${wt}`, withoutNew(input)),
+      v,
+    );
+    v = again.v;
+    said = ` The recovery agent said: ${again.said}`;
   }
   if (!v.ok)
     return {

@@ -7,12 +7,14 @@ import type { Reply, Rule } from "../support/runtime.ts";
 import { expectEveryImplementCheck } from "./checks.ts";
 import {
   built,
+  callOf,
   dead,
   expectRecoveredAfterTwoFailures,
   labels,
   nth,
   promptOf,
   reviewed,
+  unitJson,
 } from "./facts.ts";
 import { REPO, consultAnswer, removeTemps, runImplement } from "./support.ts";
 import { forkTable } from "./tables.ts";
@@ -269,5 +271,52 @@ describe("a repair that the decision agent chooses", () => {
     expectEveryImplementCheck(run);
     expect(labels(run).filter((l) => l === "recover A-1 repair")).toHaveLength(2);
     expect(run.out?.failedUnits.find((f) => f.unit === "A-1")?.reason).toContain("twice already");
+  });
+});
+
+describe("a check that still fails after a recovery", () => {
+  const failing: Rule = {
+    on: /^history A-1/,
+    reply: { ok: false, errors: ["the head is wrong"] },
+  };
+  const unrepaired: Rule = { on: /^verify /, reply: { ok: false, errors: ["still wrong"] } };
+  const recoveries = (run: Awaited<ReturnType<typeof runImplement>>) =>
+    run.calls.filter((c) => c.label === "recover A-1 unexpected-git-history");
+
+  test("calls the recovery role once more with Opus, told what is left, then stops", async () => {
+    const run = await runImplement({ rules: [failing, unrepaired] });
+    expectEveryImplementCheck(run);
+    expect(recoveries(run).map((c) => c.model)).toEqual(["sonnet", "opus"]);
+    expect(recoveries(run)[1]?.prompt).toContain("still wrong");
+    expect(recoveries(run)[1]?.prompt).toContain("An earlier recovery of A-1");
+    // an earlier call may have settled its own failure, so it is not said to have failed
+    expect(recoveries(run)[1]?.prompt).toContain("When this call is about the same failure");
+    expect(run.out?.stoppedLanes.map((l) => l.unit)).toContain("A-1");
+  });
+
+  test("reads the commits of a join by their trailers when the integrator gave a wrong sha", async () => {
+    const run = await runImplement({
+      table: forkTable(),
+      rules: [
+        {
+          on: /^remap F-5 join$/,
+          reply: { ok: false, units: [], errors: ["not the new commits"] },
+        },
+      ],
+    });
+    const again = unitJson(callOf(run, "remap F-5 join again")) as {
+      units: { unit: string; new?: string }[];
+    };
+    // the sha that the integrator reported is what failed: git is asked for the commits
+    expect(again.units.length).toBeGreaterThan(0);
+    expect(again.units.map((u) => u.new)).toEqual(again.units.map(() => undefined));
+  });
+
+  test("goes on when the lane that the recovery wrote again passes the repair check", async () => {
+    const run = await runImplement({ rules: [failing] });
+    expectEveryImplementCheck(run);
+    expect(recoveries(run)).toHaveLength(1);
+    expect(labels(run)).toContain("impl A-1");
+    expect(run.out?.stoppedLanes).toEqual([]);
   });
 });

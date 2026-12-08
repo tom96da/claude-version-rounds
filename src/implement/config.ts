@@ -184,6 +184,10 @@ export const MAX_UNITS = limitArg("maxUnits");
 export const MAX_HEAVY = limitArg("maxHeavy");
 /** The model of every call of the recovery role (roles/recovery.md), which the rules leave open. */
 export const RECOVERY_MODEL = "sonnet";
+/** The model of the recovery role when it is called again for one unit. */
+export const RECOVERY_AGAIN_MODEL = "opus";
+/** The calls of the recovery role for one failed check before the lane stops. */
+export const RECOVERY_TRIES = 2;
 /**
  * The bench measures on its own cores and the other heavy jobs keep to the rest (a noise test chose
  * the split). args.benchAlone gives the bench the whole machine.

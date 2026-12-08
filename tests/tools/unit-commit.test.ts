@@ -514,3 +514,28 @@ test("verify refuses a commit of no unit, a unit on top of the line's own and a 
   g("switch", "-q", "--detach", "HEAD^");
   expect(verify().errors.join()).toMatch(/is not on lane\/v\/M/);
 });
+
+test("verify takes a line with no commit of its own that a repair gave a commit it lacked", async () => {
+  const { g, o1, verify } = await repaired();
+  g("reset", "-q", "--hard", "main");
+  const more = { units: [], head: g("rev-parse", "main") };
+  g("cherry-pick", o1);
+  const r = verify(more);
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(r.below).toBe(g("rev-parse", "HEAD"));
+});
+
+test("verify refuses commits of the line out of order, and a moved head with none of its own", async () => {
+  const { g, commit, verify, o2 } = await repaired();
+  const o3 = await commit("u3\n\nRound-Unit: U3", ["u/3.txt"]);
+  const units = [
+    { unit: "U3", old: o3, subject: "u3" },
+    { unit: "U2", old: o2, subject: "u2" },
+  ];
+  expect(verify({ units, contains: [] }).errors.join()).toMatch(/not in the order of their units/);
+  expect(verify({ units: [], contains: [], head: o2 }).errors.join()).toMatch(
+    /the head is not the recorded/,
+  );
+  g("reset", "-q", "--hard", o2);
+  expect(verify({ units: [], contains: [], head: o2 }).ok).toBe(true);
+});

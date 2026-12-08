@@ -24,6 +24,9 @@ what is there: find what it expects, and bring the state to it.
 - When it does not hold and you may not or cannot make it hold (the fault is in the script's own record, a refused operation
   would be needed), answer "ok" false. Say in "note" what is expected, what is there and what would have to change. Never
   answer "ok" true to hand the failure on to the next step.
+- When a check still fails after your work, you or a stronger model are called once more with what is left; then the lane
+  stops. A history that you had to write again is taken when it holds the commits that the prompt names, with their
+  `Round-Unit` trailers.
 - Only after two failures of one agent may there be nothing to repair: then say in "actions" what you checked.
 
 ## Events that call you

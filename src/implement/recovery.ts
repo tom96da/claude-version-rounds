@@ -3,7 +3,7 @@
 
 import { appendLedger, call, field, searchText } from "#core";
 
-import { DIR, RECOVERY_MODEL, REPO, ROOT } from "./config.ts";
+import { DIR, RECOVERY_AGAIN_MODEL, RECOVERY_MODEL, RECOVERY_TRIES, REPO, ROOT } from "./config.ts";
 import type { ConsultTicket, Consulted } from "./consult.ts";
 import { consult } from "./consult.ts";
 import { args } from "./input.ts";
@@ -195,8 +195,11 @@ export async function logRecovery(e: RecoveryEntry) {
     await appendLedger(`ledger ${q.unit}`, "Decide", q.unit, q.question, d),
   );
 }
+/** The last call of the recovery role for each unit. */
+const earlier: Record<string, RecoveryEntry> = {};
 /**
- * Calls the recovery role on an event. A plan change that the agent asks for goes to the decision
+ * Calls the recovery role on an event, with the stronger model and what was done before when it
+ * was called for the unit already. A plan change that the agent asks for goes to the decision
  * agent.
  *
  * @param ev - the event
@@ -212,12 +215,15 @@ export async function recover(ev: RecoveryEvent) {
       subject: records[x.id].subject || x.title,
     }));
   const label = `recover ${ev.unit} ${slug(ev.event)}`;
+  // a design change is no failure of the unit
+  const failure = ev.event !== "design change";
+  const before = failure ? earlier[ev.unit] : undefined;
   const r = await call(
-    RECOVERY_MODEL,
+    before ? RECOVERY_AGAIN_MODEL : RECOVERY_MODEL,
     `Work in the worktree ${ev.wt}${String(ev.wt).startsWith(`${ROOT}/wt/`) ? ` (branch lane/${args.version}/${ev.wt.split("/").pop()})` : ""}. You are the recovery agent of the implementation round of ${args.version}.
 ${readingText(readList("recovery", ev.unit), ev.unit)}${searchText(DIR)}
 Event: ${ev.event}. Where: ${ev.unit}. What happened: ${ev.what}
-The recorded commits of the lane: ${JSON.stringify(recs)}. The run directory: ${ROOT}.${ev.accepts ? `\nThe next step accepts only this, and the script checks it by git: ${ev.accepts}` : ""}
+The recorded commits of the lane: ${JSON.stringify(recs)}. The run directory: ${ROOT}.${ev.accepts ? `\nThe next step accepts only this, and the script checks it by git: ${ev.accepts}` : ""}${before ? `\nAn earlier recovery of ${ev.unit} (${before.event}) did: ${JSON.stringify(before.actions)}. It said: ${before.note}. When this call is about the same failure, find out why that was not enough.` : ""}
 Final reply: the schema.`,
     {
       label,
@@ -227,7 +233,7 @@ Final reply: the schema.`,
       scope: ev.unit,
     },
   );
-  await logRecovery({
+  const entry = {
     event: ev.event,
     unit: ev.unit,
     lane: ev.lane,
@@ -235,7 +241,9 @@ Final reply: the schema.`,
     ok: !!(r && r.ok),
     actions: r ? r.actions : [],
     note: r ? r.note : "the recovery agent gave no answer",
-  });
+  };
+  if (failure) earlier[ev.unit] = entry;
+  await logRecovery(entry);
   await guard(label, ev.lane, ev.phase || "Implement");
   // only the decision agent changes the plan; defer, move and split hold once checked, and a rewind
   // goes to the lane
@@ -254,6 +262,28 @@ Final reply: the schema.`,
     if (c.choice === "rewind") throw rewindError(c);
   }
   return r;
+}
+/**
+ * Calls the recovery role until a check holds, at most RECOVERY_TRIES times.
+ *
+ * @param event - the event, from the errors that are left
+ * @param check - the check after a call, which gets the reply of the agent
+ * @param failed - the failed check before the first call
+ * @returns the last check, and what the agent said last
+ */
+export async function recoverUntil<T extends { ok: boolean; errors: string[] }>(
+  event: (errors: string[]) => RecoveryEvent,
+  check: (r: Awaited<ReturnType<typeof recover>>, again: string) => Promise<T>,
+  failed: T,
+) {
+  let v = failed;
+  let said = "nothing";
+  for (let n = 1; n <= RECOVERY_TRIES && !v.ok; n++) {
+    const r = await recover(event(v.errors));
+    said = r?.note || "nothing";
+    v = await check(r, n === 1 ? "again" : `again ${n}`);
+  }
+  return { v, said };
 }
 /**
  * Calls the recovery role for a call that gave no answer after its retry, at a place with no
