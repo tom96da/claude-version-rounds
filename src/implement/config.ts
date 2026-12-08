@@ -203,7 +203,7 @@ export const TRAILER: Record<string, string> = {
   sonnet: "Claude Sonnet 5.5",
   haiku: "Claude Haiku 5.5",
   opus: "Claude Opus 5.5",
-  fable: "Claude Fable 5.1",
+  fable: "Claude Fable 5.2",
 };
 /** The steps of the project's checks. A step that the summary lacks counts as failed. */
 export const EXPECTED_STEPS = P.checkSteps;
