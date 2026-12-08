@@ -186,6 +186,41 @@ test("the PRs whose branch holds every commit of their units are done, but not t
   expect(r.donePrs["PR1"]?.commits.map((c) => c.unit)).toEqual(["A-1", "A-2"]);
 });
 
+test("a PR whose branch check passed only after a recovery is done, by the last result of its check", async () => {
+  git("branch", "-f", "pr/one", sha.two);
+  git("branch", "-f", "pr/two", sha.two);
+  const table = path.join(dir, "units-again.json");
+  await fs.writeFile(
+    table,
+    JSON.stringify({
+      version: "v",
+      units: [unit("A-1", "one"), unit("A-2", "two")],
+      prs: [
+        { id: "PR1", branch: "pr/one", units: ["A-1", "A-2"] },
+        { id: "PR2", branch: "pr/two", units: [] },
+      ],
+    }),
+  );
+  const file = path.join(dir, "j-again.jsonl");
+  await fs.writeFile(
+    file,
+    [
+      ...steps("A-1", "one", true),
+      ...steps("A-2", "two", true),
+      { type: "started", key: "p", label: "point PR1 after" },
+      { type: "result", key: "p", result: { ok: false } },
+      { type: "started", key: "q", label: "point PR1 after again" },
+      { type: "result", key: "q", result: { ok: true } },
+    ]
+      .map((l) => JSON.stringify(l))
+      .join("\n"),
+  );
+  const r = JSON.parse(
+    execFileSync("node", [TOOL, table, repo, "--journal", file], { encoding: "utf8" }),
+  ) as Report;
+  expect(Object.keys(r.donePrs)).toEqual(["PR1"]);
+});
+
 test("a commit is found by the unit of its trailer, whatever its subject is", async () => {
   git("switch", "-q", "-c", "lane/v/W2", "main");
   git("commit", "-q", "--allow-empty", "-m", "another title\n\nRound-Unit: B-1");

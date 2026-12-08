@@ -55,9 +55,15 @@ for (const file of flag("--journal")) {
 }
 const finished = /* @__PURE__ */ new Map();
 const labelsOf = [...results.keys()];
+const lastResult = (label) => {
+	const own = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( again( \\d+)?)?$`);
+	let found;
+	for (const [k, v] of results) if (own.test(k)) found = v;
+	return found;
+};
 for (const u of table.units) {
 	if (u.kind !== "commit") continue;
-	const rec = results.get(`record ${u.id}`);
+	const rec = lastResult(`record ${u.id}`);
 	const clean = results.get(`clean ${u.id}`);
 	if (rec?.ok && rec.subject) {
 		finished.set(u.id, clean?.ok && !clean.stop ? { subject: rec.subject } : {
@@ -213,7 +219,7 @@ const donePrs = {};
 const prs = table.prs ?? [];
 let below = base;
 for (const pr of prs.slice(0, -1)) {
-	const ok = results.get(`point ${pr.id} after`)?.ok;
+	const ok = lastResult(`point ${pr.id} after`)?.ok;
 	const units = pr.units.filter((id) => byId.get(id)?.kind === "commit");
 	if (!ok || units.some((id) => !done[id] || done[id].at) || tryGit("rev-parse", "--verify", pr.branch) === null) break;
 	const commits = parse(tryGit("log", "--reverse", `--format=${FORMAT}`, `${below}..${pr.branch}`) ?? "").flatMap((c) => {

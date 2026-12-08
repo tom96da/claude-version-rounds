@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { appendLedger, call, copyFor, run, searchText } from "#core";
+import { appendLedger, call, copyFor, run, searchText, usageStop } from "#core";
 import type { FromSchema } from "#core";
 
 import { checkLoop, nextCheckSeq } from "./checks.ts";
@@ -23,7 +23,7 @@ import {
   wtOf,
 } from "./plan.ts";
 import { readList, readingText } from "./reading.ts";
-import { MOVING, guard, recoverUntil } from "./recovery.ts";
+import { MOVING, errText, guard, recover, recoverUntil, repairStage } from "./recovery.ts";
 import { reviewStage } from "./review.ts";
 import { unitCommit } from "./runner.ts";
 import { GIT_SCHEMA, INTEGRATE_SCHEMA } from "./schemas.ts";
@@ -122,6 +122,9 @@ export const cleaned = new Set<string>();
 
 /** The lanes held while the PR chain rebases their commits; no unit of them starts. */
 export const held = new Set<string>();
+/** The PR whose chain the stage worktree holds the commits of, and the heads kept so far. */
+let stagedPr = "";
+const kept: Record<string, number> = {};
 /** The rewinds that are carried out on a lane, for each lane: the PR chain waits for them. */
 export const rewinding: Record<string, number> = {};
 
@@ -664,17 +667,38 @@ export async function chainPr(pr: Pr, segs: { lane: string; ids: string[] }[]) {
       last: s.ids[s.ids.length - 1],
     };
   });
-  const g = await integrator(
-    `integrate ${pr.id}`,
-    "the PR chain",
-    wtOf(last),
-    `The PR ${pr.id}, onto the final tip of the PR below, ${prevBranch}. Its lane segments in order (each with the lane, its worktree, its branch, the commits from the segment on, and the last unit of the segment): ${JSON.stringify(moved)}. Leave the worktree ${wtOf(last)} detached at the new commit of ${moved[moved.length - 1].last}.`,
-    pr.id,
-    last,
-  );
-  if (!g || !g.ok)
+  const reply: { last?: Awaited<ReturnType<typeof integrator>> } = {};
+  const chain = async () => {
+    const g = await integrator(
+      `integrate ${pr.id}`,
+      "the PR chain",
+      wtOf(last),
+      `The PR ${pr.id}, onto the final tip of the PR below, ${prevBranch}. Its lane segments in order (each with the lane, its worktree, its branch, the commits from the segment on, and the last unit of the segment): ${JSON.stringify(moved)}. Leave the worktree ${wtOf(last)} detached at the new commit of ${moved[moved.length - 1].last}.`,
+      pr.id,
+      last,
+    );
+    reply.last = g;
+    return { ok: !!g?.ok, errors: g?.ok ? [] : [g ? g.unsolved || g.note : "no answer"] };
+  };
+  let built = await chain();
+  if (!built.ok)
+    built = await repairStage(
+      (errors) => ({
+        event: "pr chain failed",
+        unit: pr.id,
+        lane: last,
+        wt: wtOf(last),
+        phase: "Integrate",
+        what: `the PR chain of ${pr.id} onto ${prevBranch} failed: ${errors.join("; ")}`,
+        accepts: `the integrator gets the same job again, so each of these lane branches is back at its commits with a clean worktree and no rebase or cherry-pick in progress, and what made the job fail is out of the way: ${JSON.stringify(moved)}.`,
+      }),
+      chain,
+      built,
+    );
+  const g = reply.last;
+  if (!built.ok || !g)
     return {
-      error: `the PR chain of ${pr.id} onto ${prevBranch} failed: ${g ? g.unsolved || g.note : "no answer"}`,
+      error: `the PR chain of ${pr.id} onto ${prevBranch} failed: ${built.errors.join("; ")}`,
     };
   let below = prevBranch;
   for (const [i, m] of moved.entries()) {
@@ -729,6 +753,56 @@ export function adoptPr(
     redSteps: [],
     opusHeavyFindings: [],
   });
+}
+
+/**
+ * Builds one PR, and builds it again when an error ended its stage and the recovery role finds
+ * that the work can go on.
+ *
+ * @param pr - the PR
+ * @param index - the index of the PR in the plan
+ * @returns whether the PR was built
+ * @throws the error of the stage when it cannot go on
+ */
+export async function sureIntegrate(pr: Pr, index: number) {
+  try {
+    return await integrate(pr, index);
+  } catch (e) {
+    const msg = errText(e);
+    if (usageStop() || msg.startsWith("refused:")) throw e;
+    // the chain of this PR may not have set the stage yet: its worktree is the last segment's
+    const lane = lanes.filter((l) => histOf[l].some((id) => pr.units.includes(id))).at(-1)!;
+    const asked = {
+      event: "pr stage error",
+      unit: pr.id,
+      lane,
+      wt: wtOf(lane),
+      phase: "Integrate",
+      what: `the PR stage of ${pr.id} ended with: ${msg}. The script runs the stage again when you answer ok true. The lane would stop otherwise`,
+    };
+    let r = await recover(asked);
+    if (r && !r.ok) r = await recover(asked);
+    if (!r?.ok) throw e;
+    // with several lanes a new chain moves the stage worktree back to the commits of the lanes, and
+    // the folds of the stage exist only on its head: a reference keeps them
+    if (!ONE_LANE && stagedPr === pr.id) {
+      const name = `refs/rounds/${args.version}/stage/${pr.id}-${(kept[pr.id] = (kept[pr.id] || 0) + 1)}`;
+      const k = await run(
+        "haiku",
+        `Work in the worktree ${STAGE_WT}. Run git update-ref ${name} HEAD and return ok true when it exits 0, otherwise ok false with its output as "note".`,
+        { label: `keep ${pr.id} stage`, role: "runner", phase: "Integrate", schema: GIT_SCHEMA },
+      );
+      report.failures.push({
+        stage: pr.id,
+        what: `the PR stage of ${pr.id} is built again by a new chain (${msg})`,
+        choice: "recovery",
+        reason: k?.ok
+          ? `the head of the first stage, with its folds, is kept as ${name}`
+          : `the head of the first stage could not be kept: ${k ? k.note : "no answer"}`,
+      });
+    }
+    return integrate(pr, index);
+  }
 }
 
 /**
@@ -796,24 +870,45 @@ export async function integrate(pr: Pr, index: number) {
     }
     conflicts = r.conflicts || [];
     spec = r.specConflicts || [];
+    stagedPr = pr.id;
   }
   // the commits of the PR end at the head of the stage worktree, and the branch points at
   // its last commit
   const lastRec = units[units.length - 1];
-  const point = (when: "before" | "after") =>
-    unitCommit(`point ${pr.id} ${when}`, "Integrate", `point ${STAGE_WT} ${pr.branch}`, {
-      sha: when === "before" ? lastRec.sha : "HEAD",
-      below: prevBranch,
-      atHead: true,
-      folded: when === "after",
-      branches: MOVING,
-      units: units.map((r) => ({
-        unit: r.unit,
-        old: r.sha,
-        subject: r.subject || unitById[r.unit].title,
-      })),
-      standardsPaths: P.standardsCommitPaths,
-    });
+  const asked = () =>
+    units.map((r) => ({
+      unit: r.unit,
+      old: r.sha,
+      subject: r.subject || unitById[r.unit].title,
+    }));
+  // a failed check goes to the recovery role, after which the branch is the head of the stage
+  const point = async (when: "before" | "after") => {
+    const at = (tag: string, again: boolean) =>
+      unitCommit(`point ${pr.id} ${when}${tag}`, "Integrate", `point ${STAGE_WT} ${pr.branch}`, {
+        sha: when === "before" && !again ? lastRec.sha : "HEAD",
+        below: prevBranch,
+        atHead: true,
+        folded: again || when === "after",
+        branches: MOVING,
+        units: asked(),
+        standardsPaths: P.standardsCommitPaths,
+      });
+    const first = await at("", false);
+    if (first.ok) return first;
+    return repairStage(
+      (errors) => ({
+        event: "pr branch check",
+        unit: pr.id,
+        lane: stageOf().lane,
+        wt: stageOf().wt,
+        phase: "Integrate",
+        what: `${pr.branch} could not be set ${when} the stage of ${pr.id}: ${errors.join("; ")}`,
+        accepts: `the commits ${prevBranch}..HEAD of this worktree are exactly one for each of these units in this order, each with its Round-Unit trailer or its subject: ${JSON.stringify(asked())}. The script then points ${pr.branch} at HEAD.`,
+      }),
+      (again) => at(` ${again}`, true),
+      first,
+    );
+  };
   const p0 = await point("before");
   if (!p0.ok) {
     report.prs.push({
@@ -824,6 +919,8 @@ export async function integrate(pr: Pr, index: number) {
     });
     return false;
   }
+  // a check that passed after a recovery may have found the commits written again
+  if (ONE_LANE) for (const x of p0.units || []) if (records[x.unit]) records[x.unit].sha = x.new;
   const g = {
     ok: true,
     conflicts,
@@ -833,26 +930,6 @@ export async function integrate(pr: Pr, index: number) {
       message: r.subject || unitById[r.unit].title,
     })),
   };
-  // lanes whose units are all integrated are not needed any more, except the one of the stage
-  const idx = index;
-  const doneLanes = lanes.filter(
-    (l) =>
-      !ONE_LANE &&
-      l !== stageLane &&
-      !cleaned.has(l) &&
-      laneState[l] === "ended" &&
-      unitsOf(l).every((u) => records[u.id]) &&
-      !plan.units.some(
-        (v) => !records[v.id] && [...needClosure(v)].some((id) => unitById[id].lane === l),
-      ) &&
-      unitsOf(l)
-        .filter((u) => u.kind === "commit")
-        .every((u) => plan.prs.findIndex((p) => p.units.includes(u.id)) <= idx),
-  );
-  if (doneLanes.length) {
-    for (const l of doneLanes) cleaned.add(l);
-    await cleanupLanes(doneLanes, pr.branch, false);
-  }
   const below = prevRed;
   const stage = stageOf();
   const site: CheckSite = {
@@ -918,18 +995,62 @@ export async function integrate(pr: Pr, index: number) {
   // with several lanes the stage worktree goes back to its lane branch, whose later commits the
   // next PR chain rebases
   if (!ONE_LANE) {
-    const b = await run(
-      "haiku",
-      `Work in the worktree ${stage.wt}. Run git switch lane/${args.version}/${stageLane} and return ok true when it exits 0, otherwise ok false with its output as "note".`,
-      { label: `head ${pr.id} back`, role: "runner", phase: "Integrate", schema: GIT_SCHEMA },
-    );
-    if (!b || !b.ok)
+    const back = async (tag: string) => {
+      const b = await run(
+        "haiku",
+        `Work in the worktree ${stage.wt}. Run git switch lane/${args.version}/${stageLane} and return ok true when it exits 0, otherwise ok false with its output as "note".`,
+        {
+          label: `head ${pr.id} back${tag}`,
+          role: "runner",
+          phase: "Integrate",
+          schema: GIT_SCHEMA,
+        },
+      );
+      return { ok: !!b?.ok, errors: b?.ok ? [] : [b ? b.note : "no answer"] };
+    };
+    let b = await back("");
+    if (!b.ok)
+      b = await repairStage(
+        (errors) => ({
+          event: "stage worktree not moved",
+          unit: pr.id,
+          lane: stage.lane,
+          wt: stage.wt,
+          phase: "Integrate",
+          what: `the worktree did not go back to its lane branch: ${errors.join("; ")}`,
+          accepts: `git switch lane/${args.version}/${stageLane} succeeds in this worktree.`,
+        }),
+        (again) => back(` ${again}`),
+        b,
+      );
+    if (!b.ok)
       report.unresolved.push({
         stage: pr.id,
         id: "(stage worktree)",
         content: "",
-        reason: `${stage.wt} did not go back to its lane branch: ${b ? b.note : "no answer"}`,
+        reason: `${stage.wt} did not go back to its lane branch: ${b.errors.join("; ")}`,
       });
+  }
+  // lanes whose units are all integrated are not needed any more, except the one of the stage. They
+  // go once the stage is built: an error before that runs the stage again, which needs them.
+  const idx = index;
+  const doneLanes = lanes.filter(
+    (l) =>
+      !ONE_LANE &&
+      l !== stageLane &&
+      !cleaned.has(l) &&
+      laneState[l] === "ended" &&
+      unitsOf(l).every((u) => records[u.id]) &&
+      !plan.units.some(
+        (v) => !records[v.id] && [...needClosure(v)].some((id) => unitById[id].lane === l),
+      ) &&
+      unitsOf(l)
+        .filter((u) => u.kind === "commit")
+        .every((u) => plan.prs.findIndex((p) => p.units.includes(u.id)) <= idx),
+  );
+  if (doneLanes.length) {
+    for (const l of doneLanes) cleaned.add(l);
+    await cleanupLanes(doneLanes, pr.branch, false);
   }
   prevBranch = pr.branch;
   report.prs.push({

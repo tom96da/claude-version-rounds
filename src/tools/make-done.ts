@@ -144,9 +144,19 @@ for (const file of flag("--journal")) {
 /** A unit with its commit: finished (recorded and cleaned), or short of a step (`at`). */
 const finished = new Map<string, { subject: string; at?: Done["at"] }>();
 const labelsOf = [...results.keys()];
+/**
+ * The result of a step that may have run again after a recovery (`<label> again`, `<label> again
+ * 2`): the last one that the journal holds.
+ */
+const lastResult = (label: string) => {
+  const own = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( again( \\d+)?)?$`);
+  let found: unknown;
+  for (const [k, v] of results) if (own.test(k)) found = v;
+  return found;
+};
 for (const u of table.units) {
   if (u.kind !== "commit") continue;
-  const rec = results.get(`record ${u.id}`) as { ok?: boolean; subject?: string } | undefined;
+  const rec = lastResult(`record ${u.id}`) as { ok?: boolean; subject?: string } | undefined;
   const clean = results.get(`clean ${u.id}`) as { ok?: boolean; stop?: boolean } | undefined;
   if (rec?.ok && rec.subject) {
     finished.set(
@@ -377,7 +387,7 @@ const donePrs: Record<string, DonePr> = {};
 const prs = table.prs ?? [];
 let below = base;
 for (const pr of prs.slice(0, -1)) {
-  const ok = (results.get(`point ${pr.id} after`) as { ok?: boolean } | undefined)?.ok;
+  const ok = (lastResult(`point ${pr.id} after`) as { ok?: boolean } | undefined)?.ok;
   const units = pr.units.filter((id) => byId.get(id)?.kind === "commit");
   if (
     !ok ||

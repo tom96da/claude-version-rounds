@@ -13,8 +13,8 @@ import {
   covered,
   coveredOf,
   held,
-  integrate,
   rewinding,
+  sureIntegrate,
   prIndexOf,
   snaps,
   waitsForPr,
@@ -33,7 +33,7 @@ import {
   unitById,
   wtOf,
 } from "./plan.ts";
-import { errText, nextSaveSeq, recover, recoverUntil, rewindOf } from "./recovery.ts";
+import { errText, nextSaveSeq, recover, recoverUntil, repairStage, rewindOf } from "./recovery.ts";
 import { GIT_SCHEMA } from "./schemas.ts";
 import {
   baseOf,
@@ -134,26 +134,19 @@ export async function sureWorktree(lane: string, line: string, base = BASE) {
   const unit = unitsOf(lane).find((x) => lineOf(x) === line)?.id ?? line;
   await copyFor(unit, "Setup");
   // the agent works in the run directory: the checkout of the owner is only named, for git -C
-  try {
-    const { v } = await recoverUntil(
-      (errors) => ({
-        event: "worktree not made",
-        unit,
-        lane,
-        wt: ROOT,
-        phase: "Setup",
-        what: `the worktree ${wtOf(line)} of the branch lane/${args.version}/${line} at ${base} could not be made: ${errors.join("; ")}. The repository is ${REPO}: run git there as git -C ${REPO} worktree ..., and change nothing in its checkout (its files, its HEAD, its branches). Remove what is in the way`,
-        accepts: `the script makes the worktree and the branch again, so neither may be in the way (a worktree of that branch at that path is taken as it is).`,
-      }),
-      make,
-      first,
-    );
-    return v;
-  } catch (e) {
-    // a stop or a refusal inside the recovery stops the lane, not the round
-    if (usageStop()) throw e;
-    return { ...first, errors: [...first.errors, errText(e)] };
-  }
+  return repairStage(
+    (errors) => ({
+      event: "worktree not made",
+      unit,
+      lane,
+      wt: ROOT,
+      phase: "Setup",
+      what: `the worktree ${wtOf(line)} of the branch lane/${args.version}/${line} at ${base} could not be made: ${errors.join("; ")}. The repository is ${REPO}: run git there as git -C ${REPO} worktree ..., and change nothing in its checkout (its files, its HEAD, its branches). Remove what is in the way`,
+      accepts: `the script makes the worktree and the branch again, so neither may be in the way (a worktree of that branch at that path is taken as it is).`,
+    }),
+    make,
+    first,
+  );
 }
 /**
  * The next unit of a lane that no lane loop has taken up.
@@ -231,9 +224,9 @@ export function waitsOn(lane: string) {
 export async function prStage(u: Unit, lane: string) {
   const pr = prAt[u.id];
   prStarted.add(pr.id);
-  let ok: Awaited<ReturnType<typeof integrate>> = false;
+  let ok: Awaited<ReturnType<typeof sureIntegrate>> = false;
   try {
-    ok = await integrate(pr, plan.prs.indexOf(pr));
+    ok = await sureIntegrate(pr, plan.prs.indexOf(pr));
   } catch (e) {
     report.prs.push({
       pr: pr.id,

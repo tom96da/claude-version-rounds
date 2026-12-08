@@ -487,6 +487,7 @@ function defaults(run: {
     },
     { on: /^point /, reply: { ok: true, sha: "sha-point", errors: [] } },
     { on: /^strip /, reply: { ok: true, moved: {}, errors: [] } },
+    { on: /^keep /, reply: { ok: true, note: "" } },
     { on: /^verify /, reply: { ok: true, units: [], holds: [], errors: [] } },
     {
       on: /^review /,

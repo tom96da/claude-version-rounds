@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { appendLedger, call, field, searchText } from "#core";
+import { appendLedger, call, field, searchText, usageStop } from "#core";
 
 import { DIR, RECOVERY_AGAIN_MODEL, RECOVERY_MODEL, RECOVERY_TRIES, REPO, ROOT } from "./config.ts";
 import type { ConsultTicket, Consulted } from "./consult.ts";
@@ -284,6 +284,42 @@ export async function recoverUntil<T extends { ok: boolean; errors: string[] }>(
     v = await check(r, n === 1 ? "again" : `again ${n}`);
   }
   return { v, said };
+}
+/**
+ * The same for a stage after the units. The check is made only when the agent says that the work can
+ * go on, and an error of the recovery role (a stop it brought) leaves the check failed. A refused
+ * operation ends the stage.
+ *
+ * @param event - the event, from the errors that are left
+ * @param check - the check after a call
+ * @param failed - the failed check before the first call
+ * @returns the last check
+ * @throws when the usage ended the run
+ */
+export async function repairStage<T extends { ok: boolean; errors: string[] }>(
+  event: (errors: string[]) => RecoveryEvent,
+  check: (again: string) => Promise<T>,
+  failed: T,
+): Promise<T> {
+  try {
+    const done = await recoverUntil(
+      event,
+      // a check may write a branch, so it is not made when the agent gives up
+      async (r, again) =>
+        r?.ok
+          ? check(again)
+          : {
+              ...failed,
+              errors: [...failed.errors, "the recovery agent found that the work cannot go on"],
+            },
+      failed,
+    );
+    return done.v;
+  } catch (e) {
+    // the end of the usage, and an operation that the script refused, are no failure of the check
+    if (usageStop() || errText(e).startsWith("refused:")) throw e;
+    return { ...failed, errors: [...failed.errors, errText(e)] };
+  }
 }
 /**
  * Calls the recovery role for a call that gave no answer after its retry, at a place with no

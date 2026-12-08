@@ -484,6 +484,8 @@ describe("a unit that cannot be recorded stops its lane and the whole stage", ()
     ).toBe(true);
     expect(run.out?.unresolved.filter((u) => u.stage === "chain")).toEqual([]);
     expect(at(run, "impl L-5")).toBe(-1);
+    // the stopped lane keeps its commits: nobody is asked to move its head for the whole stage
+    expect(labels(run).filter((x) => x.startsWith("recover whole "))).toEqual([]);
   };
 
   test("with an add-on commit at the tip", async () => {
@@ -506,6 +508,10 @@ describe("a unit that cannot be recorded stops its lane and the whole stage", ()
 
   test("with the record of the commit before it", async () => {
     const { run, lane, prs } = await runLane((ctx, l) => [
+      {
+        on: /^recover P2 pr-branch-check$/,
+        reply: { ok: false, actions: [], consult: "", note: "the record is wrong" },
+      },
       {
         on: /^record L-4$/,
         reply: async () => ({
@@ -915,7 +921,7 @@ test("forks that the needs of a join name in another order are joined in the ord
 
 test("a whole stage whose worktree cannot be detached does not run", async () => {
   const run = await runImplement({
-    rules: [{ on: /^head whole$/, reply: { ok: false, note: "the worktree is in use" } }],
+    rules: [{ on: /^head whole/, reply: { ok: false, note: "the worktree is in use" } }],
   });
   expectEveryImplementCheck(run);
   expect(labels(run).filter((x) => x.startsWith("review whole "))).toEqual([]);

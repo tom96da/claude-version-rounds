@@ -18,7 +18,7 @@ import {
 } from "./facts.ts";
 import { REPO, consultAnswer, removeTemps, runImplement } from "./support.ts";
 import type { Table } from "./support.ts";
-import { forkTable, unit } from "./tables.ts";
+import { forkTable, oneLaneTable, unit } from "./tables.ts";
 
 afterAll(removeTemps);
 
@@ -585,4 +585,146 @@ describe("a lane that would stop goes to the recovery role first", () => {
     expect(labels(run)).toContain("impl A-1");
     expect(stopped(run)).toEqual([]);
   });
+});
+
+describe("the stages after the units go to the recovery role before they give up", () => {
+  type Run = Awaited<ReturnType<typeof runImplement>>;
+  const recoveries = (run: Run, unit: string, event: string) =>
+    run.calls.filter((c) => c.label === `recover ${unit} ${event}`);
+  const unmade = (run: Run) => run.out?.prs.filter((p) => !p.integrated).map((p) => p.pr);
+  const once = (on: RegExp, note = "x"): Rule => ({
+    on,
+    nth: [1],
+    reply: { ok: false, errors: [note], note },
+  });
+
+  for (const [name, on, event] of [
+    ["the branch of a PR before its stage", /^point PR1 before$/, "pr-branch-check"],
+    ["the branch of a PR after its stage", /^point PR1 after$/, "pr-branch-check"],
+    ["the chain of a PR", /^integrate PR1$/, "pr-chain-failed"],
+  ] as const)
+    test(`and go on when it repairs ${name}`, async () => {
+      const run = await runImplement({ rules: [once(on)] });
+      expectEveryImplementCheck(run);
+      expect(recoveries(run, "PR1", event)).toHaveLength(1);
+      expect(unmade(run)).toEqual([]);
+      expect(labels(run).filter((l) => l.startsWith("consult PR1"))).toEqual([]);
+    });
+
+  test("and give up after two tries, the second with Opus", async () => {
+    const run = await runImplement({
+      rules: [{ on: /^point PR1 before/, reply: { ok: false, errors: ["a stray commit"] } }],
+    });
+    expectEveryImplementCheck(run);
+    expect(recoveries(run, "PR1", "pr-branch-check").map((c) => c.model)).toEqual([
+      "sonnet",
+      "opus",
+    ]);
+    expect(unmade(run)).toContain("PR1");
+  });
+
+  const throwsOnce = (on: RegExp): Rule => ({
+    on,
+    nth: [1],
+    reply: () => {
+      throw new Error("a script error");
+    },
+  });
+
+  test("and stop on a refused operation of the recovery role without calling it again", async () => {
+    const run = await runImplement({
+      rules: [
+        { on: /^point PR[23] whole/, reply: { ok: false, errors: ["x"] } },
+        {
+          on: /^guard recover whole /,
+          reply: { ok: false, errors: ["the branch main moved"] },
+        },
+      ],
+    });
+    expect(recoveries(run, "whole", "whole-stage-check")).toHaveLength(1);
+    expect(run.out?.refusedOperations).toHaveLength(1);
+    expect((run.out as unknown as { marks?: { removed: boolean } }).marks?.removed).toBe(false);
+  });
+
+  test("and send it to the worktree of the PR whose chain an error ended", async () => {
+    const run = await runImplement({ rules: [throwsOnce(/^integrate PR2$/)] });
+    const worktreeOf = (label: string) =>
+      /the worktree (\S+?)[ .]/.exec(callOf(run, label)?.prompt ?? "")?.[1];
+    expect(worktreeOf("recover PR2 pr-stage-error")).toBe(worktreeOf("integrate PR2"));
+  });
+
+  const keeping: [string, Rule][] = [
+    [
+      "a PR branch fails its check after it",
+      { on: /^point PR2 whole/, reply: { ok: false, errors: ["x"] } },
+    ],
+    [
+      "the whole review ends with an error",
+      { ...throwsOnce(/^review whole fable 1$/), nth: [1, 2, 3, 4] },
+    ],
+  ];
+  for (const [name, rule] of keeping)
+    test(`and keep the unit trailers when ${name}`, async () => {
+      const run = await runImplement({
+        rules: [rule, { on: /^recover whole /, reply: cannot("no way") }],
+      });
+      expect((run.out as unknown as { marks?: { removed: boolean } }).marks?.removed).toBe(false);
+      expect(labels(run)).not.toContain("strip marks");
+    });
+
+  test("and clean the lanes of a PR only after its stage is built, so that a second run has them", async () => {
+    const run = await runImplement({ rules: [throwsOnce(/^point PR3 after$/)] });
+    const all = labels(run);
+    const from = all.indexOf("integrate PR3");
+    const to = all.lastIndexOf("point PR3 after");
+    expect(recoveries(run, "PR3", "pr-stage-error")).toHaveLength(1);
+    expect(all.slice(from, to).filter((l) => l.startsWith("cleanup "))).toEqual([]);
+    expect(all.slice(to).some((l) => l.startsWith("cleanup "))).toBe(true);
+  });
+
+  test("and keep the head of a stage that is built again by a new chain", async () => {
+    const run = await runImplement({ rules: [throwsOnce(/^point PR3 after$/)] });
+    const all = labels(run);
+    const keep = callOf(run, "keep PR3 stage");
+    expect(keep?.prompt).toMatch(/git update-ref refs\/rounds\/vmock\/stage\/PR3-1 HEAD/);
+    expect(all.indexOf("keep PR3 stage")).toBeGreaterThan(
+      all.indexOf("recover PR3 pr-stage-error"),
+    );
+    expect(all.indexOf("keep PR3 stage")).toBeLessThan(all.lastIndexOf("integrate PR3"));
+    // one lane has no chain: its stage worktree is the lane itself
+    const one = await runImplement({
+      table: oneLaneTable(),
+      rules: [throwsOnce(/^point P1 after$/)],
+    });
+    expect(labels(one).some((l) => l.startsWith("keep "))).toBe(false);
+  });
+
+  test("and run a PR stage again that an error ended", async () => {
+    const run = await runImplement({
+      rules: [
+        {
+          on: /^point PR1 after$/,
+          nth: [1],
+          reply: () => {
+            throw new Error("a script error");
+          },
+        },
+      ],
+    });
+    expect(recoveries(run, "PR1", "pr-stage-error")).toHaveLength(1);
+    expect(unmade(run)).toEqual([]);
+  });
+
+  for (const [name, on] of [
+    ["move to the last PR", /^head whole$/],
+    ["check of its head", /^point PR4 head$/],
+    ["check of a PR after it", /^point PR2 whole$/],
+  ] as const)
+    test(`and finish the whole stage when it repairs the ${name}`, async () => {
+      const run = await runImplement({ rules: [once(on)] });
+      expectEveryImplementCheck(run);
+      expect(recoveries(run, "whole", "whole-stage-check")).toHaveLength(1);
+      expect(labels(run)).toContain("review whole fable 1");
+      expect(run.out?.unresolved.filter((u) => u.stage !== "guard")).toEqual([]);
+    });
 });

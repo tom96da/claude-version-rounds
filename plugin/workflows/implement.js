@@ -2855,6 +2855,20 @@ async function recoverUntil(event, check, failed) {
 		said
 	};
 }
+async function repairStage(event, check, failed) {
+	try {
+		return (await recoverUntil(event, async (r, again) => r?.ok ? check(again) : {
+			...failed,
+			errors: [...failed.errors, "the recovery agent found that the work cannot go on"]
+		}, failed)).v;
+	} catch (e) {
+		if (usageStop() || errText(e).startsWith("refused:")) throw e;
+		return {
+			...failed,
+			errors: [...failed.errors, errText(e)]
+		};
+	}
+}
 async function twoFailures(ev) {
 	const asked = {
 		...ev,
@@ -3775,6 +3789,8 @@ let prevBranch = BASE;
 let prevRed = [];
 const cleaned = /* @__PURE__ */ new Set();
 const held = /* @__PURE__ */ new Set();
+let stagedPr = "";
+const kept = {};
 const rewinding = {};
 let stageLane = ONE_LANE ? lanes[0] : null;
 let STAGE_WT = ONE_LANE ? wtOf(lanes[0]) : null;
@@ -4076,8 +4092,27 @@ async function chainPr(pr, segs) {
 			last: s.ids[s.ids.length - 1]
 		};
 	});
-	const g = await integrator(`integrate ${pr.id}`, "the PR chain", wtOf(last), `The PR ${pr.id}, onto the final tip of the PR below, ${prevBranch}. Its lane segments in order (each with the lane, its worktree, its branch, the commits from the segment on, and the last unit of the segment): ${JSON.stringify(moved)}. Leave the worktree ${wtOf(last)} detached at the new commit of ${moved[moved.length - 1].last}.`, pr.id, last);
-	if (!g || !g.ok) return { error: `the PR chain of ${pr.id} onto ${prevBranch} failed: ${g ? g.unsolved || g.note : "no answer"}` };
+	const reply = {};
+	const chain = async () => {
+		const g = await integrator(`integrate ${pr.id}`, "the PR chain", wtOf(last), `The PR ${pr.id}, onto the final tip of the PR below, ${prevBranch}. Its lane segments in order (each with the lane, its worktree, its branch, the commits from the segment on, and the last unit of the segment): ${JSON.stringify(moved)}. Leave the worktree ${wtOf(last)} detached at the new commit of ${moved[moved.length - 1].last}.`, pr.id, last);
+		reply.last = g;
+		return {
+			ok: !!g?.ok,
+			errors: g?.ok ? [] : [g ? g.unsolved || g.note : "no answer"]
+		};
+	};
+	let built = await chain();
+	if (!built.ok) built = await repairStage((errors) => ({
+		event: "pr chain failed",
+		unit: pr.id,
+		lane: last,
+		wt: wtOf(last),
+		phase: "Integrate",
+		what: `the PR chain of ${pr.id} onto ${prevBranch} failed: ${errors.join("; ")}`,
+		accepts: `the integrator gets the same job again, so each of these lane branches is back at its commits with a clean worktree and no rebase or cherry-pick in progress, and what made the job fail is out of the way: ${JSON.stringify(moved)}.`
+	}), chain, built);
+	const g = reply.last;
+	if (!built.ok || !g) return { error: `the PR chain of ${pr.id} onto ${prevBranch} failed: ${built.errors.join("; ")}` };
 	let below = prevBranch;
 	for (const [i, m] of moved.entries()) {
 		const r = await remap(`remap ${pr.id} ${m.lane}`, unitById[m.last], m.worktree, {
@@ -4120,6 +4155,42 @@ function adoptPr(pr, index, commits) {
 		redSteps: [],
 		opusHeavyFindings: []
 	});
+}
+async function sureIntegrate(pr, index) {
+	try {
+		return await integrate(pr, index);
+	} catch (e) {
+		const msg = errText(e);
+		if (usageStop() || msg.startsWith("refused:")) throw e;
+		const lane = lanes.filter((l) => histOf[l].some((id) => pr.units.includes(id))).at(-1);
+		const asked = {
+			event: "pr stage error",
+			unit: pr.id,
+			lane,
+			wt: wtOf(lane),
+			phase: "Integrate",
+			what: `the PR stage of ${pr.id} ended with: ${msg}. The script runs the stage again when you answer ok true. The lane would stop otherwise`
+		};
+		let r = await recover(asked);
+		if (r && !r.ok) r = await recover(asked);
+		if (!r?.ok) throw e;
+		if (!ONE_LANE && stagedPr === pr.id) {
+			const name = `refs/rounds/${input.version}/stage/${pr.id}-${kept[pr.id] = (kept[pr.id] || 0) + 1}`;
+			const k = await run("haiku", `Work in the worktree ${STAGE_WT}. Run git update-ref ${name} HEAD and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
+				label: `keep ${pr.id} stage`,
+				role: "runner",
+				phase: "Integrate",
+				schema: GIT_SCHEMA
+			});
+			report.failures.push({
+				stage: pr.id,
+				what: `the PR stage of ${pr.id} is built again by a new chain (${msg})`,
+				choice: "recovery",
+				reason: k?.ok ? `the head of the first stage, with its folds, is kept as ${name}` : `the head of the first stage could not be kept: ${k ? k.note : "no answer"}`
+			});
+		}
+		return integrate(pr, index);
+	}
 }
 async function integrate(pr, index) {
 	prStarted.add(pr.id);
@@ -4170,21 +4241,36 @@ async function integrate(pr, index) {
 		}
 		conflicts = r.conflicts || [];
 		spec = r.specConflicts || [];
+		stagedPr = pr.id;
 	}
 	const lastRec = units[units.length - 1];
-	const point = (when) => unitCommit(`point ${pr.id} ${when}`, "Integrate", `point ${STAGE_WT} ${pr.branch}`, {
-		sha: when === "before" ? lastRec.sha : "HEAD",
-		below: prevBranch,
-		atHead: true,
-		folded: when === "after",
-		branches: MOVING,
-		units: units.map((r) => ({
-			unit: r.unit,
-			old: r.sha,
-			subject: r.subject || unitById[r.unit].title
-		})),
-		standardsPaths: P.standardsCommitPaths
-	});
+	const asked = () => units.map((r) => ({
+		unit: r.unit,
+		old: r.sha,
+		subject: r.subject || unitById[r.unit].title
+	}));
+	const point = async (when) => {
+		const at = (tag, again) => unitCommit(`point ${pr.id} ${when}${tag}`, "Integrate", `point ${STAGE_WT} ${pr.branch}`, {
+			sha: when === "before" && !again ? lastRec.sha : "HEAD",
+			below: prevBranch,
+			atHead: true,
+			folded: again || when === "after",
+			branches: MOVING,
+			units: asked(),
+			standardsPaths: P.standardsCommitPaths
+		});
+		const first = await at("", false);
+		if (first.ok) return first;
+		return repairStage((errors) => ({
+			event: "pr branch check",
+			unit: pr.id,
+			lane: stageOf().lane,
+			wt: stageOf().wt,
+			phase: "Integrate",
+			what: `${pr.branch} could not be set ${when} the stage of ${pr.id}: ${errors.join("; ")}`,
+			accepts: `the commits ${prevBranch}..HEAD of this worktree are exactly one for each of these units in this order, each with its Round-Unit trailer or its subject: ${JSON.stringify(asked())}. The script then points ${pr.branch} at HEAD.`
+		}), (again) => at(` ${again}`, true), first);
+	};
 	const p0 = await point("before");
 	if (!p0.ok) {
 		report.prs.push({
@@ -4195,6 +4281,9 @@ async function integrate(pr, index) {
 		});
 		return false;
 	}
+	if (ONE_LANE) {
+		for (const x of p0.units || []) if (records[x.unit]) records[x.unit].sha = x.new;
+	}
 	const g = {
 		ok: true,
 		conflicts,
@@ -4204,12 +4293,6 @@ async function integrate(pr, index) {
 			message: r.subject || unitById[r.unit].title
 		}))
 	};
-	const idx = index;
-	const doneLanes = lanes.filter((l) => !ONE_LANE && l !== stageLane && !cleaned.has(l) && laneState[l] === "ended" && unitsOf(l).every((u) => records[u.id]) && !plan.units.some((v) => !records[v.id] && [...needClosure(v)].some((id) => unitById[id].lane === l)) && unitsOf(l).filter((u) => u.kind === "commit").every((u) => plan.prs.findIndex((p) => p.units.includes(u.id)) <= idx));
-	if (doneLanes.length) {
-		for (const l of doneLanes) cleaned.add(l);
-		await cleanupLanes(doneLanes, pr.branch, false);
-	}
 	const below = prevRed;
 	const stage = stageOf();
 	const site = {
@@ -4271,18 +4354,40 @@ async function integrate(pr, index) {
 		});
 	}
 	if (!ONE_LANE) {
-		const b = await run("haiku", `Work in the worktree ${stage.wt}. Run git switch lane/${input.version}/${stageLane} and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
-			label: `head ${pr.id} back`,
-			role: "runner",
+		const back = async (tag) => {
+			const b = await run("haiku", `Work in the worktree ${stage.wt}. Run git switch lane/${input.version}/${stageLane} and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
+				label: `head ${pr.id} back${tag}`,
+				role: "runner",
+				phase: "Integrate",
+				schema: GIT_SCHEMA
+			});
+			return {
+				ok: !!b?.ok,
+				errors: b?.ok ? [] : [b ? b.note : "no answer"]
+			};
+		};
+		let b = await back("");
+		if (!b.ok) b = await repairStage((errors) => ({
+			event: "stage worktree not moved",
+			unit: pr.id,
+			lane: stage.lane,
+			wt: stage.wt,
 			phase: "Integrate",
-			schema: GIT_SCHEMA
-		});
-		if (!b || !b.ok) report.unresolved.push({
+			what: `the worktree did not go back to its lane branch: ${errors.join("; ")}`,
+			accepts: `git switch lane/${input.version}/${stageLane} succeeds in this worktree.`
+		}), (again) => back(` ${again}`), b);
+		if (!b.ok) report.unresolved.push({
 			stage: pr.id,
 			id: "(stage worktree)",
 			content: "",
-			reason: `${stage.wt} did not go back to its lane branch: ${b ? b.note : "no answer"}`
+			reason: `${stage.wt} did not go back to its lane branch: ${b.errors.join("; ")}`
 		});
+	}
+	const idx = index;
+	const doneLanes = lanes.filter((l) => !ONE_LANE && l !== stageLane && !cleaned.has(l) && laneState[l] === "ended" && unitsOf(l).every((u) => records[u.id]) && !plan.units.some((v) => !records[v.id] && [...needClosure(v)].some((id) => unitById[id].lane === l)) && unitsOf(l).filter((u) => u.kind === "commit").every((u) => plan.prs.findIndex((p) => p.units.includes(u.id)) <= idx));
+	if (doneLanes.length) {
+		for (const l of doneLanes) cleaned.add(l);
+		await cleanupLanes(doneLanes, pr.branch, false);
 	}
 	prevBranch = pr.branch;
 	report.prs.push({
@@ -5427,24 +5532,15 @@ async function sureWorktree(lane, line, base = BASE) {
 	if (first.ok) return first;
 	const unit = unitsOf(lane).find((x) => lineOf(x) === line)?.id ?? line;
 	await copyFor(unit, "Setup");
-	try {
-		const { v } = await recoverUntil((errors) => ({
-			event: "worktree not made",
-			unit,
-			lane,
-			wt: ROOT,
-			phase: "Setup",
-			what: `the worktree ${wtOf(line)} of the branch lane/${input.version}/${line} at ${base} could not be made: ${errors.join("; ")}. The repository is ${REPO}: run git there as git -C ${REPO} worktree ..., and change nothing in its checkout (its files, its HEAD, its branches). Remove what is in the way`,
-			accepts: `the script makes the worktree and the branch again, so neither may be in the way (a worktree of that branch at that path is taken as it is).`
-		}), make, first);
-		return v;
-	} catch (e) {
-		if (usageStop()) throw e;
-		return {
-			...first,
-			errors: [...first.errors, errText(e)]
-		};
-	}
+	return repairStage((errors) => ({
+		event: "worktree not made",
+		unit,
+		lane,
+		wt: ROOT,
+		phase: "Setup",
+		what: `the worktree ${wtOf(line)} of the branch lane/${input.version}/${line} at ${base} could not be made: ${errors.join("; ")}. The repository is ${REPO}: run git there as git -C ${REPO} worktree ..., and change nothing in its checkout (its files, its HEAD, its branches). Remove what is in the way`,
+		accepts: `the script makes the worktree and the branch again, so neither may be in the way (a worktree of that branch at that path is taken as it is).`
+	}), make, first);
 }
 function nextUnit(lane) {
 	return unitsOf(lane).find((x) => !taken.has(x.id));
@@ -5473,7 +5569,7 @@ async function prStage(u, lane) {
 	prStarted.add(pr.id);
 	let ok = false;
 	try {
-		ok = await integrate(pr, plan.prs.indexOf(pr));
+		ok = await sureIntegrate(pr, plan.prs.indexOf(pr));
 	} catch (e) {
 		report.prs.push({
 			pr: pr.id,
@@ -5911,7 +6007,7 @@ async function round() {
 			prStarted.add(pr.id);
 			let ok = false;
 			try {
-				ok = await integrate(pr, i);
+				ok = await sureIntegrate(pr, i);
 			} catch (e) {
 				report.prs.push({
 					pr: pr.id,
@@ -5959,17 +6055,45 @@ async function round() {
 		ok: true,
 		errors: []
 	};
-	if (lastPr && !ONE_LANE) {
-		const d = await run("haiku", `Work in the worktree ${STAGE_WT}. Run git switch --detach ${lastPr.branch} and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
-			label: "head whole",
-			role: "runner",
+	if (lastPr) await copyFor("whole", "Whole review");
+	let refusedAt = "";
+	const sure = async (what, accepts, check) => {
+		const first = await check("");
+		if (first.ok || refusedAt || ONE_LANE && integrated.length < plan.prs.length) return first;
+		return repairStage((errors) => ({
+			event: "whole stage check",
+			unit: "whole",
+			lane: stageOf().lane,
+			wt: stageOf().wt,
 			phase: "Whole review",
-			schema: GIT_SCHEMA
+			what: `${what}: ${errors.join("; ")}`,
+			accepts
+		}), (again) => check(` ${again}`), first).catch((e) => {
+			if (usageStop() || !errText(e).startsWith("refused:")) throw e;
+			refusedAt = errText(e);
+			return {
+				...first,
+				errors: [...first.errors, refusedAt]
+			};
 		});
-		if (!d || !d.ok) {
+	};
+	if (lastPr && !ONE_LANE) {
+		const detached = await sure(`${STAGE_WT} could not be detached at ${lastPr.branch}`, `git switch --detach ${lastPr.branch} succeeds in this worktree.`, async (tag) => {
+			const d = await run("haiku", `Work in the worktree ${STAGE_WT}. Run git switch --detach ${lastPr.branch} and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
+				label: `head whole${tag}`,
+				role: "runner",
+				phase: "Whole review",
+				schema: GIT_SCHEMA
+			});
+			return {
+				ok: !!d?.ok,
+				errors: d?.ok ? [] : [d ? d.note : "no answer"]
+			};
+		});
+		if (!detached.ok) {
 			headCheck = {
 				ok: false,
-				errors: [`${STAGE_WT} could not be detached at ${lastPr.branch}: ${d ? d.note : "no answer"}`]
+				errors: [`${STAGE_WT} could not be detached at ${lastPr.branch}: ${detached.errors.join("; ")}`]
 			};
 			report.unresolved.push({
 				stage: "whole",
@@ -5980,16 +6104,18 @@ async function round() {
 		}
 	}
 	if (lastPr && headCheck.ok) {
-		headCheck = await unitCommit(`point ${lastPr.pr} head`, "Whole review", `point ${STAGE_WT} ${lastPr.branch}`, {
+		const under = integrated.length > 1 ? integrated[integrated.length - 2].branch : BASE;
+		const units = lastPr.commits.map((c) => ({
+			unit: c.unit,
+			subject: c.message
+		}));
+		headCheck = await sure(`the head of the whole stage is not ${lastPr.branch}`, `HEAD of this worktree is ${lastPr.branch}, and ${under}..HEAD are exactly the commits of ${JSON.stringify(units)} in order.`, (tag) => unitCommit(`point ${lastPr.pr} head${tag}`, "Whole review", `point ${STAGE_WT} ${lastPr.branch}`, {
 			sha: lastPr.branch,
-			below: integrated.length > 1 ? integrated[integrated.length - 2].branch : BASE,
+			below: under,
 			atHead: true,
-			units: lastPr.commits.map((c) => ({
-				unit: c.unit,
-				subject: c.message
-			})),
+			units,
 			standardsPaths: P.standardsCommitPaths
-		});
+		}));
 		if (!headCheck.ok) report.unresolved.push({
 			stage: "whole",
 			id: "(whole review)",
@@ -5997,10 +6123,10 @@ async function round() {
 			reason: `the whole review and the final checks did not run: ${headCheck.errors.join("; ")}`
 		});
 	}
+	let reviewed = true;
 	if (lastPr && headCheck.ok) {
 		const stage = stageOf();
-		await copyFor("whole", "Whole review");
-		try {
+		const review = async () => {
 			await reviewStage({
 				checkAfter: async () => (await checkLoop({
 					foldNote: chainNote(),
@@ -6026,7 +6152,28 @@ async function round() {
 				where: `The head is ${lastPr.branch}. A fixup may belong to a commit of an earlier PR.`,
 				foldNote: `The PR branches form a chain: ${integrated.map((p) => `${p.branch} (${p.commits.map((c) => c.unit).join(", ")})`).join(" > ")}. After the fold put every PR branch back on the last commit of its own units.`
 			});
+		};
+		try {
+			try {
+				await review();
+			} catch (e) {
+				const msg = errText(e);
+				if (usageStop() || msg.startsWith("refused:")) throw e;
+				const asked = {
+					event: "whole review error",
+					unit: "whole",
+					lane: stage.lane,
+					wt: stage.wt,
+					phase: "Whole review",
+					what: `the whole review ended with: ${msg}. The script runs it again when you answer ok true`
+				};
+				let r = await recover(asked);
+				if (r && !r.ok) r = await recover(asked);
+				if (!r?.ok) throw e;
+				await review();
+			}
 		} catch (e) {
+			reviewed = false;
 			report.unresolved.push({
 				stage: "whole",
 				id: "(whole review)",
@@ -6037,19 +6184,21 @@ async function round() {
 		{
 			let below = BASE;
 			for (const [i, p] of integrated.entries()) {
-				const k = await unitCommit(`point ${p.pr} whole`, "Whole review", `point ${STAGE_WT} ${p.branch}`, {
+				const units = p.commits.map((c) => ({
+					unit: c.unit,
+					old: c.sha,
+					subject: c.message
+				}));
+				const under = below;
+				const k = await sure(`after the whole review ${p.branch} does not hold the commits of ${p.pr}`, `${under}..${p.branch} are exactly the commits of ${JSON.stringify(units)} in order${i === integrated.length - 1 ? `, and HEAD is ${p.branch}` : ""}.`, (tag) => unitCommit(`point ${p.pr} whole${tag}`, "Whole review", `point ${STAGE_WT} ${p.branch}`, {
 					sha: p.branch,
-					below,
+					below: under,
 					atHead: i === integrated.length - 1,
 					folded: true,
 					branches: MOVING,
-					units: p.commits.map((c) => ({
-						unit: c.unit,
-						old: c.sha,
-						subject: c.message
-					})),
+					units,
 					standardsPaths: P.standardsCommitPaths
-				});
+				}));
 				for (const x of k.ok && k.units || []) {
 					const c = p.commits.find((y) => y.unit === x.unit);
 					if (c) Object.assign(c, {
@@ -6057,6 +6206,7 @@ async function round() {
 						message: x.subject || c.message
 					});
 				}
+				if (!k.ok) reviewed = false;
 				if (!k.ok) report.unresolved.push({
 					stage: "chain",
 					id: p.branch,
@@ -6093,7 +6243,7 @@ async function round() {
 				green: false
 			};
 		}
-		await removeMarks(integrated, lastPr.branch, true);
+		await removeMarks(integrated, lastPr.branch, reviewed);
 		try {
 			const log = await run("haiku", `Work in ${REPO}. Read only. For each branch of this chain, in order, run git log --reverse --format=%H%x09%B%x1e <below>..<branch> (<below> is main for the first branch, then the branch before it) and return the commits of every branch (sha, full message): ${JSON.stringify(integrated.map((p) => p.branch))}.`, {
 				label: "commit list",

@@ -34,7 +34,8 @@ what is there: find what it expects, and bring the state to it.
 ## Events that call you
 
 Two failures of one agent, a restart limit reached, a stopped lane, a skip whose edits another unit needs, a failed unit record
-check, a last chance before a lane stops, a worktree that could not be made, a commit whose tree lost files, an unexpected git history (a lane head that is not the recorded sha, a commit that no unit
+check, a last chance before a lane stops, a worktree that could not be made, a failed check or an error of a PR stage or of the
+whole stage, a commit whose tree lost files, an unexpected git history (a lane head that is not the recorded sha, a commit that no unit
 record names), a repair that the decision agent chose, a large departure of an earlier unit that stops the later work (it comes to you as the rewind that the decision
 agent answered), a decision that changes a design (you adapt the design files), low disk space.
 
