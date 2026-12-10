@@ -4158,6 +4158,69 @@ function adoptPr(pr, index, commits) {
 }
 async function sureIntegrate(pr, index) {
 	try {
+		const ok = await tryIntegrate(pr, index);
+		if (ok !== true) await leaveStage(pr, "the PR stage failed");
+		return ok;
+	} catch (e) {
+		if (!usageStop() && !errText(e).startsWith("refused:")) await leaveStage(pr, `the PR stage ended with: ${errText(e)}`);
+		throw e;
+	}
+}
+async function leaveStage(pr, why) {
+	if (ONE_LANE || stagedPr !== pr.id) return;
+	stagedPr = "";
+	await keepStage(pr, `${why}; the stage worktree goes back to its lane`);
+	await backToLane(pr);
+}
+async function keepStage(pr, what) {
+	const name = `refs/rounds/${input.version}/stage/${pr.id}-${kept[pr.id] = (kept[pr.id] || 0) + 1}`;
+	const k = await run("haiku", `Work in the worktree ${STAGE_WT}. Run git update-ref ${name} HEAD and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
+		label: `keep ${pr.id} stage`,
+		role: "runner",
+		phase: "Integrate",
+		schema: GIT_SCHEMA
+	});
+	report.failures.push({
+		stage: pr.id,
+		what,
+		choice: "recovery",
+		reason: k?.ok ? `the head of the stage, with its folds, is kept as ${name}` : `the head of the stage could not be kept: ${k ? k.note : "no answer"}`
+	});
+}
+async function backToLane(pr) {
+	const stage = stageOf();
+	const branch = `lane/${input.version}/${stage.lane}`;
+	const back = async (tag) => {
+		const b = await run("haiku", `Work in the worktree ${stage.wt}. Run git status --porcelain: when it prints anything, change nothing and return ok false with its output as "note". Otherwise run git switch ${branch} and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
+			label: `head ${pr.id} back${tag}`,
+			role: "runner",
+			phase: "Integrate",
+			schema: GIT_SCHEMA
+		});
+		return {
+			ok: !!b?.ok,
+			errors: b?.ok ? [] : [b ? b.note : "no answer"]
+		};
+	};
+	let b = await back("");
+	if (!b.ok) b = await repairStage((errors) => ({
+		event: "stage worktree not moved",
+		unit: pr.id,
+		lane: stage.lane,
+		wt: stage.wt,
+		phase: "Integrate",
+		what: `the worktree did not go back to its lane branch: ${errors.join("; ")}. Save edits that the stage left under ${DIR}/rescued/ before you take them out`,
+		accepts: `git status --porcelain prints nothing, and git switch ${branch} succeeds in this worktree.`
+	}), (again) => back(` ${again}`), b);
+	if (!b.ok) report.unresolved.push({
+		stage: pr.id,
+		id: "(stage worktree)",
+		content: "",
+		reason: `${stage.wt} did not go back to its lane branch: ${b.errors.join("; ")}`
+	});
+}
+async function tryIntegrate(pr, index) {
+	try {
 		return await integrate(pr, index);
 	} catch (e) {
 		const msg = errText(e);
@@ -4174,21 +4237,7 @@ async function sureIntegrate(pr, index) {
 		let r = await recover(asked);
 		if (r && !r.ok) r = await recover(asked);
 		if (!r?.ok) throw e;
-		if (!ONE_LANE && stagedPr === pr.id) {
-			const name = `refs/rounds/${input.version}/stage/${pr.id}-${kept[pr.id] = (kept[pr.id] || 0) + 1}`;
-			const k = await run("haiku", `Work in the worktree ${STAGE_WT}. Run git update-ref ${name} HEAD and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
-				label: `keep ${pr.id} stage`,
-				role: "runner",
-				phase: "Integrate",
-				schema: GIT_SCHEMA
-			});
-			report.failures.push({
-				stage: pr.id,
-				what: `the PR stage of ${pr.id} is built again by a new chain (${msg})`,
-				choice: "recovery",
-				reason: k?.ok ? `the head of the first stage, with its folds, is kept as ${name}` : `the head of the first stage could not be kept: ${k ? k.note : "no answer"}`
-			});
-		}
+		if (!ONE_LANE && stagedPr === pr.id) await keepStage(pr, `the PR stage of ${pr.id} is built again by a new chain (${msg})`);
 		return integrate(pr, index);
 	}
 }
@@ -4353,36 +4402,7 @@ async function integrate(pr, index) {
 			message: x.subject || c.message
 		});
 	}
-	if (!ONE_LANE) {
-		const back = async (tag) => {
-			const b = await run("haiku", `Work in the worktree ${stage.wt}. Run git switch lane/${input.version}/${stageLane} and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
-				label: `head ${pr.id} back${tag}`,
-				role: "runner",
-				phase: "Integrate",
-				schema: GIT_SCHEMA
-			});
-			return {
-				ok: !!b?.ok,
-				errors: b?.ok ? [] : [b ? b.note : "no answer"]
-			};
-		};
-		let b = await back("");
-		if (!b.ok) b = await repairStage((errors) => ({
-			event: "stage worktree not moved",
-			unit: pr.id,
-			lane: stage.lane,
-			wt: stage.wt,
-			phase: "Integrate",
-			what: `the worktree did not go back to its lane branch: ${errors.join("; ")}`,
-			accepts: `git switch lane/${input.version}/${stageLane} succeeds in this worktree.`
-		}), (again) => back(` ${again}`), b);
-		if (!b.ok) report.unresolved.push({
-			stage: pr.id,
-			id: "(stage worktree)",
-			content: "",
-			reason: `${stage.wt} did not go back to its lane branch: ${b.errors.join("; ")}`
-		});
-	}
+	if (!ONE_LANE) await backToLane(pr);
 	const idx = index;
 	const doneLanes = lanes.filter((l) => !ONE_LANE && l !== stageLane && !cleaned.has(l) && laneState[l] === "ended" && unitsOf(l).every((u) => records[u.id]) && !plan.units.some((v) => !records[v.id] && [...needClosure(v)].some((id) => unitById[id].lane === l)) && unitsOf(l).filter((u) => u.kind === "commit").every((u) => plan.prs.findIndex((p) => p.units.includes(u.id)) <= idx));
 	if (doneLanes.length) {

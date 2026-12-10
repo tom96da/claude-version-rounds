@@ -682,6 +682,22 @@ describe("the stages after the units go to the recovery role before they give up
     expect(all.slice(to).some((l) => l.startsWith("cleanup "))).toBe(true);
   });
 
+  test("and put the stage worktree back on its lane when the stage fails for good", async () => {
+    const run = await runImplement({
+      rules: [
+        { on: /^point PR1 after/, reply: { ok: false, errors: ["x"] } },
+        { on: /^recover PR1 pr-branch-check$/, reply: cannot("no way") },
+      ],
+    });
+    const all = labels(run);
+    expect(unmade(run)).toContain("PR1");
+    // the folds of the stage stay in a reference, and the lane goes on from its own branch
+    expect(all).toContain("keep PR1 stage");
+    expect(all.indexOf("head PR1 back")).toBeGreaterThan(all.indexOf("keep PR1 stage"));
+    // edits that the stage left are not carried into the lane by the switch
+    expect(promptOf(run, "head PR1 back")).toContain("git status --porcelain");
+  });
+
   test("and keep the head of a stage that is built again by a new chain", async () => {
     const run = await runImplement({ rules: [throwsOnce(/^point PR3 after$/)] });
     const all = labels(run);
