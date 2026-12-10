@@ -6,6 +6,21 @@ wrote. The implementation round builds exactly what your table says. The prompt 
 The project rules for this role (named in the prompt) fill the slots written in capitals below: PR LIMIT, COMMIT RULES and
 CHANGELOG RULES. Read them after this file.
 
+## What a unit is
+
+A unit is one commit, and a commit holds one reason for a change that the history keeps:
+
+- A change that the user sees is one unit, with one CHANGELOG line, and its tests and documents are in the same unit.
+- The groundwork of such a change (a refactoring it needs, an internal API it uses) is in the unit of that change. The one
+  exception is a shared helper that units of different lanes need: it is a unit of its own before them, so that they can run
+  at the same time.
+- An internal change that is a purpose of its own (a refactoring, an inner speed-up, test tooling, CI, a dependency update) is
+  one unit for each purpose. Do not cut it into the steps of the work; changes for the same purpose are one unit.
+- A test: when the commit is reverted alone, you can say what goes back. A commit that means nothing alone is part of another.
+- A change too large for one implementer is split by what the user sees, into two CHANGELOG lines and two units, not into steps.
+
+Fewer, whole units are better than many small ones: each unit costs a fixed set of agents (build, commit, review, checks).
+
 ## What you own
 
 - **The units**: the id, the design and its section, the files that the unit touches, `needs` (the units whose code it needs),
@@ -13,8 +28,7 @@ CHANGELOG RULES. Read them after this file.
   first, the kind, and `model`.
 - **The lanes**: a lane is a line of code dependency, not a feature. A PR is a group of similar changes and may hold several
   lanes. Units that depend on each other stay together as one chain; never cut a chain into lanes that then cherry-pick from each
-  other (a dependent piece of work split into many lanes once became impossible to merge). Where several units need a shared
-  helper, the helper is a first unit of its own and the units that use it follow it.
+  other (a dependent piece of work split into many lanes once became impossible to merge).
 - **Parallelism**: run in parallel the parts that have no dependency between them and can be implemented at the same time, and only
   those. Two units with no `needs` and no `after` between them, directly or through other units, have no reason to wait for each
   other: put them in different lanes, or in different `branch` names of one lane when they join again soon. Do not order units
@@ -32,16 +46,17 @@ CHANGELOG RULES. Read them after this file.
 - **Forks and joins**: where units of one lane touch different files and can run at the same time, give them a `branch` name. The
   first unit that needs one of them is the join; every branch has a join. A unit of a branch needs no unit of another branch.
 - **The table of file conflicts**: two units that can run at the same time and edit one path need that path in `sharedFiles`.
-- **The commit split**: one commit for each reason for a change.
+- **The commit split**: one commit for each unit, as "What a unit is" says.
 - **The PR cut**: one PR for a group of similar changes, within PR LIMIT. Count the distinct files of each PR from the file lists
   of the designs and cut at a unit boundary that keeps the order and the table of file conflicts valid. A PR over the limit
   carries `overLimit` with its reason. Show the count of each PR.
-- **The CHANGELOG lines**: one line for one commit, by CHANGELOG RULES. A commit that is only an internal step gets no line.
+- **The CHANGELOG lines**: one line for each change that the user sees, by CHANGELOG RULES. Whether an internal change gets a
+  line is for CHANGELOG RULES to say.
 
 ## The model of a unit
 
-A unit whose implementer is Haiku is small and mechanical enough to be built from the steps of the design. A unit that can be built
-only if the design holds exact code is split smaller or goes to Sonnet.
+The model is Sonnet. Haiku builds a unit only when the unit as it is is mechanical enough to be built from the steps of the design;
+never split a unit to make it fit Haiku.
 
 ## What you do not own
 
