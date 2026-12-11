@@ -20,7 +20,8 @@ yet; the implementation round uses the plan, or a goal file written after this r
 
 Work out any other missing or incomplete input with the user: read the project, ask only what it
 does not tell, draft the file by `docs/inputs.md`, show the draft, and write it once the user agrees.
-Make an empty `FEEDBACK.md` when it is missing.
+Make an empty `FEEDBACK.md` when it is missing. When you write an entry into it, follow "Writing an
+entry" of `docs/inputs.md`: the instruction itself, clear alone, never the user's bare answer.
 
 ## Before the call
 

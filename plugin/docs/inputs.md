@@ -34,9 +34,28 @@ with the sections of the template ("Common goal", "Rules of this version", and a
 design). Without it the implementation round takes `PLAN.md` as the goal file, and the chapters are
 those of the plan.
 
-`FEEDBACK.md` holds the user's remarks to the agents. An entry has a date, the user's words, a scope
-and a status (active or applied); a later entry wins. It is copied at the start of each design
-round, unit and PR stage, so an entry applies from the next one.
+`FEEDBACK.md` holds the user's remarks to the agents. An entry has a date, a scope (all, a design,
+a unit or a stage), a status (active or applied) and the instruction; a later entry wins. It is
+copied at the start of each design round, unit and PR stage, so an entry applies from the next one.
+
+### Writing an entry
+
+An agent that never saw the conversation reads the entry, so the entry must be clear alone.
+Whoever writes it (the user, or Claude on the user's word) follows these:
+
+- State the instruction: what to do or not to do, where it applies and, when the user gave one,
+  why. Keep the user's own words where they are the instruction (a name, a number, a threshold).
+- When the user answers a question or picks among options that Claude offered ("option 2", "yes,
+  do that"), write the chosen option out in full, with the matter it settles. Never write the
+  answer alone.
+- Remarks about one matter are one entry. Leave out the talk around them (thanks, doubts, the
+  options that were not chosen).
+- An entry that replaces an earlier one names it ("replaces the entry of <date> about <matter>").
+- Show the entry to the user once it is written.
+
+For example, the user answers "option 2" to three ways of handling a retry. The entry is not
+"option 2" but "2026-12-11, all units: a failed check is run again once, and only then goes to the
+decision agent; do not run it a third time."
 
 ## Settings
 

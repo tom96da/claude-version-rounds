@@ -19,7 +19,8 @@ file and stop.
 
 Work out any other missing or incomplete input with the user (read the project, ask only what it
 does not tell, draft the file by `docs/inputs.md`, show it, write it once the user agrees). Make an
-empty `FEEDBACK.md` when it is missing.
+empty `FEEDBACK.md` when it is missing. When you write an entry into it, follow "Writing an entry" of
+`docs/inputs.md`: the instruction itself, clear alone, never the user's bare answer.
 
 ## Before the call
 
@@ -67,8 +68,8 @@ the run left.
    uncommitted edits as a patch, keep the commits on a `refs/rounds/<version>/rewind/<unit>`
    reference (`git update-ref`) and reset the lane to that commit. A resume at `review` has lost the
    deviations the implementer declared.
-5. Write what was done, as a dated entry, into `FEEDBACK.md` (the finished units with their lanes,
-   the rewound commits), since every agent reads it.
+5. Write what was done, as a dated entry (by "Writing an entry" of `docs/inputs.md`), into
+   `FEEDBACK.md` (the finished units with their lanes, the rewound commits), since every agent reads it.
 6. After an API error or a full disk, resume with `resumeFromRunId`, the same script and args. Before
    every resume, `cd` to the working directory of the first call (another directory runs every agent
    again), check the free space, cut a truncated last line of the journal and look at
