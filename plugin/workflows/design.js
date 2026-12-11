@@ -416,7 +416,7 @@ function append(t, x) {
 	return [...t, x];
 }
 function readsText(entries) {
-	return `\nIn "reads", list every file you read, each with a quote of one line from the second half of the file (for a file read in part, give "part" as "start-end" or several such ranges joined by commas, and quote from the second half of those lines). It holds at least the reading list of this prompt: ${entries.map((f) => f.part ? `${f.file} lines ${f.part}` : f.file).join(", ")}. A script checks the quotes against the files.`;
+	return `\nIn "reads", list every file you read, each with a quote of one line from the second half of the file (for a file read in part, give "part" as "start-end" or several such ranges joined by commas, and quote from the second half of those lines; a file with no text has no line to quote, so give an empty quote). It holds at least the reading list of this prompt: ${entries.map((f) => f.part ? `${f.file} lines ${f.part}` : f.file).join(", ")}. A script checks the quotes against the files.`;
 }
 const CHECK_READS = toolSchema({
 	items: {

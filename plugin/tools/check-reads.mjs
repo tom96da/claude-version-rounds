@@ -76,6 +76,14 @@ async function checkRead(r, items) {
 		return [];
 	}
 	const first = flat(String(r.quote ?? "").split("\n").find((l) => l.trim()) ?? "");
+	if (!first && !numbers.some((n) => flat(lines[n - 1]))) {
+		items.push({
+			file: name,
+			ok: true,
+			reason: ""
+		});
+		return numbers;
+	}
 	if (!first) {
 		bad(items, name, "the quote is empty");
 		return [];

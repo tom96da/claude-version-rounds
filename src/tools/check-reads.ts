@@ -163,6 +163,11 @@ async function checkRead(r: Read, items: Item[]): Promise<number[]> {
       .split("\n")
       .find((l) => l.trim()) ?? "",
   );
+  // a file with no text (an empty feedback copy) has no line to quote: reading it is listing it
+  if (!first && !numbers.some((n) => flat(lines[n - 1]))) {
+    items.push({ file: name, ok: true, reason: "" });
+    return numbers;
+  }
   if (!first) {
     bad(items, name, "the quote is empty");
     return [];

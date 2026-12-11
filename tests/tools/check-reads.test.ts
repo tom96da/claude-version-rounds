@@ -57,6 +57,25 @@ test("a read with an empty quote fails", () => {
   expect(r.items[0]?.reason).toBe("the quote is empty");
 });
 
+test("a file with no text holds with an empty quote, since it has no line to quote", async () => {
+  await fs.writeFile(path.join(here, "empty.md"), "");
+  await fs.writeFile(path.join(here, "blank.md"), "\n \n\n");
+  for (const f of ["empty.md", "blank.md"]) {
+    const r = check({ nonce: "n", expected: [{ file: f }], reads: [{ file: f, quote: "" }] });
+    expect(r.ok, `${f}: ${JSON.stringify(r)}`).toBe(true);
+    expect(r.token).toBe(readToken("n", [{ file: f }]));
+  }
+  // a file with no text still has to be listed in reads
+  const missing = check({ expected: [{ file: "empty.md" }], reads: [read(20)] });
+  expect(missing.ok).toBe(false);
+});
+
+test("a read of a file with no text is not a way round a quote that is wrong for a file with text", () => {
+  const r = check({ expected: [{ file }], reads: [{ file, quote: "" }] });
+  expect(r.ok).toBe(false);
+  expect(r.items.map((x) => x.reason).join()).toContain("the quote is empty");
+});
+
 test("a quote outside the part fails", () => {
   const r = check({ expected: [], reads: [read(15, "1-10")] });
   expect(r.items[0]?.reason).toBe("the quote is not in the range");
