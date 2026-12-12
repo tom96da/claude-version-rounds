@@ -18,6 +18,7 @@ import {
   lineOf,
   needClosure,
   plan,
+  prevInLane,
   targetOf,
   unitById,
   wtOf,
@@ -477,6 +478,23 @@ export function keptOf(u: Unit) {
 }
 
 /**
+ * The units of other lanes that the line of a unit holds. A fork line that is not made yet starts
+ * with what its lane held for the unit that it forks from, so it holds that already: what a unit
+ * waits for before its line is made is what it fetches after.
+ *
+ * @param u - the unit
+ * @param line - the line of the unit
+ * @returns the units
+ */
+export function heldBy(u: Unit, line: string) {
+  const own = coveredOf(line);
+  const base = prevInLane[u.id]?.[0];
+  if (line === u.lane || madeLines.has(line) || !base) return own;
+  const closure = needClosure(unitById[base]!);
+  return new Set([...own, ...[...coveredOf(u.lane)].filter((id) => closure.has(id))]);
+}
+
+/**
  * The units of other lanes that a unit needs and its line does not hold yet.
  *
  * @param u - the unit
@@ -490,7 +508,7 @@ export function missingOf(u: Unit, line: string) {
       unitById[id].kind === "commit" &&
       records[id] &&
       records[id].sha &&
-      !coveredOf(line).has(id),
+      !heldBy(u, line).has(id),
   );
 }
 
@@ -512,8 +530,8 @@ export function missingOf(u: Unit, line: string) {
 export function fetchPlan(u: Unit, line: string): FetchPlan | null {
   const miss = missingOf(u, line);
   if (!miss.length) return null;
-  const all = [...miss, ...coveredOf(line), ...keptOf(u)];
-  const held = [...coveredOf(line), ...keptOf(u)];
+  const all = [...miss, ...heldBy(u, line), ...keptOf(u)];
+  const held = [...heldBy(u, line), ...keptOf(u)];
   const holdsOf = (id: string) => new Set([id, ...needClosure(unitById[id])]);
   const heldOf = (id: string) => miss.filter((x) => holdsOf(id).has(x)).length;
   // the base holds what the line holds already, or the line would lose it; of those it holds the

@@ -2130,7 +2130,11 @@ function orderOf(lane, id) {
 function recordedBefore(lane, id) {
 	const ids = orderOf(lane, id);
 	const own = unitById[id]?.branch === void 0;
-	return ids.slice(0, ids.indexOf(id)).filter((v) => records[v]?.sha && (!own || inLane(unitById[v])));
+	const mine = ids.slice(0, ids.indexOf(id)).filter((v) => records[v]?.sha && (!own || inLane(unitById[v])));
+	if (own) return mine;
+	const base = prevInLane[ids[0]]?.[0];
+	const inOrder = histOf[lane] || [];
+	return [...(base ? inOrder.slice(0, inOrder.indexOf(base) + 1) : []).filter((v) => records[v]?.sha && inLane(unitById[v])), ...mine];
 }
 function byKeys(...ks) {
 	return (a, b) => {
@@ -4020,18 +4024,25 @@ function inStartedPr(id) {
 function keptOf(u) {
 	return histOf[u.lane].filter((id) => unitById[id].lane === u.lane && inLane(unitById[id]) && records[id] && records[id].sha && inStartedPr(id));
 }
+function heldBy(u, line) {
+	const own = coveredOf(line);
+	const base = prevInLane[u.id]?.[0];
+	if (line === u.lane || madeLines.has(line) || !base) return own;
+	const closure = needClosure(unitById[base]);
+	return /* @__PURE__ */ new Set([...own, ...[...coveredOf(u.lane)].filter((id) => closure.has(id))]);
+}
 function missingOf(u, line) {
-	return [...needClosure(u)].filter((id) => unitById[id].lane !== u.lane && unitById[id].kind === "commit" && records[id] && records[id].sha && !coveredOf(line).has(id));
+	return [...needClosure(u)].filter((id) => unitById[id].lane !== u.lane && unitById[id].kind === "commit" && records[id] && records[id].sha && !heldBy(u, line).has(id));
 }
 function fetchPlan(u, line) {
 	const miss = missingOf(u, line);
 	if (!miss.length) return null;
 	const all = [
 		...miss,
-		...coveredOf(line),
+		...heldBy(u, line),
 		...keptOf(u)
 	];
-	const held = [...coveredOf(line), ...keptOf(u)];
+	const held = [...heldBy(u, line), ...keptOf(u)];
 	const holdsOf = (id) => /* @__PURE__ */ new Set([id, ...needClosure(unitById[id])]);
 	const heldOf = (id) => miss.filter((x) => holdsOf(id).has(x)).length;
 	let y;
@@ -4512,7 +4523,10 @@ function lineChecks(u) {
 		};
 	};
 	const branch = () => `lane/${input.version}/${wtOf(line).split("/").pop()}`;
-	const verify = (inp) => unitCommit(`verify ${u.id}`, "Implement", `verify ${wtOf(line)} ${branch()}`, inp);
+	const verify = (inp) => unitCommit(`verify ${u.id}`, "Implement", `verify ${wtOf(line)}`, {
+		...inp,
+		branch: branch()
+	});
 	const adopt = (v) => {
 		snapshot(u.id, lane);
 		const own = resume();
@@ -4522,7 +4536,10 @@ function lineChecks(u) {
 			if (own && x.unit === u.id) own.sha = x.new;
 			for (const s of Object.values(snaps)) if (old && s.shas[x.unit] === old) s.shas[x.unit] = x.new;
 		}
-		if (v.below) baseOf[line] = v.below;
+		const first = plan.units.find((x) => lineOf(x) === line);
+		const forkBase = first && first.branch !== void 0 ? prevInLane[first.id]?.[0] : void 0;
+		if (forkBase && records[forkBase]?.sha) baseOf[line] = records[forkBase].sha;
+		else if (v.below) baseOf[line] = v.below;
 		for (const id of v.holds || []) if (unitById[id] && unitById[id].lane !== lane) coveredOf(line).add(id);
 	};
 	const change = async (event, what, more) => {
@@ -4536,7 +4553,7 @@ function lineChecks(u) {
 			phase: "Implement",
 			design: u.design,
 			what: `${what}${errors.length ? `. Still wrong: ${errors.join("; ")}` : ""}`,
-			accepts: `the worktree is clean and on ${branch()}; every commit of ${asked.base}..HEAD is the commit of a unit; ${own.length || contains.length ? `it holds the commits of ${JSON.stringify([...own, ...contains])} (a rebase may give them new shas)` : "it holds no commit of this unit"}, and HEAD is ${own.length ? `the commit of ${own[own.length - 1].unit}` : head}.`
+			accepts: `the worktree is clean and on ${branch()}; every commit of ${asked.base}..HEAD is the commit of a unit; ${own.length || contains.length ? `it holds the commits of ${JSON.stringify([...own, ...contains])} (a rebase may give them new shas)` : "it holds no commit of this unit"}, and HEAD is ${own.length ? `the commit of ${own[own.length - 1].unit}` : contains.length ? `${head} or the commit of one of the units to bring in` : head}.`
 		}), async (r) => {
 			const checked = await verify(own.length ? {
 				...asked,

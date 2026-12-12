@@ -378,6 +378,33 @@ describe("what a recovery leaves in the record of a lane", () => {
     expect((unitJson(second) as { contains: unknown[] }).contains).toEqual([]);
   });
 
+  test("a repair at the first unit of a fork line holds the unit that the fork stands on", async () => {
+    const run = await runImplement({
+      table: forkTable(),
+      args: { done: { "F-1": done("W", "F-1") } },
+      rules: [
+        blocked("F-2", [1, 2]),
+        choose("F-2", { choice: "repair" }),
+        {
+          on: /^verify F-2$/,
+          reply: {
+            ok: true,
+            units: [{ unit: "F-1", new: "sha-F-1-written", subject: "msg F-1" }],
+            holds: [],
+            errors: [],
+          },
+        },
+      ],
+    });
+    const checks = run.calls.filter((c) => c.label === "verify F-2");
+    const first = unitJson(checks[0]) as { units: { unit: string; old: string }[] };
+    // the commit of the fork base may be written again by the repair, so it is one of the units
+    expect(first.units.map((u) => u.unit)).toEqual(["F-1"]);
+    // and what the repair wrote is the record afterwards
+    const second = unitJson(checks[1]) as { units: { unit: string; old: string }[] };
+    expect(second.units[0]?.old).toBe("sha-F-1-written");
+  });
+
   test("a rewind after a repair goes back to the commits that the repair wrote", async () => {
     const run = await runImplement({
       table: threeUnits(),

@@ -48,6 +48,8 @@ interface UnitCommit {
 
 /** The input on stdin, with the fields of every mode. */
 interface Input {
+  /** point, strip and verify: the branch, when the arguments do not carry it. */
+  branch?: string;
   /** record: the unit. */
   unit?: string;
   /** history and verify: the units that have a commit. */
@@ -98,7 +100,7 @@ interface Input {
   atHead?: boolean;
 }
 
-const [mode, wt, branch] = process.argv.slice(2);
+let [mode, wt, branch] = process.argv.slice(2);
 const errors: string[] = [];
 const out: (o: object) => never = (o) => {
   console.log(JSON.stringify({ ok: errors.length === 0, ...o, errors }));
@@ -136,6 +138,12 @@ try {
   errors.push(`the input is not JSON: ${(e as Error).message}`);
   out({});
 }
+// the branch may come in the input, and a runner may quote "<worktree> <branch>" as one argument
+if (wt && !branch && wt.includes(" ")) {
+  const [w = "", b = ""] = wt.split(" ", 2);
+  [wt, branch] = [w, b];
+}
+branch ||= a!.branch ?? "";
 if (
   !wt ||
   ![

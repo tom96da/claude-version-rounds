@@ -3,7 +3,7 @@
 
 import { BASE, LEDGER } from "./config.ts";
 import type { Unit } from "./input.ts";
-import { histOf, lineOf, plan, unitById } from "./plan.ts";
+import { histOf, lineOf, plan, prevInLane, unitById } from "./plan.ts";
 
 /** An entry of the end report that the script only writes. */
 export type ReportEntry = object;
@@ -307,9 +307,16 @@ function orderOf(lane: string, id: string) {
 export function recordedBefore(lane: string, id: string) {
   const ids = orderOf(lane, id);
   const own = unitById[id]?.branch === undefined;
-  return ids
+  const mine = ids
     .slice(0, ids.indexOf(id))
     .filter((v) => records[v]?.sha && (!own || inLane(unitById[v])));
+  if (own) return mine;
+  // a fork line stands on the lane units up to the one that it forks from, and a repair may write
+  // their commits again
+  const base = prevInLane[ids[0]!]?.[0];
+  const inOrder = histOf[lane] || [];
+  const upTo = base ? inOrder.slice(0, inOrder.indexOf(base) + 1) : [];
+  return [...upTo.filter((v) => records[v]?.sha && inLane(unitById[v])), ...mine];
 }
 /**
  * Orders a list that enters a prompt by stable keys, never by the order in which parallel work

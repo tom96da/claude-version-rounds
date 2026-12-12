@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
 // src/tools/unit-commit.ts
-const [mode, wt, branch] = process.argv.slice(2);
+let [mode, wt, branch] = process.argv.slice(2);
 const errors = [];
 const out = (o) => {
 	console.log(JSON.stringify({
@@ -48,6 +48,11 @@ try {
 	errors.push(`the input is not JSON: ${e.message}`);
 	out({});
 }
+if (wt && !branch && wt.includes(" ")) {
+	const [w = "", b = ""] = wt.split(" ", 2);
+	[wt, branch] = [w, b];
+}
+branch ||= a.branch ?? "";
 if (!wt || ![
 	"record",
 	"point",

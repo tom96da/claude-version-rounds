@@ -8,7 +8,7 @@ import { BASE, DIR, MAX_REPAIRS, P } from "./config.ts";
 import { args } from "./input.ts";
 import type { Unit } from "./input.ts";
 import { coveredOf, snaps, snapshot } from "./integrate.ts";
-import { lineOf, unitById, wtOf } from "./plan.ts";
+import { lineOf, plan, prevInLane, unitById, wtOf } from "./plan.ts";
 import { nextSaveSeq, recoverUntil } from "./recovery.ts";
 import { unitCommit } from "./runner.ts";
 import {
@@ -86,7 +86,10 @@ export function lineChecks(u: Unit) {
   };
   const branch = () => `lane/${args.version}/${wtOf(line).split("/").pop()}`;
   const verify = (inp: unknown) =>
-    unitCommit(`verify ${u.id}`, "Implement", `verify ${wtOf(line)} ${branch()}`, inp);
+    unitCommit(`verify ${u.id}`, "Implement", `verify ${wtOf(line)}`, {
+      ...(inp as object),
+      branch: branch(),
+    });
   /** Takes the commits that a recovery wrote as the record of the line. */
   const adopt = (v: Awaited<ReturnType<typeof verify>>) => {
     snapshot(u.id, lane);
@@ -99,7 +102,12 @@ export function lineChecks(u: Unit) {
       for (const s of Object.values(snaps))
         if (old && s.shas[x.unit] === old) s.shas[x.unit] = x.new;
     }
-    if (v.below) baseOf[line] = v.below;
+    // a fork line stands on the commit of the lane unit that it forks from, a lane on the commit
+    // below its own commits
+    const first = plan.units.find((x) => lineOf(x) === line);
+    const forkBase = first && first.branch !== undefined ? prevInLane[first.id]?.[0] : undefined;
+    if (forkBase && records[forkBase]?.sha) baseOf[line] = records[forkBase].sha;
+    else if (v.below) baseOf[line] = v.below;
     for (const id of v.holds || [])
       if (unitById[id] && unitById[id].lane !== lane) coveredOf(line).add(id);
   };
@@ -125,7 +133,7 @@ export function lineChecks(u: Unit) {
         phase: "Implement",
         design: u.design,
         what: `${what}${errors.length ? `. Still wrong: ${errors.join("; ")}` : ""}`,
-        accepts: `the worktree is clean and on ${branch()}; every commit of ${asked.base}..HEAD is the commit of a unit; ${own.length || contains.length ? `it holds the commits of ${JSON.stringify([...own, ...contains])} (a rebase may give them new shas)` : "it holds no commit of this unit"}, and HEAD is ${own.length ? `the commit of ${own[own.length - 1].unit}` : head}.`,
+        accepts: `the worktree is clean and on ${branch()}; every commit of ${asked.base}..HEAD is the commit of a unit; ${own.length || contains.length ? `it holds the commits of ${JSON.stringify([...own, ...contains])} (a rebase may give them new shas)` : "it holds no commit of this unit"}, and HEAD is ${own.length ? `the commit of ${own[own.length - 1].unit}` : contains.length ? `${head} or the commit of one of the units to bring in` : head}.`,
       }),
       async (r) => {
         const checked = await verify(own.length ? { ...asked, head: undefined } : asked);

@@ -186,6 +186,28 @@ export const startedTable = (): Table => ({
   units: [unit("B-1", "WB"), unit("A-1", "WA"), unit("A-2", "WA", { needs: ["B-1"] })],
 });
 
+/**
+ * The first unit of a fork of lane W needs Y-2, which is in PR2, and its lane holds Z-1 of PR1, which
+ * Y-2 does not hold. PR2 is built only after Y-3.
+ */
+export const forkWaitsTable = (): Table => ({
+  version: "vmockforkwait",
+  prs: [
+    { id: "PR1", branch: "feature/w-1", units: ["Z-1"] },
+    { id: "PR2", branch: "feature/w-2", units: ["Y-1", "Y-2", "Y-3"] },
+    { id: "PR3", branch: "feature/w-3", units: ["W-1", "W-2", "W-3"] },
+  ],
+  units: [
+    unit("Z-1", "WZ"),
+    unit("Y-1", "WY"),
+    unit("Y-2", "WY", { needs: ["Y-1"] }),
+    unit("Y-3", "WY", { needs: ["Y-2"] }),
+    unit("W-1", "WW", { needs: ["Z-1"] }),
+    unit("W-2", "WW", { branch: "x", needs: ["Y-2"] }),
+    unit("W-3", "WW", { needs: ["W-2"] }),
+  ],
+});
+
 /** A-1 needs B-1 and C-1 of two other lanes, and no one of them holds the other. */
 export const twoLinesTable = (): Table => ({
   version: "vmocktwolines",

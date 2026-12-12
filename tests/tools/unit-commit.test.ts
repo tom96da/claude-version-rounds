@@ -815,3 +815,19 @@ test("settle fails when the formatters before it failed, after it settled what t
   expect(g("status", "--porcelain")).toBe("");
   expect(g("show", "HEAD~2:u/1.txt")).toBe("formatted");
 });
+
+test("verify takes the branch from its input, and from a pair of arguments that a runner quoted together", async () => {
+  const { d, o1, g } = await repaired();
+  g("rebase", "-q", o1);
+  const input = {
+    base: "main",
+    units: [{ unit: "U2", old: "x", subject: "u2" }],
+    known: ["U1", "U2"],
+  };
+  // the branch in the input, none among the arguments
+  const named = tool(["verify", d], { ...input, branch: "lane/v/M", units: [], contains: [] });
+  expect(named.errors.join()).not.toMatch(/usage/);
+  // "<worktree> <branch>" as one argument
+  const quoted = tool(["verify", `${d} lane/v/M`], { ...input, units: [], contains: [] });
+  expect(quoted.errors.join()).not.toMatch(/usage/);
+});

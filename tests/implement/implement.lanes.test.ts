@@ -16,6 +16,7 @@ import {
   planTable,
   queueTable,
   startedTable,
+  forkWaitsTable,
   twoLinesTable,
   unit,
   valveTable,
@@ -471,6 +472,19 @@ test("a resume keeps the fork units of a join that an earlier run made", async (
   expectEveryImplementCheck(run);
   const remap = unitJson(callOf(run, "remap PR1 W")) as { units: Array<{ unit: string }> };
   expect(remap.units.map((u) => u.unit).sort()).toEqual(["F-1", "F-2", "F-3", "F-4", "F-5"]);
+});
+
+test("the first unit of a fork waits for the PR of the unit it needs, as a unit of a lane does", async () => {
+  const run = await runImplement({
+    table: forkWaitsTable(),
+    // Y-3 is slow, so PR2 is built long after Y-2 has its commit
+    delay: (c) => (c.label === "impl Y-3" ? 400 : 1),
+  });
+  expectEveryImplementCheck(run);
+  const all = labels(run);
+  expect(all).toContain("integrate W-2 rebase");
+  expect(all.indexOf("integrate W-2 rebase")).toBeGreaterThan(all.indexOf("point PR2 after"));
+  expect(promptOf(run, "integrate W-2 rebase")).toContain("the PR branch feature/w-2");
 });
 
 test("a resume takes a fork that was joined before its join unit finished as joined", async () => {
