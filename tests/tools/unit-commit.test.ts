@@ -686,3 +686,109 @@ test("a fold that conflicts leaves the fixup commits, as they were, for an agent
   expect(g("rev-parse", "HEAD~1")).toBe(head);
   expect(c1).not.toBe(c3);
 });
+
+/** A lane with the head before a unit, and the files that the implementer left in the worktree. */
+const implemented = async () => {
+  const r = await repo();
+  const parent = await r.commit("before", ["u/0.txt"]);
+  const write = (f: string, text: string) =>
+    mkdir(path.dirname(path.join(r.d, f)), { recursive: true }).then(() =>
+      writeFile(path.join(r.d, f), text),
+    );
+  const input = {
+    unit: "U-1",
+    parent,
+    message: "feat(u): the unit\n\n- one thing\n- another",
+    trailers: ["Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"],
+    changed: ["u/1.txt"],
+    outside: [] as string[],
+  };
+  return { ...r, parent, write, input };
+};
+
+test("commit makes the commit of a unit from the message of the implementer, with the trailers", async () => {
+  const { d, g, write, input, parent } = await implemented();
+  await write("u/1.txt", "one\n");
+  const r = tool(["commit", d], input);
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(r.sha).toBe(g("rev-parse", "HEAD"));
+  expect(g("rev-parse", "HEAD^")).toBe(parent);
+  expect(g("log", "-1", "--format=%B")).toBe(
+    "feat(u): the unit\n\n- one thing\n- another\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\nRound-Unit: U-1",
+  );
+  expect(g("show", "--name-only", "--format=", "HEAD")).toBe("u/1.txt");
+  expect(g("status", "--porcelain")).toBe("");
+  // a second call finds the commit of the unit and makes none
+  const again = tool(["commit", d], input);
+  expect(again.ok).toBe(true);
+  expect(again.sha).toBe(r.sha);
+  expect(g("rev-parse", "HEAD")).toBe(r.sha);
+});
+
+test("commit takes the paths that the implementer declared outside the files of the unit", async () => {
+  const { d, g, write, input } = await implemented();
+  await write("u/1.txt", "one\n");
+  await write("docs/note.md", "note\n");
+  const r = tool(["commit", d], { ...input, outside: ["docs/note.md"] });
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(g("show", "--name-only", "--format=", "HEAD").split("\n").sort()).toEqual([
+    "docs/note.md",
+    "u/1.txt",
+  ]);
+});
+
+test("commit refuses a path that nobody reported, names it, and commits nothing", async () => {
+  const { d, g, write, input } = await implemented();
+  await write("u/1.txt", "one\n");
+  await write("u/stray.txt", "stray\n");
+  const head = g("rev-parse", "HEAD");
+  const r = tool(["commit", d], input);
+  expect(r.ok).toBe(false);
+  expect(r.undeclared).toEqual(["u/stray.txt"]);
+  expect(g("rev-parse", "HEAD")).toBe(head);
+  expect(g("diff", "--cached", "--name-only")).toBe("");
+});
+
+test("commit refuses when none of the reported paths has a change", async () => {
+  const { d, g, write, input } = await implemented();
+  await write("u/other.txt", "x\n");
+  const r = tool(["commit", d], input);
+  expect(r.ok).toBe(false);
+  expect(r.errors.join()).toMatch(/none of the reported paths has a change/);
+  expect(g("status", "--porcelain")).toBe("?? u/other.txt");
+});
+
+test("commit takes the commit that the implementer made itself back, and says so", async () => {
+  const { d, g, write, input, parent } = await implemented();
+  await write("u/1.txt", "one\n");
+  g("add", ".");
+  g("commit", "-qm", "the implementer's own commit");
+  const r = tool(["commit", d], input);
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(r.headMoved).toBe(true);
+  expect(g("rev-parse", "HEAD^")).toBe(parent);
+  expect(g("log", "-1", "--format=%s")).toBe("feat(u): the unit");
+});
+
+test("commit refuses an empty message and a title that is a fixup, and leaves the worktree alone", async () => {
+  const { d, g, write, input } = await implemented();
+  await write("u/1.txt", "one\n");
+  expect(tool(["commit", d], { ...input, message: " \n" }).errors.join()).toMatch(
+    /message is empty/,
+  );
+  expect(tool(["commit", d], { ...input, message: "fixup! x" }).errors.join()).toMatch(/fixup/);
+  expect(g("status", "--porcelain")).toBe("?? u/1.txt");
+});
+
+test("commit does not repeat a trailer that the message has", async () => {
+  const { d, g, write, input } = await implemented();
+  await write("u/1.txt", "one\n");
+  const r = tool(["commit", d], {
+    ...input,
+    message: `${input.message}\n\nRound-Unit: U-1\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`,
+  });
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  const body = g("log", "-1", "--format=%B");
+  expect(body.match(/Round-Unit/g)).toHaveLength(1);
+  expect(body.match(/Co-Authored-By/g)).toHaveLength(1);
+});

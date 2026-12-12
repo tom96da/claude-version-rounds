@@ -1266,6 +1266,10 @@ const IMPL_SCHEMA = {
 		},
 		changedPaths: STRS,
 		outsideFiles: PATHS,
+		message: {
+			type: "string",
+			description: "the commit message of the unit when you built it: the planned title, then the body by the message rules; no trailers, the script adds them. Empty when the unit is not built."
+		},
 		questions: {
 			type: "array",
 			items: {
@@ -1495,6 +1499,9 @@ const UNIT_TOOL_SCHEMA = toolSchema({
 	holds: STRS,
 	folded: { type: "boolean" },
 	detail: STRS,
+	message: STR,
+	headMoved: { type: "boolean" },
+	undeclared: STRS,
 	branch: STR,
 	movedFrom: STR,
 	snapshot: {
@@ -4685,11 +4692,11 @@ function benchAfterFold(u, lane, state, adopt) {
 // src/implement/unit.ts
 const measured = {};
 const cascade = {};
-function commitPrompt(u, lane, headBefore, impl) {
+function commitPrompt(u, lane, headBefore, impl, hint = "") {
 	return `Work in the worktree ${wtOf(lane)} (branch lane/${input.version}/${lane}). You are the committer of unit ${u.id}. The implementer of the unit has finished and ran no git command.
 ${readingText(readList("committer", u.id), u.id)} The model that wrote the content is ${TRAILER[u.model] || TRAILER.sonnet}.
 The head before the unit: ${headBefore}. The planned title: "${u.title}". The files that the unit expects: ${JSON.stringify(u.files)}. The paths that the implementer reports as changed: ${JSON.stringify(impl.changedPaths)}. The outside paths that it declared, with their reasons: ${JSON.stringify(impl.outsideFiles)}.
-End the message of the unit's commit with the trailer line \`Round-Unit: ${u.id}\`, with the other trailers.
+End the message of the unit's commit with the trailer line \`Round-Unit: ${u.id}\`, with the other trailers.${impl.message ? `\nThe implementer wrote this message: ${JSON.stringify(impl.message)}. Keep it unless the message rules require another.` : ""}${hint ? `\nThe tool that makes the plain commits could not make this one: ${hint}` : ""}
 Final reply: ok, the sha, the full message, headMoved, deviations (the declared outside paths with their reasons), undeclared, a note.`;
 }
 function auditPrompt(u, lane, impl, n) {
@@ -5149,7 +5156,7 @@ Read the design ${u.design}, section ${u.section}, whole, and the entry of the u
 Edits that an earlier run left in this worktree are an earlier try of this unit (the role file says what to do with them).
 ${measureNote}${searchText(DIR)}
 ${specNotes[u.id] ? `The integration before this unit met conflicts between two designs and kept the behaviour of the base, so the other design's behaviour is missing or broken in the tree you start from: ${specNotes[u.id]}. Build the unit so that both designs hold; declare every path you change for it outside ${JSON.stringify(u.files)} in outsideFiles.\n` : ""}${rewound[u.id] ? `This unit is done again after a rewind: ${rewound[u.id]}. Its earlier work is saved in ${DIR}/rescued/ (rewind-${slug(u.id)}-*).\n` : ""}${restored}${given.length ? "Decisions and advice already given to you (follow them and do not ask a question that they answer again; continue the work from the files as you left them): " + JSON.stringify(given) : ""}
-Build the unit as the design says. ${P.standards.what} are in the submodules of ${REPO}/${P.standards.dir}; when one that you need is missing, list it in neededSpecs (path under ${P.standards.dir}/, url, reason) and go on. ${ENV(targetOf(line))}. Run ${P.formatCommands.join(" and ")} before you finish (a file of an earlier commit that a formatter changes is yours to leave: say so in outsideFiles), keep zero warnings, run the tests and checks of the files you touched and these commands: ${JSON.stringify(u.checks)}. Run no git command and start no agent. When the unit cannot be built in this worktree as it is (a unit it builds on is missing underneath, the lane has the wrong base), say why in blocked and stop: you cannot rebase the lane, and asking the same question again changes nothing. Never return no changed path without blocked, noChange or a question. Return noChange true, with the reason in noChangeReason, only when the unit needs no change at all, and only after you tried to make the problem happen in more than one way (an Opus agent audits that claim). Follow the design. When you build something in another way than the design says, declare it in designDeviations (what, the section, the reason, the evidence: a test that shows the same behaviour, a measurement of memory or speed, or why it is simpler); the decision agent accepts it or not. Declare every path outside ${JSON.stringify(u.files)} in outsideFiles with a one-line reason (a section of a design or a line of code). When the design leaves something open and you cannot decide it by the design, the standards or the decision record, do not guess: put it in questions (the question, the context, the options) and stop; you are started again with the answer.
+Build the unit as the design says. ${P.standards.what} are in the submodules of ${REPO}/${P.standards.dir}; when one that you need is missing, list it in neededSpecs (path under ${P.standards.dir}/, url, reason) and go on. ${ENV(targetOf(line))}. Run ${P.formatCommands.join(" and ")} before you finish (a file of an earlier commit that a formatter changes is yours to leave: say so in outsideFiles), keep zero warnings, run the tests and checks of the files you touched and these commands: ${JSON.stringify(u.checks)}. Run no git command and start no agent. When the unit cannot be built in this worktree as it is (a unit it builds on is missing underneath, the lane has the wrong base), say why in blocked and stop: you cannot rebase the lane, and asking the same question again changes nothing. Never return no changed path without blocked, noChange or a question. Return noChange true, with the reason in noChangeReason, only when the unit needs no change at all, and only after you tried to make the problem happen in more than one way (an Opus agent audits that claim). Follow the design. When you build something in another way than the design says, declare it in designDeviations (what, the section, the reason, the evidence: a test that shows the same behaviour, a measurement of memory or speed, or why it is simpler); the decision agent accepts it or not. Declare every path outside ${JSON.stringify(u.files)} in outsideFiles with a one-line reason (a section of a design or a line of code). When the unit is built, write its commit message in "message": the planned title "${u.title}" (another only when the message rules that you read require it), then the body by those rules, and no trailer: the script adds them. When the design leaves something open and you cannot decide it by the design, the standards or the decision record, do not guess: put it in questions (the question, the context, the options) and stop; you are started again with the answer.
 ${u.kind === "commit" ? "" : "This unit commits nothing: " + (u.kind === "measure" ? "run its measurement and write the results where the design says." : "do the task of the unit.")}
 Final reply: the schema (the commands you ran with their exit codes).`, {
 						label: `impl ${u.id}`,
@@ -5381,8 +5388,30 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 				parent = sp.sha;
 			}
 		}
-		const made = await call("sonnet", commitPrompt(u, line, parent, impl), {
-			label: `commit ${u.id}`,
+		let why = "the implementer wrote no message";
+		let made = null;
+		if (String(impl.message ?? "").trim()) {
+			const trailer = (P.trailer ?? "Co-Authored-By: {model} <noreply@anthropic.com>").replace("{model}", TRAILER[u.model] || TRAILER.sonnet);
+			const t = await unitCommit(`commit ${u.id}`, "Implement", `commit ${wtOf(line)}`, {
+				unit: u.id,
+				parent,
+				message: impl.message,
+				trailers: [trailer],
+				changed: impl.changedPaths || [],
+				outside: (impl.outsideFiles || []).map((o) => o.path)
+			});
+			if (t.ok && t.sha) made = {
+				ok: true,
+				sha: t.sha,
+				message: t.message ?? impl.message ?? "",
+				headMoved: !!t.headMoved,
+				deviations: impl.outsideFiles || [],
+				undeclared: []
+			};
+			else why = t.errors.join("; ");
+		}
+		made ??= await call("sonnet", commitPrompt(u, line, parent, impl, why), {
+			label: `commit ${u.id} by agent`,
 			role: "committer",
 			schema: COMMIT_SCHEMA,
 			reads: readList("committer", u.id),

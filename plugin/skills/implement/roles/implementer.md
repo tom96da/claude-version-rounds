@@ -65,6 +65,14 @@ resort, after the advice: list it with its place and reason. A compile error is 
 Return "noChange" only when the unit needs no change at all, and only after you tried to make the problem happen in more than
 one way. An audit checks the claim.
 
+## The commit message
+
+You write the message of the commit of the unit, since you know the change: put it in "message" of the reply. Keep the planned
+title that the prompt names unless the message rules that you read require another, and write the body by those rules (what the
+change does, in short lines). Add no trailer: the script adds the trailer of the unit and the one of the model. The script makes
+the commit from "message" and your reports of the changed paths and of the paths outside the files of the unit, so report every
+path that you changed. You still run no git command.
+
 ## Final reply
 
 The schema, with the commands you ran and their exit codes.

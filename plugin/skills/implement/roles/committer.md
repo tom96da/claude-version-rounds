@@ -15,6 +15,10 @@ as the place to start, and finish the job as the sections below say.
 
 ## The commit of a unit
 
+The implementer writes the message and the script makes the commit with a tool, so you are called for a commit only when the tool
+refused: a changed path that nobody reported, no change in the reported paths, or no message. The prompt names why, and the message
+that the implementer wrote when there is one: keep it unless the message rules require another.
+
 1. An earlier run may have left a step half done. Look at `git status`, `git branch --list` and the state of the repository (a
    rebase or a cherry-pick in progress) first, and finish or abort that step.
 2. The head of the lane must be the head that the prompt names. When it is not, the implementer committed: reset softly to the

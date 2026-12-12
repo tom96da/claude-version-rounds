@@ -73,6 +73,7 @@ the default. Limits are whole numbers of at least 1.
 | `usageWeekThreshold` | ✓ | ✓ | ✓ | 95 | % of the week at which the round ends as `stopped`; 0 for none |
 | `maxLanes`, `maxUnits`, `maxHeavy` | ✓ | | ✓ | 4 | lanes in progress, units running, heavy jobs at once |
 | `base` | ✓ | | ✓ | `main` | the branch the lanes start from |
+| `trailer` | ✓ | | | `Co-Authored-By: {model} <noreply@anthropic.com>` | the trailer that names the model of a commit; `{model}` is its name (for example Claude Sonnet 5.5) |
 | `protectedBranches` | ✓ | | | `main`, `release/*`, `develop` | branches that no agent may move (`*` matches any text); the base of the run is always protected. The guard stops a lane that moves one of them, or the branches of the run, locally or on `origin`. Other branches are the user's own work and are not watched |
 | `minFreeGB` | ✓ | | ✓ | none | free disk below which a lane stops after a clean; unset, it is only logged |
 | `cleanTarget` | ✓ | | ✓ | `regenerable` | what a clean removes: `regenerable`, `all` or `none` |
@@ -144,6 +145,10 @@ Each is a script of the project, called with `bash`.
 | `regenerable` | a JSON file `{maxDepth, dirs, executablesIn}` | names the build output that the build makes again: the clean removes each directory in `dirs` and each executable without an extension in a directory of `executablesIn`, down to `maxDepth` levels |
 
 ## Rules file
+
+The implementer writes the commit message of its unit, so the message rules of the project (the files that the committer reads for
+MESSAGE RULES, SCOPE RULE and TRAILER) belong in the list of the implementer (`implRoles.implementer`) as well. Without them the
+message is written by the general rules only, and the committer is called only when the tool refuses.
 
 A JSON file naming the project's rule files for each role. An agent reads the plugin's role file
 (`skills/<round>/roles/<role>.md`), then `common`, then the list of its role.

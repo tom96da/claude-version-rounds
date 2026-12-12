@@ -17,6 +17,7 @@ export const C3DEPS = ["C-4", "M-0", "B-1", "B-2", "B-3", "B-4", "A-2", "A-3", "
  */
 export const built = (extra: Reply = {}): Reply => ({
   report: "",
+  message: "feat: the unit",
   changedPaths: ["a"],
   outsideFiles: [],
   questions: [],

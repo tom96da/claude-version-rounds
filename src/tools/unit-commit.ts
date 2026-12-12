@@ -21,6 +21,7 @@
  *   node unit-commit.mjs verify <worktree> <branch>
  *   node unit-commit.mjs fixup <worktree>
  *   node unit-commit.mjs settle <worktree>
+ *   node unit-commit.mjs commit <worktree>
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -83,6 +84,12 @@ interface Input {
   changes?: { commit: string; paths: string[] }[];
   /** fixup and settle: the reference that keeps the head before the fixups. */
   backup?: string;
+  /** commit: the full message that the implementer wrote, without the trailers. */
+  message?: string;
+  /** commit: the trailers to add besides the one of the unit. */
+  trailers?: string[];
+  /** commit: the paths outside the files of the unit that the implementer declared. */
+  outside?: string[];
   /** guard: the snapshot taken at the start of the run. */
   start?: Snapshot;
   /** point: the commit to point the branch at. */
@@ -131,9 +138,18 @@ try {
 }
 if (
   !wt ||
-  !["record", "point", "remap", "history", "guard", "strip", "verify", "fixup", "settle"].includes(
-    mode ?? "",
-  ) ||
+  ![
+    "record",
+    "point",
+    "remap",
+    "history",
+    "guard",
+    "strip",
+    "verify",
+    "fixup",
+    "settle",
+    "commit",
+  ].includes(mode ?? "") ||
   (["point", "strip", "verify"].includes(mode!) && !branch)
 ) {
   errors.push(
@@ -770,6 +786,86 @@ function settle(): never {
   out({ folded: groups.size > 0, head: git("rev-parse", "HEAD"), detail: notes });
 }
 
+/**
+ * Makes the commit of a unit: the paths that the implementer reported and declared go into one
+ * commit with the message that it wrote, the trailers added. A changed path that nobody reported,
+ * or no change in the reported paths, needs a decision: nothing is committed then. A commit that
+ * the implementer made itself is taken back and made again. An earlier run's commit of the unit is
+ * returned as it is.
+ *
+ * @returns never, since it prints and exits
+ */
+function commit(): never {
+  const parent = tryGit("rev-parse", "--verify", `${a.parent}^{commit}`);
+  const message = String(a.message ?? "").trim();
+  if (!parent) errors.push(`the head before the unit ${a.parent} is not a commit`);
+  if (!a.unit) errors.push("no unit is named");
+  if (!message) errors.push("the message is empty");
+  if (/^(fixup|squash)! /.test(message))
+    errors.push(`the title is a fixup: ${message.split("\n")[0]}`);
+  if (errors.length) out({});
+  const head = git("rev-parse", "HEAD");
+  if (head !== parent && tryGit("rev-parse", "HEAD^") === parent && unitOf(head) === a.unit)
+    out({
+      sha: head,
+      message: git("log", "-1", "--format=%B", head),
+      headMoved: false,
+      undeclared: [],
+    });
+  let headMoved = false;
+  if (head !== parent) {
+    if (tryGit("merge-base", "--is-ancestor", parent!, "HEAD") === null) {
+      errors.push(`HEAD is not on the head before the unit ${parent}`);
+      out({});
+    }
+    // the implementer committed: its changes are staged again and made into one commit here
+    git("reset", "--soft", parent!);
+    headMoved = true;
+  }
+  const refuse = (why: string, more: object = {}): never => {
+    if (headMoved) git("reset", "--soft", head);
+    errors.push(why);
+    return out({ headMoved, ...more });
+  };
+  const now = changedPaths();
+  if (now.unmerged.length) refuse(`unmerged paths: ${now.unmerged.join(", ")}`);
+  const reported = [...(a.changed ?? []), ...(a.outside ?? [])];
+  const under = (f: string) =>
+    reported.some((p) => f === p || f.startsWith(`${p.replace(/\/$/, "")}/`));
+  const all = [...now.tracked, ...now.created];
+  const mine = all.filter(under);
+  const undeclared = all.filter((f) => !under(f));
+  if (!mine.length)
+    refuse(`none of the reported paths has a change: ${JSON.stringify(reported)}`, { undeclared });
+  if (undeclared.length)
+    refuse(`changed paths that nobody reported: ${undeclared.join(", ")}`, { undeclared });
+  gitLiteral("add", "-A", "--", ...mine);
+  const full = execFileSync(
+    "git",
+    [
+      "-C",
+      wt!,
+      "interpret-trailers",
+      "--no-divider",
+      ...(a.trailers ?? []).flatMap((t) => ["--trailer", t]),
+      "--trailer",
+      `${MARK}: ${a.unit}`,
+    ],
+    { input: `${unmarked(message)}\n`, encoding: "utf8" },
+  ).trimEnd();
+  try {
+    execFileSync("git", ["-C", wt!, "commit", "-q", "-F", "-"], {
+      input: `${full}\n`,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+  } catch (e) {
+    git("reset", "-q");
+    refuse(`the commit failed: ${String((e as { stderr?: string }).stderr ?? e).trim()}`);
+  }
+  out({ sha: git("rev-parse", "HEAD"), message: full, headMoved, undeclared: [] });
+}
+
 if (mode === "record") record();
 else if (mode === "remap") remap();
 else if (mode === "history") history();
@@ -777,4 +873,5 @@ else if (mode === "guard") guard();
 else if (mode === "strip") strip();
 else if (mode === "verify") verify();
 else if (mode === "fixup" || mode === "settle") settle();
+else if (mode === "commit") commit();
 else point();

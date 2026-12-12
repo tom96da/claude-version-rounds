@@ -335,6 +335,63 @@ test("a claim the reviewer could not measure is decided", async () => {
   expect(labels(run).some((l) => l.startsWith("decide D-1"))).toBe(true);
 });
 
+describe("the commit of a unit", () => {
+  test("is made by the tool from the message and the reports of the implementer", async () => {
+    const run = await runImplement({
+      rules: [
+        {
+          on: /^impl A-1$/,
+          reply: built({
+            message: "feat(a): the first thing\n\n- one",
+            changedPaths: ["p/a.rs"],
+            outsideFiles: [{ path: "docs/n.md", reason: "the design asks for a note" }],
+          }),
+        },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    const input = unitJson(callOf(run, "commit A-1")) as Record<string, unknown>;
+    expect(input).toMatchObject({
+      unit: "A-1",
+      message: "feat(a): the first thing\n\n- one",
+      changed: ["p/a.rs"],
+      outside: ["docs/n.md"],
+      trailers: ["Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"],
+    });
+    expect(labels(run)).not.toContain("commit A-1 by agent");
+    // the paths declared outside the files of the unit are reported as deviations
+    expect(
+      (run.out?.deviations as { unit: string; path: string }[] | undefined)?.some(
+        (d) => d.unit === "A-1" && d.path === "docs/n.md",
+      ),
+    ).toBe(true);
+  });
+
+  test("goes to the committer, with the reason and the message, when the tool refuses", async () => {
+    const run = await runImplement({
+      rules: [
+        {
+          on: /^commit A-1$/,
+          reply: { ok: false, errors: ["changed paths that nobody reported: x"] },
+        },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    const prompt = promptOf(run, "commit A-1 by agent");
+    expect(prompt).toContain("could not make this one: changed paths that nobody reported: x");
+    expect(prompt).toContain("The implementer wrote this message");
+  });
+
+  test("goes to the committer when the implementer wrote no message", async () => {
+    const run = await runImplement({
+      rules: [{ on: /^impl A-1$/, reply: built({ message: "" }) }],
+    });
+    expectEveryImplementCheck(run);
+    expect(labels(run)).not.toContain("commit A-1");
+    expect(promptOf(run, "commit A-1 by agent")).toContain("the implementer wrote no message");
+  });
+});
+
 describe("a unit that resumes at a step", () => {
   const resumed = async (at: "review" | "checks" | "record") => {
     const run = await runImplement({

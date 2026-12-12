@@ -76,6 +76,11 @@ export const IMPL_SCHEMA = {
     },
     changedPaths: STRS,
     outsideFiles: PATHS,
+    message: {
+      type: "string",
+      description:
+        "the commit message of the unit when you built it: the planned title, then the body by the message rules; no trailers, the script adds them. Empty when the unit is not built.",
+    },
     questions: {
       type: "array",
       items: {
@@ -221,6 +226,9 @@ export const UNIT_TOOL_SCHEMA = toolSchema({
   holds: STRS,
   folded: { type: "boolean" },
   detail: STRS,
+  message: STR,
+  headMoved: { type: "boolean" },
+  undeclared: STRS,
   branch: STR,
   movedFrom: STR,
   snapshot: {

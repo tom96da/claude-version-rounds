@@ -277,6 +277,7 @@ export const DECIDED: Reply = {
 
 const IMPL: Reply = {
   report: "",
+  message: "feat: the unit",
   changedPaths: ["a"],
   outsideFiles: [],
   questions: [],
@@ -462,7 +463,7 @@ function defaults(run: {
       on: /^commit /,
       reply: (c) => ({
         ok: true,
-        sha: `sha-${c.label.slice(7)}`,
+        sha: `sha-${c.label.slice(7).replace(/ by agent.*/, "")}`,
         message: `msg ${c.label}`,
         headMoved: false,
         deviations: [],

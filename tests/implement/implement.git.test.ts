@@ -61,6 +61,7 @@ interface GitOptions {
 
 /** The replies that work on the lane's repository. */
 function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
+  let addedOn = false;
   const lane = laneOf(ctx.runDir, ctx.table, ctx.args.project.runDirPrefix);
   const { root, args } = { root: lane.root, args: ctx.args };
   const unitOf = (label: string) => ctx.table.units.find((u) => u.id === label.split(" ")[1]);
@@ -105,7 +106,8 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
       },
     },
     {
-      on: /^commit /,
+      // the implementer writes the files of the unit and the message, and the tool makes the commit
+      on: /^impl \S+$/,
       when: (c) => !!unitOf(c.label),
       reply: async (c) => {
         const u = unitOf(c.label);
@@ -116,15 +118,26 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
             `mkdir -p $(dirname ${f}) && echo '${u.id} ${opts.pass?.() ?? 0}' >> ${f}`,
             cwd,
           );
-        const truncate =
-          opts.truncate && u.id === "L-3"
-            ? " && git rm -q base.txt mods/c1/src/lib.rs mods/c2/src/lib.rs"
-            : "";
-        await lane.git(`git add -A${truncate} && git commit -qm '${u.title}'`, cwd);
-        if (opts.addOn && u.id === "L-4")
+        // files that a truncated index would lose: an unreported change, which the tool refuses
+        if (opts.truncate && u.id === "L-3")
+          await lane.git("rm -f base.txt mods/c1/src/lib.rs mods/c2/src/lib.rs", cwd);
+        return built({ message: u.title, changedPaths: u.files });
+      },
+    },
+    {
+      // the committer, for what the tool refuses
+      on: /^commit \S+ by agent$/,
+      when: (c) => !!unitOf(c.label),
+      reply: async (c) => {
+        const u = unitOf(c.label);
+        if (!u) return null;
+        const cwd = lane.wtFor(u.id);
+        for (const f of u.files)
           await lane.git(
-            `echo addon >> ${u.files[0]} && git commit -qam 'test(host): an add-on at the tip'`,
+            `mkdir -p $(dirname ${f}) && echo '${u.id} ${opts.pass?.() ?? 0}' >> ${f}`,
+            cwd,
           );
+        await lane.git(`git add -A && git commit -qm '${u.title}'`, cwd);
         return {
           ok: true,
           sha: await lane.git("git rev-parse HEAD", cwd),
@@ -159,7 +172,7 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
     },
     {
       // the runners run their tools for real, on the repository of the lane
-      on: /^(record|point|clean|history|guard|remap|strip|verify|settle|fixup) /,
+      on: /^(record|point|clean|history|guard|remap|strip|verify|settle|fixup|commit(?! list)) /,
       // the fallback of a settle or a fixup is an agent that the scenario answers
       when: (c) => !/ by agent( retry)?$/.test(c.label),
       reply: async (c) => {
@@ -167,6 +180,15 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
           .slice(c.prompt.indexOf("\nnode ") + 1)
           .replace(`"repo":"${args.root}"`, `"repo":"${lane.wt}"`)
           .replace(` guard ${args.root} <<`, ` guard ${lane.wt} <<`);
+        // an add-on commit at the tip, which the record of L-4 then finds above the unit's commit
+        if (opts.addOn && c.label === "record L-4" && !addedOn) {
+          addedOn = true;
+          const file = unitOf("x L-4")?.files[0] ?? "";
+          await lane.git(
+            `echo addon >> ${file} && git commit -qam 'test(host): an add-on at the tip'`,
+            lane.wtFor("L-4"),
+          );
+        }
         const note = await output(cmd);
         if (opts.stray && c.label === "clean L-1")
           await lane.git(
@@ -583,6 +605,29 @@ test("a round that built no PR does not name a branch to strip", async () => {
   expect(run.out?.prs.some((p) => p.integrated)).toBe(false);
   expect(marks?.removed).toBe(false);
   expect(marks?.note).not.toContain("unit-commit.mjs strip");
+});
+
+test("the commit of a unit is made by the tool from the message of the implementer", async () => {
+  const { run, lane, prs } = await runLane(() => []);
+  expectOneLane(run);
+  expect(prs).toBe("P1:true,P2:true,P3:true");
+  // no committer was asked for a commit, and the trailer of the model is on every commit
+  expect(labels(run).filter((l) => /^commit \S+ by agent/.test(l))).toEqual([]);
+  const messages = await lane.git("git log --format=%B main..feature/m-p3");
+  expect(messages).toContain("refactor(node): step 1");
+  expect(
+    messages.match(/Co-Authored-By: Claude Sonnet 5\.5 <noreply@anthropic\.com>/g),
+  ).toHaveLength(Number(await lane.git("git rev-list --count main..feature/m-p3")));
+});
+
+test("a change that the implementer did not report goes to the committer, with the reason", async () => {
+  // the truncated commit that the committer then makes is the case of the test below
+  const { run } = await runLane(() => [], {}, { truncate: true });
+  expect(labels(run)).toContain("commit L-3 by agent");
+  expect(promptOf(run, "commit L-3 by agent")).toMatch(
+    /could not make this one: changed paths that nobody reported: .*base\.txt/,
+  );
+  expect(labels(run).filter((l) => /^commit L-[12] by agent/.test(l))).toEqual([]);
 });
 
 describe("the fixes of a review", () => {
