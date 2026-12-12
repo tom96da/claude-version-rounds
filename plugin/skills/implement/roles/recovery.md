@@ -102,8 +102,10 @@ Remove only REGENERABLE FILES. When that is not enough, stop the lane and say so
 
 These are refused, so do not try them: a push, a commit on a PROTECTED BRANCH, rewriting a commit that was published,
 loosening a test or a review criterion, deleting a branch or a worktree outside this run, stopping the run, and passing a check
-by running it again. After your call the script compares the PROTECTED BRANCHES, the branches and worktrees of the run and the
-remote with their state before; a difference stops the lane.
+by running it again. After your call the script compares the PROTECTED BRANCHES, the branches of the run and the other worktrees
+with their state at the start of the run, and the remote for the protected branches and the branches of the run; a difference
+stops the lane. The branches and the checkout of the user are not compared: the user works in the repository too, so never
+touch a branch that is neither of the run nor protected, and leave the checkout of the user as it is.
 
 ## What you report
 

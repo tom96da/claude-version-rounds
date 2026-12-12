@@ -281,25 +281,24 @@ function verify() {
 function guard() {
 	const branches = Object.fromEntries(git("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads").split("\n").filter(Boolean).map((l) => l.split(" ")));
 	const worktrees = git("worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
-	const remote = createHash("sha256").update(tryGit("ls-remote", "origin") ?? "(no remote)").digest("hex");
-	const checkout = tryGit("symbolic-ref", "-q", "HEAD") ?? "(detached)";
-	const now = {
-		branches,
-		worktrees,
-		remote,
-		checkout
-	};
-	if (!a.start) out({ snapshot: now });
 	const own = a.own || {};
 	const ownBranch = (b) => (own.branches || []).some((p) => b.startsWith(p));
 	const ownWt = (w) => !!own.worktrees && w.startsWith(own.worktrees);
+	const protects = (a.protect || []).map((p) => new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`));
+	const isProtected = (b) => protects.some((re) => re.test(b));
+	const watched = (b) => isProtected(b) || ownBranch(b);
+	const remoteLines = (tryGit("ls-remote", "origin") ?? "(no remote)").split("\n").filter((l) => !l.includes("	") || watched(l.split("	")[1].replace(/^refs\/heads\//, ""))).filter((l) => !l.includes("	") || l.split("	")[1].startsWith("refs/heads/"));
+	const remote = createHash("sha256").update(remoteLines.join("\n")).digest("hex");
+	const now = {
+		branches,
+		worktrees,
+		remote
+	};
+	if (!a.start) out({ snapshot: now });
 	const s = a.start;
-	for (const [b, sha] of Object.entries(s.branches || {})) if (!ownBranch(b) && branches[b] !== sha) errors.push(`the branch ${b} ${branches[b] ? `moved from ${sha} to ${branches[b]}` : "was deleted"}`);
-	for (const b of Object.keys(branches)) if (!ownBranch(b) && !(b in (s.branches || {}))) errors.push(`the branch ${b} was made outside the run`);
+	for (const [b, sha] of Object.entries(s.branches || {})) if (isProtected(b) && !ownBranch(b) && branches[b] !== sha) errors.push(`the protected branch ${b} ${branches[b] ? `moved from ${sha} to ${branches[b]}` : "was deleted"}`);
 	for (const w of s.worktrees || []) if (!ownWt(w) && !worktrees.includes(w)) errors.push(`the worktree ${w} was removed`);
-	for (const w of worktrees) if (!ownWt(w) && !(s.worktrees || []).includes(w)) errors.push(`the worktree ${w} was made outside the run`);
-	if (remote !== s.remote) errors.push("git ls-remote origin differs from the start of the run");
-	if (s.checkout !== void 0 && checkout !== s.checkout) errors.push(`the checkout was switched from ${s.checkout.replace("refs/heads/", "")} to ${checkout.replace("refs/heads/", "")}`);
+	if (remote !== s.remote) errors.push("a protected branch or a branch of the run differs on origin from the start of the run");
 	out({});
 }
 function point() {

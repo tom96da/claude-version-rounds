@@ -1503,8 +1503,7 @@ const UNIT_TOOL_SCHEMA = toolSchema({
 				additionalProperties: STR
 			},
 			worktrees: STRS,
-			remote: STR,
-			checkout: STR
+			remote: STR
 		},
 		required: [
 			"branches",
@@ -2724,6 +2723,11 @@ const OWN = {
 	],
 	worktrees: `${ROOT}/`
 };
+const PROTECTED = [.../* @__PURE__ */ new Set([BASE, ...input.project.protectedBranches ?? [
+	"main",
+	"release/*",
+	"develop"
+]])];
 const MOVING = [`lane/${input.version}/`, ...input.prs.map((p) => p.branch)];
 let saveSeq = 0;
 function rewindError(c) {
@@ -2742,7 +2746,10 @@ function saveName(ctx) {
 	return `${ctx.label}-${ctx.tag || "x"}-${nextSaveSeq()}`.replace(/[^A-Za-z0-9]+/g, "-");
 }
 async function guardAtStart() {
-	const gs = await unitCommit("guard start", "Setup", `guard ${REPO}`, { own: OWN });
+	const gs = await unitCommit("guard start", "Setup", `guard ${REPO}`, {
+		own: OWN,
+		protect: PROTECTED
+	});
 	if (gs.ok && gs.snapshot) setGuardStart(gs.snapshot);
 	else report.unresolved.push({
 		stage: "guard",
@@ -2755,6 +2762,7 @@ async function guard(after, lane, phase) {
 	if (!guardStart) return;
 	const v = await unitCommit(`guard ${after}`, phase, `guard ${REPO}`, {
 		own: OWN,
+		protect: PROTECTED,
 		start: guardStart
 	});
 	if (v.ok) return;

@@ -28,10 +28,8 @@ interface Snapshot {
   /** The sha of each branch. */
   branches: Record<string, string>;
   worktrees: string[];
-  /** A hash of `git ls-remote origin`. */
+  /** A hash of `git ls-remote origin`, of the protected branches and those of the run. */
   remote: string;
-  /** The branch the checkout has. */
-  checkout?: string;
 }
 
 /** A unit whose commit moves or is pointed at. */
@@ -77,6 +75,8 @@ interface Input {
   standardsPaths?: string[];
   /** guard: the prefixes of the run's own branches and of its worktrees. */
   own?: { branches?: string[]; worktrees?: string };
+  /** guard: the names of the branches that no agent may move, `*` for any text. */
+  protect?: string[];
   /** guard: the snapshot taken at the start of the run. */
   start?: Snapshot;
   /** point: the commit to point the branch at. */
@@ -483,34 +483,36 @@ function guard(): never {
     .split("\n")
     .filter((l) => l.startsWith("worktree "))
     .map((l) => l.slice(9));
-  const remote = createHash("sha256")
-    .update(tryGit("ls-remote", "origin") ?? "(no remote)")
-    .digest("hex");
-  // the branch that the checkout of the repository has, which a switch in it would change
-  const checkout = tryGit("symbolic-ref", "-q", "HEAD") ?? "(detached)";
-  const now = { branches, worktrees, remote, checkout };
-  if (!a.start) out({ snapshot: now });
   const own = a.own || {};
   const ownBranch = (b: string) => (own.branches || []).some((p) => b.startsWith(p));
   const ownWt = (w: string) => !!own.worktrees && w.startsWith(own.worktrees);
+  // The user works in the repository too, so only a branch that no agent may move is watched: the
+  // protected ones by their names, and the branches of the run, which only the run moves.
+  const protects = (a.protect || []).map(
+    (p) => new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`),
+  );
+  const isProtected = (b: string) => protects.some((re) => re.test(b));
+  const watched = (b: string) => isProtected(b) || ownBranch(b);
+  // the remote is watched by those branches only: a push of any other branch is not the run's
+  const remoteLines = (tryGit("ls-remote", "origin") ?? "(no remote)")
+    .split("\n")
+    .filter((l) => !l.includes("\t") || watched(l.split("\t")[1]!.replace(/^refs\/heads\//, "")))
+    .filter((l) => !l.includes("\t") || l.split("\t")[1]!.startsWith("refs/heads/"));
+  const remote = createHash("sha256").update(remoteLines.join("\n")).digest("hex");
+  const now = { branches, worktrees, remote };
+  if (!a.start) out({ snapshot: now });
   const s = a.start;
   for (const [b, sha] of Object.entries(s.branches || {}))
-    if (!ownBranch(b) && branches[b] !== sha)
+    if (isProtected(b) && !ownBranch(b) && branches[b] !== sha)
       errors.push(
-        `the branch ${b} ${branches[b] ? `moved from ${sha} to ${branches[b]}` : "was deleted"}`,
+        `the protected branch ${b} ${branches[b] ? `moved from ${sha} to ${branches[b]}` : "was deleted"}`,
       );
-  for (const b of Object.keys(branches))
-    if (!ownBranch(b) && !(b in (s.branches || {})))
-      errors.push(`the branch ${b} was made outside the run`);
+  // a worktree that was there at the start and is gone: the run does not remove other worktrees
   for (const w of s.worktrees || [])
     if (!ownWt(w) && !worktrees.includes(w)) errors.push(`the worktree ${w} was removed`);
-  for (const w of worktrees)
-    if (!ownWt(w) && !(s.worktrees || []).includes(w))
-      errors.push(`the worktree ${w} was made outside the run`);
-  if (remote !== s.remote) errors.push("git ls-remote origin differs from the start of the run");
-  if (s.checkout !== undefined && checkout !== s.checkout)
+  if (remote !== s.remote)
     errors.push(
-      `the checkout was switched from ${s.checkout.replace("refs/heads/", "")} to ${checkout.replace("refs/heads/", "")}`,
+      "a protected branch or a branch of the run differs on origin from the start of the run",
     );
   out({});
 }

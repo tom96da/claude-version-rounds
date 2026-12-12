@@ -190,6 +190,8 @@ export interface ImplementScenario {
   /** Every basis that verify-basis.mjs checks fails. */
   unverified?: boolean;
   delay?: (call: Call) => number;
+  /** Keys of the project file that the scenario sets. */
+  project?: Record<string, unknown>;
   /** Runs before the first run. */
   before?: (ctx: ImplementContext) => Promise<void>;
   /** Runs between a first and a second run on the same runtime; without it the run is one. */
@@ -606,6 +608,7 @@ export async function runImplement(scenario: ImplementScenario = {}): Promise<Im
       .stdout,
   ) as ImplementArgs;
   merged.project.runDirPrefix = `${tmp}/run-`;
+  Object.assign(merged.project, scenario.project);
   const places = scenario.places ?? {
     root: REPO,
     outDir: `out/${table.version}`,

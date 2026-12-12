@@ -73,6 +73,7 @@ the default. Limits are whole numbers of at least 1.
 | `usageWeekThreshold` | ✓ | ✓ | ✓ | 95 | % of the week at which the round ends as `stopped`; 0 for none |
 | `maxLanes`, `maxUnits`, `maxHeavy` | ✓ | | ✓ | 4 | lanes in progress, units running, heavy jobs at once |
 | `base` | ✓ | | ✓ | `main` | the branch the lanes start from |
+| `protectedBranches` | ✓ | | | `main`, `release/*`, `develop` | branches that no agent may move (`*` matches any text); the base of the run is always protected. The guard stops a lane that moves one of them, or the branches of the run, locally or on `origin`. Other branches are the user's own work and are not watched |
 | `minFreeGB` | ✓ | | ✓ | none | free disk below which a lane stops after a clean; unset, it is only logged |
 | `cleanTarget` | ✓ | | ✓ | `regenerable` | what a clean removes: `regenerable`, `all` or `none` |
 | `benchAlone` | ✓ | | ✓ | false | the bench gets the whole machine |

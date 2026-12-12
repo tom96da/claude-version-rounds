@@ -3,7 +3,15 @@
 
 import { appendLedger, call, field, searchText, usageStop } from "#core";
 
-import { DIR, RECOVERY_AGAIN_MODEL, RECOVERY_MODEL, RECOVERY_TRIES, REPO, ROOT } from "./config.ts";
+import {
+  BASE,
+  DIR,
+  RECOVERY_AGAIN_MODEL,
+  RECOVERY_MODEL,
+  RECOVERY_TRIES,
+  REPO,
+  ROOT,
+} from "./config.ts";
 import type { ConsultTicket, Consulted } from "./consult.ts";
 import { consult } from "./consult.ts";
 import { args } from "./input.ts";
@@ -79,6 +87,13 @@ export const OWN = {
   branches: [`lane/${args.version}/`, "backup-", ...args.prs.map((p) => p.branch)],
   worktrees: `${ROOT}/`,
 };
+/**
+ * The branches that no agent may move: the base of the run and the names that the project file
+ * gives (main, release/* and develop when it gives none). Other branches are the user's own work.
+ */
+export const PROTECTED = [
+  ...new Set([BASE, ...(args.project.protectedBranches ?? ["main", "release/*", "develop"])]),
+];
 /** The branches of the run that move when a tool writes their commits again. */
 export const MOVING = [`lane/${args.version}/`, ...args.prs.map((p) => p.branch)];
 /** The count of saved sets of edits. */
@@ -132,7 +147,10 @@ export function saveName(ctx: SaveContext) {
 
 /** Takes the snapshot that every recovery and integrator call is compared with. */
 export async function guardAtStart() {
-  const gs = await unitCommit("guard start", "Setup", `guard ${REPO}`, { own: OWN });
+  const gs = await unitCommit("guard start", "Setup", `guard ${REPO}`, {
+    own: OWN,
+    protect: PROTECTED,
+  });
   if (gs.ok && gs.snapshot) setGuardStart(gs.snapshot);
   else
     report.unresolved.push({
@@ -154,6 +172,7 @@ export async function guard(after: string, lane: string | undefined, phase: stri
   if (!guardStart) return;
   const v = await unitCommit(`guard ${after}`, phase, `guard ${REPO}`, {
     own: OWN,
+    protect: PROTECTED,
     start: guardStart,
   });
   if (v.ok) return;

@@ -277,10 +277,12 @@ const guarded = async () => {
   dirs.push(bare);
   execFileSync("git", ["init", "-q", "--bare", bare]);
   r.g("remote", "add", "origin", bare);
-  r.g("push", "-q", "origin", "main");
+  r.g("branch", "release/1.0", "main");
+  r.g("push", "-q", "origin", "main", "release/1.0");
   const own = { branches: ["lane/v/", "backup-"], worktrees: `${r.d}-run/` };
-  const start = tool(["guard", r.d], { own }).snapshot;
-  return { ...r, own, start, check: () => tool(["guard", r.d], { own, start }) };
+  const protect = ["main", "release/*", "develop"];
+  const start = tool(["guard", r.d], { own, protect }).snapshot;
+  return { ...r, own, protect, start, check: () => tool(["guard", r.d], { own, protect, start }) };
 };
 
 test("guard passes branches and worktrees of the run's own", async () => {
@@ -293,40 +295,56 @@ test("guard passes branches and worktrees of the run's own", async () => {
   expect(r.ok, JSON.stringify(r.errors)).toBe(true);
 });
 
-test("guard refuses a checkout that was switched to another branch", async () => {
-  const { g, check } = await guarded();
+test("guard leaves the work of the user alone: branches, a worktree, the checkout and a push of another branch", async () => {
+  const { d, g, check } = await guarded();
+  // the user makes, moves and removes branches of their own, in a worktree and in the checkout
+  g("branch", "feature/vue-compat", "main");
+  g("branch", "feature/compat-pages", "main");
+  await writeFile(path.join(d, "mine.txt"), "mine");
+  g("add", ".");
+  g("commit", "-qm", "the user's commit");
+  g("branch", "-f", "feature/vue-compat", "HEAD");
+  g("branch", "-D", "feature/vue-compat");
+  g("worktree", "add", "-q", "--detach", `${d}-elsewhere`, "main");
+  dirs.push(`${d}-elsewhere`);
+  g("push", "-q", "origin", "feature/compat-pages");
   g("switch", "-q", "main");
-  expect(check().errors.join()).toMatch(/the checkout was switched from lane\/v\/L to main/);
+  const r = check();
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
 });
 
 test("guard refuses a moved main", async () => {
   const { g, check } = await guarded();
-  g("branch", "-f", "main", "HEAD~0");
   g("switch", "-q", "main");
   await writeFile(path.join(g("rev-parse", "--show-toplevel"), "m.txt"), "m");
   g("add", ".");
   g("commit", "-qm", "on main");
-  expect(check().errors.join()).toMatch(/the branch main moved from/);
+  expect(check().errors.join()).toMatch(/the protected branch main moved from/);
 });
 
-test("guard refuses a branch made outside the run", async () => {
+test("guard refuses a protected branch that matches a pattern and was deleted", async () => {
   const { g, check } = await guarded();
-  g("branch", "feature/x");
-  expect(check().errors.join()).toMatch(/the branch feature\/x was made outside the run/);
+  g("branch", "-D", "release/1.0");
+  expect(check().errors.join()).toMatch(/the protected branch release\/1\.0 was deleted/);
 });
 
-test("guard refuses a worktree made outside the run", async () => {
-  const { d, g, check } = await guarded();
+test("guard refuses a worktree that was removed", async () => {
+  const { d, g, own, protect } = await guarded();
   g("worktree", "add", "-q", "--detach", `${d}-elsewhere`, "main");
   dirs.push(`${d}-elsewhere`);
-  expect(check().errors.join()).toMatch(/was made outside the run/);
+  const start = tool(["guard", d], { own, protect }).snapshot;
+  g("worktree", "remove", "--force", `${d}-elsewhere`);
+  expect(tool(["guard", d], { own, protect, start }).errors.join()).toMatch(/was removed/);
 });
 
-test("guard refuses a changed remote", async () => {
-  const { g, commit, check } = await guarded();
+test("guard refuses a push of a protected branch or of a branch of the run", async () => {
+  const { d, g, commit, own, protect, start } = await guarded();
   await commit("u1", ["u/1.txt"]);
   g("push", "-q", "origin", "lane/v/L");
-  expect(check().errors.join()).toMatch(/ls-remote origin differs/);
+  expect(tool(["guard", d], { own, protect, start }).errors.join()).toMatch(/differs on origin/);
+  g("push", "-q", "origin", "-d", "lane/v/L");
+  g("push", "-q", "-f", "origin", "HEAD:release/1.0");
+  expect(tool(["guard", d], { own, protect, start }).errors.join()).toMatch(/differs on origin/);
 });
 
 const markOf = (g: (...a: string[]) => string, rev: string) =>

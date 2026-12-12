@@ -843,7 +843,7 @@ describe("an unexpected commit on the lane", () => {
     const { run } = await runLane(takeOut(true), {}, { stray: true });
     expectOneLane(run);
     expect(run.out?.refusedOperations).toHaveLength(1);
-    expect(run.out?.refusedOperations[0]?.errors.join()).toMatch(/the branch main moved/);
+    expect(run.out?.refusedOperations[0]?.errors.join()).toMatch(/the protected branch main moved/);
     expect(
       run.out?.stoppedLanes.some((x) => x.unit === "L-2" && x.reason.startsWith("refused:")),
     ).toBe(true);

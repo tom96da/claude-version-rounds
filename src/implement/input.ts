@@ -120,6 +120,8 @@ export interface ImplementProject {
   maxHeavy?: number;
   /** The branch the lanes start from, unless the input sets it; main when absent. */
   base?: string;
+  /** The names (with `*`) of the branches that no agent may move; main, release/* and develop when absent. */
+  protectedBranches?: string[];
   /** The free disk below which a lane stops, in GB, unless the input sets it. */
   minFreeGB?: number;
   /** What a clean removes from a lane target, unless the input sets it. */

@@ -4,7 +4,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { expectEveryImplementCheck } from "./checks.ts";
-import { asking, firstOfEach, labels } from "./facts.ts";
+import { asking, callOf, firstOfEach, labels, unitJson } from "./facts.ts";
 import { removeTemps, runImplement } from "./support.ts";
 
 afterAll(removeTemps);
@@ -24,6 +24,26 @@ test("a guard that prints no JSON is unresolved and refuses nothing", async () =
   expect(
     run.out?.unresolved.some((x) => x.id === "(guard)" && /node: not found/.test(x.reason)),
   ).toBe(true);
+});
+
+describe("the guard watches the protected branches only, since the user works in the repository", () => {
+  const protectedOf = async (project?: Record<string, unknown>) => {
+    const run = await runImplement({ project });
+    return (unitJson(callOf(run, "guard start")) as { protect: string[] }).protect;
+  };
+
+  test("by the names main, release/* and develop, and the base of the run", async () => {
+    expect(await protectedOf()).toEqual(["main", "release/*", "develop"]);
+    expect(await protectedOf({ base: "trunk" })).toEqual(["trunk", "main", "release/*", "develop"]);
+  });
+
+  test("by the names that the project file gives, and the base of the run", async () => {
+    expect(await protectedOf({ protectedBranches: ["stable", "v*"] })).toEqual([
+      "main",
+      "stable",
+      "v*",
+    ]);
+  });
 });
 
 describe("a runner and the decision agent", () => {
