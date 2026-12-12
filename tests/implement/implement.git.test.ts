@@ -13,7 +13,7 @@ import type { Options } from "./checks.ts";
 import { built, firstOfEach, labels, promptOf, reviewed } from "./facts.ts";
 import { consultAnswer, output, removeTemps, runImplement, sh, toolReply } from "./support.ts";
 import type { ImplementContext, ImplementRun, ImplementScenario, Table } from "./support.ts";
-import { oneForkTable, oneLaneTable, twoForkTable } from "./tables.ts";
+import { batchTable, oneForkTable, oneLaneTable, twoForkTable } from "./tables.ts";
 
 afterAll(removeTemps);
 
@@ -113,6 +113,27 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
         const u = unitOf(c.label);
         if (!u) return null;
         const cwd = lane.wtFor(u.id);
+        // a batch: this implementer makes each commit of it with the tool, as the prompt tells it
+        const row = u.batch ? ctx.table.units.filter((v) => v.batch === u.batch) : [];
+        if (row.length > 1 && row[0]?.id === u.id) {
+          for (const m of row) {
+            for (const f of m.files)
+              await lane.git(`mkdir -p $(dirname ${f}) && echo '${m.id}' >> ${f}`, cwd);
+            const input = {
+              unit: m.id,
+              parent: await lane.git("git rev-parse HEAD", cwd),
+              message: `${m.title}\n\n- builds ${m.id}`,
+              trailers: ["Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"],
+              changed: m.files,
+              outside: [],
+            };
+            const said = await output(
+              `node ${ctx.args.toolsDir}/unit-commit.mjs commit ${lane.wt} <<'UNIT_JSON'\n${JSON.stringify(input)}\nUNIT_JSON`,
+            );
+            if (!JSON.parse(said.trim().split("\n").at(-1) ?? "{}").ok) throw new Error(said);
+          }
+          return built({ message: "", changedPaths: row.flatMap((m) => m.files) });
+        }
         for (const f of u.files)
           await lane.git(
             `mkdir -p $(dirname ${f}) && echo '${u.id} ${opts.pass?.() ?? 0}' >> ${f}`,
@@ -172,7 +193,7 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
     },
     {
       // the runners run their tools for real, on the repository of the lane
-      on: /^(record|point|clean|history|guard|remap|strip|verify|settle|fixup|commit(?! list)) /,
+      on: /^(record|point|clean|history|guard|remap|strip|verify|settle|fixup|batch|commit(?! list)) /,
       // the fallback of a settle or a fixup is an agent that the scenario answers
       when: (c) => !/ by agent( retry)?$/.test(c.label),
       reply: async (c) => {
@@ -628,6 +649,24 @@ test("a change that the implementer did not report goes to the committer, with t
     /could not make this one: changed paths that nobody reported: .*base\.txt/,
   );
   expect(labels(run).filter((l) => /^commit L-[12] by agent/.test(l))).toEqual([]);
+});
+
+test("a batch is built by one implementer that makes each commit with the tool, and each unit is recorded", async () => {
+  const { run, lane } = await runLane(() => [], { table: batchTable() });
+  expectEveryImplementCheck(run);
+  expect(run.out?.failedUnits).toEqual([]);
+  expect(run.out?.prs.map((p) => p.integrated)).toEqual([true, true]);
+  expect(labels(run).filter((l) => /^impl L-[123]$/.test(l))).toEqual(["impl L-1"]);
+  // one commit for each unit, in order, each with the trailer of the model
+  expect((await lane.git("git log --reverse --format=%s main..feature/m-p1")).split("\n")).toEqual([
+    "refactor(node): step 1",
+    "refactor(node): step 2",
+    "refactor(node): step 3",
+  ]);
+  const bodies = await lane.git("git log --format=%B main..feature/m-p2");
+  expect(bodies.match(/Co-Authored-By: Claude Sonnet 5\.5/g)).toHaveLength(5);
+  // the units after the batch start on its last commit
+  expect(await lane.anc("feature/m-p1", "feature/m-p2")).toBe(true);
 });
 
 describe("the fixes of a review", () => {

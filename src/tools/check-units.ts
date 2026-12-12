@@ -29,6 +29,7 @@ interface Unit {
   bench?: string;
   measureRequests: string[];
   branch?: string;
+  batch?: string;
 }
 
 /** A PR of the table. */
@@ -137,6 +138,9 @@ for (const u of t.units) {
   // the branch names the child worktree and its git branch beside the lane's
   if (u.branch !== undefined && !(isStr(u.branch) && /^[A-Za-z0-9_-]+$/.test(u.branch)))
     err(`${u.id}: branch is not a name of letters, digits, _ or -`);
+  // the units of one batch are built in a row by one implementer
+  if (u.batch !== undefined && !(isStr(u.batch) && /^[A-Za-z0-9_-]+$/.test(u.batch)))
+    err(`${u.id}: batch is not a name of letters, digits, _ or -`);
 }
 if (errors.length) {
   console.log(
@@ -208,6 +212,54 @@ for (const u of t.units) {
     if (other && other.lane === u.lane && list.indexOf(n) > list.indexOf(u.id))
       err(`${u.id}: needs ${n}, which comes later in lane ${u.lane}`);
   }
+}
+
+// batches: the units of a lane that one implementer builds in a row, one commit after the other
+const batches = new Map<string, Unit[]>();
+for (const u of t.units)
+  if (isStr(u.batch)) batches.set(u.batch, [...(batches.get(u.batch) ?? []), u]);
+for (const [name, members] of batches) {
+  const lanes = [...new Set(members.map((m) => m.lane))];
+  if (lanes.length > 1) {
+    err(`batch ${name} has units of two lanes (${lanes.join(", ")})`);
+    continue;
+  }
+  const lane = lanes[0]!;
+  const list = laneIndex.get(lane)!;
+  const sorted = [...members].sort((x, y) => list.indexOf(x.id) - list.indexOf(y.id));
+  const from = list.indexOf(sorted[0]!.id);
+  const to = list.indexOf(sorted[sorted.length - 1]!.id);
+  for (const id of list.slice(from, to + 1))
+    if (!members.some((m) => m.id === id))
+      err(`batch ${name} is not in a row of lane ${lane}: ${id} comes between its units`);
+  for (const m of members) {
+    if (m.kind !== "commit")
+      err(`${m.id} (batch ${name}) is not a commit unit: a batch builds commits only`);
+    if (m.branch !== undefined)
+      err(`${m.id} (batch ${name}) is on a fork branch: a batch stays on the lane`);
+    if (m.bench !== undefined)
+      err(`${m.id} (batch ${name}) has a bench: it is measured before its own review`);
+    if (m.measureRequests.length)
+      err(`${m.id} (batch ${name}) has measure requests: they are answered before its own start`);
+  }
+  // the lane is rebased onto the units of other lanes before a batch starts, not in the middle of it
+  for (const m of sorted.slice(1))
+    for (const n of m.needs) {
+      const o = byId.get(n);
+      if (o && o.lane !== lane)
+        err(
+          `${m.id} (batch ${name}) needs ${n} of lane ${o.lane}: only the first unit of a batch gets the code of another lane, since the lane is rebased before a batch starts`,
+        );
+    }
+  // a unit outside the batch that needs a unit before the last one waits for the whole batch
+  const last = sorted[sorted.length - 1]!.id;
+  for (const v of t.units)
+    if (v.batch !== name)
+      for (const n of v.needs)
+        if (members.some((m) => m.id === n) && n !== last)
+          warnings.push(
+            `${v.id} needs ${n}, which is in the middle of batch ${name}: it waits for the end of the batch`,
+          );
 }
 
 // fork branches: a unit of a branch needs no unit of another branch, and a join comes after the
@@ -319,6 +371,12 @@ for (const pr of t.prs) {
 }
 for (const u of t.units)
   if (u.kind === "commit" && !seen.has(u.id)) err(`commit unit ${u.id} is in no PR`);
+// a PR stage runs after the last unit of a PR, so it cannot run inside a batch
+for (const [name, members] of batches) {
+  const prs = [...new Set(members.map((m) => seen.get(m.id)).filter((x) => x !== undefined))];
+  if (prs.length > 1)
+    err(`batch ${name} is in two PRs (${prs.join(", ")}): a PR stage cannot run inside a batch`);
+}
 // the commits of a branch enter the lane only at its join, so a PR cannot end inside a branch
 for (const [k, last] of lastOfBranch) {
   const lane = byId.get(last)!.lane;

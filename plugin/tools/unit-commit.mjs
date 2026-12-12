@@ -63,7 +63,8 @@ if (!wt || ![
 	"verify",
 	"fixup",
 	"settle",
-	"commit"
+	"commit",
+	"batch"
 ].includes(mode ?? "") || [
 	"point",
 	"strip",
@@ -607,6 +608,51 @@ function commit() {
 		undeclared: []
 	});
 }
+function batch() {
+	const parent = tryGit("rev-parse", "--verify", `${a.parent}^{commit}`);
+	if (!parent) {
+		errors.push(`the head before the batch ${a.parent} is not a commit`);
+		out({});
+	}
+	const units = a.batch ?? [];
+	const log = git("rev-list", "--reverse", "--parents", `${parent}..HEAD`).split("\n").filter(Boolean).map((l) => l.split(" "));
+	if (log.length !== units.length) errors.push(`${a.parent}..HEAD holds ${log.length} commits, the batch has ${units.length} units`);
+	let truncated = false;
+	let before = parent;
+	for (const [i, line] of log.entries()) {
+		const [sha = "", ...parents] = line;
+		const u = units[i];
+		if (!u) break;
+		if (parents.length !== 1 || parents[0] !== before) errors.push(`the commit ${sha.slice(0, 8)} of ${u.unit} does not follow the one before it`);
+		const subject = subjectOf(sha);
+		if (/^(fixup|squash)! /.test(subject)) errors.push(`${u.unit}: ${sha.slice(0, 8)} is a fixup commit: ${subject}`);
+		const mark = unitOf(sha);
+		if (mark !== null && mark !== u.unit) errors.push(`the commit ${sha.slice(0, 8)} is expected to be that of ${u.unit}, but it names ${mark}`);
+		const files = filesOf(sha);
+		if (u.files.length && !files.some(under(u.files))) errors.push(`${u.unit} touches none of its files ${JSON.stringify(u.files)} (it touches ${JSON.stringify(files)})`);
+		const declared = under([...u.files, ...u.changed]);
+		const lost = git("diff", "--diff-filter=D", "--name-only", before, sha).split("\n").filter(Boolean).filter((f) => !declared(f));
+		if (lost.length) {
+			truncated = true;
+			errors.push(`${u.unit} deletes ${lost.length} paths outside its files and the reported paths: ${JSON.stringify(lost.slice(0, 20))}`);
+		}
+		before = sha;
+	}
+	const dirty = git("status", "--porcelain");
+	if (dirty) errors.push(`the worktree is not clean: ${dirty.split("\n").join(", ")}`);
+	if (errors.length) out(truncated ? { truncated } : {});
+	const of = new Map(log.map((l, i) => [l[0], units[i].unit]));
+	const moved = rewrite(parent, "HEAD", (sha, m) => unitOf(sha) === null && of.has(sha) ? marked(m, of.get(sha)) : m);
+	const shas = log.map((l) => moved.get(l[0]) ?? l[0]);
+	out({
+		sha: shas.at(-1) ?? parent,
+		units: units.map((u, i) => ({
+			unit: u.unit,
+			new: shas[i],
+			subject: subjectOf(shas[i])
+		}))
+	});
+}
 if (mode === "record") record();
 else if (mode === "remap") remap();
 else if (mode === "history") history();
@@ -615,6 +661,7 @@ else if (mode === "strip") strip();
 else if (mode === "verify") verify();
 else if (mode === "fixup" || mode === "settle") settle();
 else if (mode === "commit") commit();
+else if (mode === "batch") batch();
 else point();
 
 export {  };

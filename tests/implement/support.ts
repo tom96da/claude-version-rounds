@@ -27,6 +27,7 @@ export interface Unit {
   checks: string[];
   measureRequests: string[];
   branch?: string;
+  batch?: string;
 }
 
 /** The units table of a run. */
@@ -491,6 +492,23 @@ function defaults(run: {
     { on: /^point /, reply: { ok: true, sha: "sha-point", errors: [] } },
     { on: /^strip /, reply: { ok: true, moved: {}, errors: [] } },
     { on: /^keep /, reply: { ok: true, note: "" } },
+    {
+      // the commits of a batch as the implementer made them: one for each unit, in order
+      on: /^batch /,
+      reply: (c) => {
+        const inp = heredoc(c.prompt, "UNIT_JSON") as { batch: Array<{ unit: string }> };
+        return {
+          ok: true,
+          sha: `sha-${inp.batch.at(-1)?.unit}`,
+          units: inp.batch.map((b) => ({
+            unit: b.unit,
+            new: `sha-${b.unit}`,
+            subject: `msg ${b.unit}`,
+          })),
+          errors: [],
+        };
+      },
+    },
     { on: /^format /, reply: { ok: true, note: "" } },
     { on: /^verify /, reply: { ok: true, units: [], holds: [], errors: [] } },
     {

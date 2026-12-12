@@ -816,6 +816,93 @@ test("settle fails when the formatters before it failed, after it settled what t
   expect(g("show", "HEAD~2:u/1.txt")).toBe("formatted");
 });
 
+/** Three commits of one batch, made as the commit tool makes them. */
+const inBatch = async (stamp = true) => {
+  const r = await repo();
+  const parent = await r.commit("before", ["u/0.txt"]);
+  const mk = (n: number) => `step ${n}${stamp ? `\n\nRound-Unit: U${n}` : ""}`;
+  const c1 = await r.commit(mk(1), ["u/1.txt"]);
+  const c2 = await r.commit(mk(2), ["u/2.txt"]);
+  const c3 = await r.commit(mk(3), ["u/3.txt"]);
+  const batch = [1, 2, 3].map((n) => ({
+    unit: `U${n}`,
+    files: [`u/${n}.txt`],
+    changed: [`u/${n}.txt`],
+  }));
+  return { ...r, parent, c1, c2, c3, batch };
+};
+
+test("batch passes the commits of a batch in a row and prints each unit with its commit", async () => {
+  const { d, parent, c1, c2, c3, batch } = await inBatch();
+  const r = tool(["batch", d], { parent, batch });
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(r.units.map((u: { unit: string; new: string }) => [u.unit, u.new])).toEqual([
+    ["U1", c1],
+    ["U2", c2],
+    ["U3", c3],
+  ]);
+  expect(r.sha).toBe(c3);
+});
+
+test("batch names the unit in a commit that has no trailer", async () => {
+  const { d, g, parent, batch } = await inBatch(false);
+  const r = tool(["batch", d], { parent, batch });
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(
+    g(
+      "log",
+      "--reverse",
+      "--format=%(trailers:key=Round-Unit,valueonly)",
+      `${parent}..HEAD`,
+    ).replace(/\n+/g, ","),
+  ).toBe("U1,U2,U3");
+  expect(g("rev-parse", "HEAD")).toBe(r.sha);
+  expect(g("rev-parse", "lane/v/L")).toBe(r.sha);
+});
+
+test("batch refuses a count of commits that is not the count of the units", async () => {
+  const { d, parent, batch } = await inBatch();
+  const r = tool(["batch", d], { parent, batch: batch.slice(0, 2) });
+  expect(r.errors.join()).toMatch(/holds 3 commits, the batch has 2 units/);
+});
+
+test("batch refuses a commit that names another unit, and one that touches none of its files", async () => {
+  const { d, parent, batch } = await inBatch();
+  const swapped = [batch[1]!, batch[0]!, batch[2]!];
+  expect(tool(["batch", d], { parent, batch: swapped }).errors.join()).toMatch(
+    /expected to be that of U2, but it names U1/,
+  );
+  const other = batch.map((b) => ({ ...b }));
+  other[2]!.files = ["u/other.txt"];
+  other[2]!.changed = [];
+  expect(tool(["batch", d], { parent, batch: other }).errors.join()).toMatch(
+    /U3 touches none of its files/,
+  );
+});
+
+test("batch refuses a fixup commit left in the batch, and a worktree that is not clean", async () => {
+  const { d, g, parent, batch } = await inBatch();
+  await writeFile(path.join(d, "u/2.txt"), "changed\n");
+  expect(tool(["batch", d], { parent, batch }).errors.join()).toMatch(/the worktree is not clean/);
+  g("add", ".");
+  g("commit", "-q", "--fixup=HEAD~1");
+  const r = tool(["batch", d], {
+    parent,
+    batch: [...batch, { unit: "U4", files: [], changed: [] }],
+  });
+  expect(r.errors.join()).toMatch(/fixup/);
+});
+
+test("batch refuses a path that a commit deletes outside its files and what it reported", async () => {
+  const { d, g, parent, batch } = await inBatch();
+  g("rm", "-q", "u/0.txt");
+  g("commit", "-qm", "step 4\n\nRound-Unit: U3", "--amend", "--no-edit");
+  const r = tool(["batch", d], { parent, batch });
+  expect(r.ok).toBe(false);
+  expect(r.errors.join()).toMatch(/U3 deletes 1 paths outside/);
+  expect(r.truncated).toBe(true);
+});
+
 test("verify takes the branch from its input, and from a pair of arguments that a runner quoted together", async () => {
   const { d, o1, g } = await repaired();
   g("rebase", "-q", o1);

@@ -8,7 +8,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
 const TOOL = path.resolve(import.meta.dirname, "../../plugin/tools/check-units.mjs");
 
@@ -362,4 +362,90 @@ test("a unit that needs units of two other lanes gives no warning of a line", as
     unit("A-1", "W3", { needs: ["B-1", "C-1"] }),
   ]);
   expect(r.warnings.filter((w) => w.includes("PR branch"))).toEqual([]);
+});
+
+describe("batch: units of one lane that one implementer builds in a row", () => {
+  const lane = (n: number, extra: (i: number) => object = () => ({})) =>
+    Array.from({ length: n }, (_, i) => unit(`A-${i + 1}`, "W", extra(i + 1)));
+  const batched = (ids: number[]) => (i: number) => (ids.includes(i) ? { batch: "B1" } : {});
+
+  test("units that follow each other in a lane and are in one PR pass", async () => {
+    const r = await check(lane(4, batched([2, 3])));
+    expect(r.errors, JSON.stringify(r)).toEqual([]);
+  });
+
+  test("a batch name that is not a name is an error", async () => {
+    const r = await check(lane(2, () => ({ batch: "a b" })));
+    expect(r.errors).toContain("A-1: batch is not a name of letters, digits, _ or -");
+  });
+
+  test("units of two lanes cannot be in one batch", async () => {
+    const r = await check([unit("A-1", "W", { batch: "B1" }), unit("B-1", "X", { batch: "B1" })]);
+    expect(r.errors).toContain("batch B1 has units of two lanes (W, X)");
+  });
+
+  test("a unit between two members that is not one of them is an error", async () => {
+    const r = await check(lane(3, batched([1, 3])));
+    expect(r.errors).toContain("batch B1 is not in a row of lane W: A-2 comes between its units");
+  });
+
+  test("a member that is not a commit is an error", async () => {
+    const r = await check(
+      lane(2, (i) => ({ batch: "B1", ...(i === 2 ? { kind: "measure" } : {}) })),
+    );
+    expect(r.errors).toContain("A-2 (batch B1) is not a commit unit: a batch builds commits only");
+  });
+
+  test("a member of a fork branch is an error", async () => {
+    const r = await check([
+      unit("A-1", "W", { batch: "B1", branch: "x" }),
+      unit("A-2", "W", { batch: "B1", branch: "x" }),
+      unit("A-3", "W", { needs: ["A-2"] }),
+    ]);
+    expect(r.errors).toContain("A-1 (batch B1) is on a fork branch: a batch stays on the lane");
+  });
+
+  test("a member after the first that needs a unit of another lane is an error", async () => {
+    const r = await check([
+      unit("B-1", "X"),
+      unit("A-1", "W", { batch: "B1" }),
+      unit("A-2", "W", { batch: "B1", needs: ["B-1"] }),
+    ]);
+    expect(r.errors).toContain(
+      "A-2 (batch B1) needs B-1 of lane X: only the first unit of a batch gets the code of another lane, since the lane is rebased before a batch starts",
+    );
+  });
+
+  test("the first member may need a unit of another lane", async () => {
+    const r = await check([
+      unit("B-1", "X"),
+      unit("A-1", "W", { batch: "B1", needs: ["B-1"] }),
+      unit("A-2", "W", { batch: "B1" }),
+    ]);
+    expect(r.errors, JSON.stringify(r)).toEqual([]);
+  });
+
+  test("members in two PRs are an error", async () => {
+    const units = lane(2, () => ({ batch: "B1" }));
+    const r = await check(units, [
+      { id: "PR1", branch: "feature/x", units: ["A-1"] },
+      { id: "PR2", branch: "feature/y", units: ["A-2"] },
+    ]);
+    expect(r.errors).toContain(
+      "batch B1 is in two PRs (PR1, PR2): a PR stage cannot run inside a batch",
+    );
+  });
+
+  test("a member with a bench or a measurement request is an error", async () => {
+    const r = await check(lane(2, (i) => ({ batch: "B1", ...(i === 2 ? { bench: "gate" } : {}) })));
+    expect(r.errors).toContain("A-2 (batch B1) has a bench: it is measured before its own review");
+  });
+
+  test("a unit outside the batch that needs a middle member is warned about", async () => {
+    const r = await check([...lane(3, batched([1, 2, 3])), unit("B-1", "X", { needs: ["A-2"] })]);
+    expect(r.errors, JSON.stringify(r)).toEqual([]);
+    expect(r.warnings).toContain(
+      "B-1 needs A-2, which is in the middle of batch B1: it waits for the end of the batch",
+    );
+  });
 });

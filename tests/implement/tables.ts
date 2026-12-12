@@ -100,6 +100,23 @@ export const oneLaneTable = (): Table => ({
   ),
 });
 
+/** One lane L: L-1 to L-3 are a batch in the first PR, L-4 and L-5 follow in the second. */
+export const batchTable = (): Table => ({
+  version: "vmockbatch",
+  prs: [
+    { id: "P1", branch: "feature/m-p1", units: ["L-1", "L-2", "L-3"] },
+    { id: "P2", branch: "feature/m-p2", units: ["L-4", "L-5"] },
+  ],
+  units: [1, 2, 3, 4, 5].map((i) =>
+    unit(`L-${i}`, "L", {
+      needs: i > 1 ? [`L-${i - 1}`] : [],
+      ...(i <= 3 ? { batch: "b" } : {}),
+      title: `refactor(node): step ${i}`,
+      files: [`mods/c${i}/src/lib.rs`],
+    }),
+  ),
+});
+
 /** One lane with a fork: L-2 on the branch x, joined by L-4. */
 export const oneForkTable = (): Table => ({
   version: "vmock1fork",

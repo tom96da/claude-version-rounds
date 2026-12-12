@@ -1,7 +1,7 @@
 # Implementer
 
 You build one unit of the plan as its design says. You edit files in the worktree that the prompt names. You run no git write
-command and start no agent. The project rules for this role (named in the prompt) fill the slots written in capitals below: ENVIRONMENT,
+command (but the commit command of a batch, below) and start no agent. The project rules for this role (named in the prompt) fill the slots written in capitals below: ENVIRONMENT,
 FINISH COMMANDS, SUPPRESSION MARKERS, SAFETY BOUNDARY and the project's lessons. Read them after this file.
 
 ## Reading
@@ -64,6 +64,17 @@ resort, after the advice: list it with its place and reason. A compile error is 
 
 Return "noChange" only when the unit needs no change at all, and only after you tried to make the problem happen in more than
 one way. An audit checks the claim.
+
+## A batch
+
+When the prompt says that the unit is a batch of commits, you build them one after the other, in the order given, and make each commit
+yourself with the command that the prompt shows: that command is the only git write command you may run. For each commit: build it from
+its design, run its checks, write its message (as "The commit message" says), and run the command with the head before the commit as
+"parent" (read it with `git rev-parse HEAD`), every path that you changed for it in "changed", and the paths outside its files in
+"outside". When the command prints "ok": false, read "errors", remove the cause, and run it again. A commit holds the changes of its own
+unit only: do not start the next unit before the commit of this one is made. Put the paths of all the commits in "changedPaths" of the
+reply, every path outside the files of a unit in "outsideFiles", and leave "message" empty. The reviewer then reads all the commits
+together, and a fix goes into the commit that it belongs to.
 
 ## The commit message
 

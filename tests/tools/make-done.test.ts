@@ -268,3 +268,53 @@ test("a fork whose commits are on its lane is listed as joined, one that is not 
   ) as { joined: string[] };
   expect(r.joined).toEqual(["W3+x"]);
 });
+
+test("the units of a batch are done when its record is, each with the subject that the record names", async () => {
+  git("switch", "-q", "-c", "lane/v/W5", "main");
+  for (const n of [1, 2, 3])
+    git("commit", "-q", "--allow-empty", "-m", `step ${n}\n\nRound-Unit: K-${n}`);
+  git("switch", "-q", "main");
+  const batched = path.join(dir, "units-batch.json");
+  const member = (n: number) => ({
+    id: `K-${n}`,
+    lane: "W5",
+    kind: "commit",
+    title: `step ${n}`,
+    batch: "b",
+  });
+  await fs.writeFile(batched, JSON.stringify({ version: "v", units: [1, 2, 3].map(member) }));
+  const lines = (withRecord: boolean) =>
+    [
+      { type: "started", key: "b1", label: "batch K-1" },
+      { type: "result", key: "b1", result: { ok: true } },
+      ...(withRecord
+        ? [
+            { type: "started", key: "b2", label: "batch K-1 record" },
+            {
+              type: "result",
+              key: "b2",
+              result: {
+                ok: true,
+                units: [1, 2, 3].map((n) => ({ unit: `K-${n}`, new: "x", subject: `step ${n}` })),
+              },
+            },
+          ]
+        : []),
+    ]
+      .map((l) => JSON.stringify(l))
+      .join("\n");
+  const run = async (withRecord: boolean) => {
+    const file = path.join(dir, `j-batch-${withRecord}.jsonl`);
+    await fs.writeFile(file, lines(withRecord));
+    return JSON.parse(
+      execFileSync("node", [TOOL, batched, repo, "--journal", file], { encoding: "utf8" }),
+    ) as Report;
+  };
+  const whole = await run(true);
+  expect(Object.keys(whole.done).sort()).toEqual(["K-1", "K-2", "K-3"]);
+  expect(whole.done["K-2"]?.subject).toBe("step 2");
+  expect(whole.done["K-2"]?.at).toBeUndefined();
+  // the commits of a batch that was not recorded are not done: the batch is built again
+  const half = await run(false);
+  expect(Object.keys(half.done)).toEqual([]);
+});

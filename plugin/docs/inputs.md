@@ -251,6 +251,7 @@ checks every rule below.
 | `files` | the paths it may change |
 | `checks`, `measureRequests` | the commands its implementer runs; the measurement requests it runs first |
 | `branch` | optional: a fork inside its lane; the first lane unit that needs a branch unit is its join, and both are in one PR |
+| `batch` | optional: a name shared by units that follow each other in a lane and in one PR, which one implementer builds in a row, one commit after the other. The batch is reviewed, checked and recorded together; a unit after the first one may not need a unit of another lane, a member may not be on a fork branch, have a bench or measure requests, and a plan change that moves or splits a member is not offered |
 | `bench` | optional: `baseline` records the bench baseline, `gate` measures the commit against it before its review |
 
 The order of the table is the order of the work. A unit needs no later unit of its lane, a lane waits

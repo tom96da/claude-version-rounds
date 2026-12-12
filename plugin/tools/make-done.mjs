@@ -82,6 +82,13 @@ for (const u of table.units) {
 		at: tip?.ok ? "record" : checked ? "checks" : "review"
 	});
 }
+for (const u of table.units) {
+	if (!u.batch) continue;
+	const rec = lastResult(`batch ${u.id} record`);
+	if (rec?.ok) {
+		for (const x of rec.units ?? []) if (x.unit && x.subject && byId.has(x.unit)) finished.set(x.unit, { subject: x.subject });
+	}
+}
 const doneFile = flag("--done")[0];
 if (doneFile) {
 	const raw = JSON.parse(await readFile(doneFile, "utf8"));

@@ -4697,6 +4697,28 @@ function benchAfterFold(u, lane, state, adopt) {
 }
 
 // src/implement/unit.ts
+function batchOf(u) {
+	if (!u.batch) return [u];
+	const inRow = unitsOf(u.lane).filter((v) => v.batch === u.batch);
+	return inRow.slice(inRow.findIndex((v) => v.id === u.id)).filter((v) => !(input.done?.[v.id] && !input.done[v.id].at));
+}
+function modelTrailer(u) {
+	return (P.trailer ?? "Co-Authored-By: {model} <noreply@anthropic.com>").replace("{model}", TRAILER[u.model] || TRAILER.sonnet);
+}
+function batchText(members, wt, tools, trailer) {
+	const list = members.map((m) => ({
+		unit: m.id,
+		title: m.title,
+		files: m.files,
+		checks: m.checks
+	}));
+	return `
+This is a batch of ${members.length} commits that you build one after the other, in this order: ${JSON.stringify(list)}. For each: build it, run its checks, then make its commit with this command, the only git write command you may run:
+node ${tools}/unit-commit.mjs commit ${wt} <<'UNIT_JSON'
+{"unit":"<its id>","parent":"<the output of git rev-parse HEAD before this commit>","message":"<its commit message: its planned title, unless the message rules that you read require another, then the body by those rules>","trailers":[${JSON.stringify(trailer)}],"changed":["<every path that you changed for this commit>"],"outside":["<the paths outside its files, whose reasons go to outsideFiles>"]}
+UNIT_JSON
+It prints one JSON line. When "ok" is false, read "errors", remove the cause (report a path that you changed in "changed", or undo a change that does not belong to this commit) and run it again. A commit holds the changes of its unit only. Put the paths of all the commits in "changedPaths", every path outside the files of a unit in "outsideFiles" with its reason, and leave "message" empty: the messages are in the commits.`;
+}
 const measured = {};
 const cascade = {};
 function commitPrompt(u, lane, headBefore, impl, hint = "") {
@@ -4794,7 +4816,21 @@ function auditNoChange(u, lane, impl, n) {
 async function runUnit(u) {
 	const lane = u.lane;
 	const line = lineOf(u);
-	const finish = (rec) => setDone(u.id, rec);
+	const members = batchOf(u);
+	const batch = members.length > 1;
+	const finish = (rec) => {
+		for (const m of members.slice(1)) setDone(m.id, {
+			...rec,
+			unit: m.id
+		});
+		return setDone(u.id, rec);
+	};
+	const unitChoices = batch ? UNIT_CHOICES.filter((x) => ![
+		"defer",
+		"move",
+		"split",
+		"need"
+	].includes(x)) : UNIT_CHOICES;
 	const needs = u.needs.map((n) => records[n]);
 	const cs = cascade[u.id] || [];
 	const skippedWith = cs.find((x) => x.way === "skip");
@@ -4907,7 +4943,7 @@ async function runUnit(u) {
 			});
 		}
 	}
-	const ask = (what, base, choices = UNIT_CHOICES, tried = "", evidence = "") => consultAndCarry({
+	const ask = (what, base, choices = unitChoices, tried = "", evidence = "") => consultAndCarry({
 		unit: u.id,
 		own: u.id,
 		lane,
@@ -5042,6 +5078,14 @@ async function runUnit(u) {
 	};
 	let impl;
 	let c;
+	const batchInput = () => ({
+		parent,
+		batch: members.map((m) => ({
+			unit: m.id,
+			files: m.files,
+			changed: [...impl.changedPaths || [], ...(impl.outsideFiles || []).map((o) => o.path)]
+		}))
+	});
 	let parent;
 	let extra = "";
 	let head0;
@@ -5163,7 +5207,7 @@ Read the design ${u.design}, section ${u.section}, whole, and the entry of the u
 Edits that an earlier run left in this worktree are an earlier try of this unit (the role file says what to do with them).
 ${measureNote}${searchText(DIR)}
 ${specNotes[u.id] ? `The integration before this unit met conflicts between two designs and kept the behaviour of the base, so the other design's behaviour is missing or broken in the tree you start from: ${specNotes[u.id]}. Build the unit so that both designs hold; declare every path you change for it outside ${JSON.stringify(u.files)} in outsideFiles.\n` : ""}${rewound[u.id] ? `This unit is done again after a rewind: ${rewound[u.id]}. Its earlier work is saved in ${DIR}/rescued/ (rewind-${slug(u.id)}-*).\n` : ""}${restored}${given.length ? "Decisions and advice already given to you (follow them and do not ask a question that they answer again; continue the work from the files as you left them): " + JSON.stringify(given) : ""}
-Build the unit as the design says. ${P.standards.what} are in the submodules of ${REPO}/${P.standards.dir}; when one that you need is missing, list it in neededSpecs (path under ${P.standards.dir}/, url, reason) and go on. ${ENV(targetOf(line))}. Run ${P.formatCommands.join(" and ")} before you finish (a file of an earlier commit that a formatter changes is yours to leave: say so in outsideFiles), keep zero warnings, run the tests and checks of the files you touched and these commands: ${JSON.stringify(u.checks)}. Run no git command and start no agent. When the unit cannot be built in this worktree as it is (a unit it builds on is missing underneath, the lane has the wrong base), say why in blocked and stop: you cannot rebase the lane, and asking the same question again changes nothing. Never return no changed path without blocked, noChange or a question. Return noChange true, with the reason in noChangeReason, only when the unit needs no change at all, and only after you tried to make the problem happen in more than one way (an Opus agent audits that claim). Follow the design. When you build something in another way than the design says, declare it in designDeviations (what, the section, the reason, the evidence: a test that shows the same behaviour, a measurement of memory or speed, or why it is simpler); the decision agent accepts it or not. Declare every path outside ${JSON.stringify(u.files)} in outsideFiles with a one-line reason (a section of a design or a line of code). When the unit is built, write its commit message in "message": the planned title "${u.title}" (another only when the message rules that you read require it), then the body by those rules, and no trailer: the script adds them. When the design leaves something open and you cannot decide it by the design, the standards or the decision record, do not guess: put it in questions (the question, the context, the options) and stop; you are started again with the answer.
+Build the unit as the design says. ${P.standards.what} are in the submodules of ${REPO}/${P.standards.dir}; when one that you need is missing, list it in neededSpecs (path under ${P.standards.dir}/, url, reason) and go on. ${ENV(targetOf(line))}. Run ${P.formatCommands.join(" and ")} before you finish (a file of an earlier commit that a formatter changes is yours to leave: say so in outsideFiles), keep zero warnings, run the tests and checks of the files you touched and these commands: ${JSON.stringify(u.checks)}. Run no git command and start no agent. When the unit cannot be built in this worktree as it is (a unit it builds on is missing underneath, the lane has the wrong base), say why in blocked and stop: you cannot rebase the lane, and asking the same question again changes nothing. Never return no changed path without blocked, noChange or a question. Return noChange true, with the reason in noChangeReason, only when the unit needs no change at all, and only after you tried to make the problem happen in more than one way (an Opus agent audits that claim). Follow the design. When you build something in another way than the design says, declare it in designDeviations (what, the section, the reason, the evidence: a test that shows the same behaviour, a measurement of memory or speed, or why it is simpler); the decision agent accepts it or not. Declare every path outside ${JSON.stringify(u.files)} in outsideFiles with a one-line reason (a section of a design or a line of code). When the unit is built, write its commit message in "message": the planned title "${u.title}" (another only when the message rules that you read require it), then the body by those rules, and no trailer: the script adds them. When the design leaves something open and you cannot decide it by the design, the standards or the decision record, do not guess: put it in questions (the question, the context, the options) and stop; you are started again with the answer.${batch ? batchText(members, wtOf(line), TOOLS, modelTrailer(u)) : ""}
 ${u.kind === "commit" ? "" : "This unit commits nothing: " + (u.kind === "measure" ? "run its measurement and write the results where the design says." : "do the task of the unit.")}
 Final reply: the schema (the commands you ran with their exit codes).`, {
 						label: `impl ${u.id}`,
@@ -5295,7 +5339,7 @@ Final reply: the schema (the commands you ran with their exit codes).`, {
 			if (!res.halted) break;
 			const why = res.halted;
 			const given = [...carried, ...res.answers];
-			const c = await ask(why, head0, haltContinues < 2 ? ["continue", ...UNIT_CHOICES] : UNIT_CHOICES, `answers and advice given: ${JSON.stringify(given)}`, res.last ? `its last report: ${res.last.report}` : "");
+			const c = await ask(why, head0, haltContinues < 2 ? ["continue", ...unitChoices] : unitChoices, `answers and advice given: ${JSON.stringify(given)}`, res.last ? `its last report: ${res.last.report}` : "");
 			if (c.choice !== "continue") return endUnit(c, why, head0);
 			haltContinues++;
 			carried.push(...res.answers, {
@@ -5315,7 +5359,7 @@ Final reply: the schema (the commands you ran with their exit codes).`, {
 			const c = await ask(what, head0, [
 				"continue",
 				"partial",
-				...UNIT_CHOICES
+				...unitChoices
 			], `answers and advice given: ${JSON.stringify(answers)}`, lastImpl ? `its last report: ${lastImpl.report}` : "");
 			if (c.choice !== "continue" && c.choice !== "partial") return endUnit(c, what, head0);
 			if (c.choice === "partial") await leaveOutPart({
@@ -5368,7 +5412,12 @@ Final reply: the schema (the commands you ran with their exit codes).`, {
 			return endUnit(await ask(what, head0), what, head0);
 		}
 		parent = headBefore && isSha(headBefore.sha) ? headBefore.sha : "(unknown)";
-		if (impl.neededSpecs && impl.neededSpecs.length) {
+		if (batch && impl.neededSpecs && impl.neededSpecs.length) report.needsSpecs.push({
+			unit: u.id,
+			specs: impl.neededSpecs,
+			note: "a batch does not add standard repositories: its commits were made as they are"
+		});
+		else if (impl.neededSpecs && impl.neededSpecs.length) {
 			const sp = await call("sonnet", `Work in the worktree ${wtOf(line)} (branch lane/${input.version}/${line}). You are the committer. The implementer of unit ${u.id} needs these standard repositories as submodules: ${JSON.stringify(impl.neededSpecs)}. The model that wrote the content is ${TRAILER.sonnet}. ${readingText(readList("committer", u.id), u.id)}
 Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 hexadecimal digits).`, {
 				label: `specs ${u.id}`,
@@ -5397,8 +5446,22 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 		}
 		let why = "the implementer wrote no message";
 		let made = null;
-		if (String(impl.message ?? "").trim()) {
-			const trailer = (P.trailer ?? "Co-Authored-By: {model} <noreply@anthropic.com>").replace("{model}", TRAILER[u.model] || TRAILER.sonnet);
+		if (batch) {
+			const built = await unitCommit(`batch ${u.id}`, "Implement", `batch ${wtOf(line)}`, batchInput());
+			if (!built.ok || !built.sha) {
+				const what = `the commits of the batch ${u.batch} are not as the plan says: ${built.errors.join("; ")}`;
+				return endUnit(await ask(what, head0), what, head0);
+			}
+			made = {
+				ok: true,
+				sha: built.sha,
+				message: (built.units || []).map((x) => x.subject).join("; "),
+				headMoved: false,
+				deviations: impl.outsideFiles || [],
+				undeclared: []
+			};
+		} else if (String(impl.message ?? "").trim()) {
+			const trailer = modelTrailer(u);
 			const t = await unitCommit(`commit ${u.id}`, "Implement", `commit ${wtOf(line)}`, {
 				unit: u.id,
 				parent,
@@ -5464,8 +5527,8 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 			base: parent,
 			design: u.design,
 			declared: c.deviations,
-			diff: `the head commit of the lane, the commit of unit ${u.id} (git show HEAD; it was ${c.sha} before any fold)`,
-			where: `The commit under review is the head commit of the lane (unit ${u.id}). Fixups made for it are folded into it, so it stays the head.`
+			diff: batch ? `the ${members.length} commits ${parent}..HEAD of the lane, one for each of the units ${members.map((m) => m.id).join(", ")} (git log ${parent}..HEAD, then git show of each)` : `the head commit of the lane, the commit of unit ${u.id} (git show HEAD; it was ${c.sha} before any fold)`,
+			where: batch ? `The commits under review are the last ${members.length} commits of the lane (units ${members.map((m) => m.id).join(", ")}). Fixups made for a commit are folded into it, so they stay the last ones.` : `The commit under review is the head commit of the lane (unit ${u.id}). Fixups made for it are folded into it, so it stays the head.`
 		});
 	}
 	const uc = from === "record" ? { red: [] } : await checkLoop({
@@ -5560,13 +5623,15 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 		const what = `the fold of the fixes failed: ${!tip ? "the head of the lane could not be read" : !tip.ok ? "a fixup commit is at the head of the lane" : `the worktree is not clean: ${(tip.detail || []).join(", ")}`}`;
 		return endUnit(await ask(what, head0), what, head0);
 	}
-	const recordInput = {
+	const recordInput = batch ? batchInput() : {
 		unit: u.id,
 		parent,
 		files: u.files,
 		changed: [...impl.changedPaths || [], ...(impl.outsideFiles || []).map((o) => o.path)]
 	};
-	let k = await unitCommit(`record ${u.id}`, "Implement", `record ${wtOf(line)}`, recordInput);
+	const recordLabel = batch ? `batch ${u.id} record` : `record ${u.id}`;
+	const recordMode = batch ? "batch" : "record";
+	let k = await unitCommit(recordLabel, "Implement", `${recordMode} ${wtOf(line)}`, recordInput);
 	if (!k.ok) {
 		const event = k.truncated ? "truncated tree" : "failed unit record check";
 		const { v, said } = await recoverUntil((errors) => ({
@@ -5577,8 +5642,8 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 			phase: "Implement",
 			design: u.design,
 			what: `the record of the commit of ${u.id} on ${parent} failed: ${errors.join("; ")}`,
-			accepts: `HEAD is one commit on ${parent}, no fixup, that changes a path of ${JSON.stringify(u.files)} and deletes no path outside the unit; the worktree is clean.`
-		}), (_, again) => unitCommit(`record ${u.id} ${again}`, "Implement", `record ${wtOf(line)}`, recordInput), k);
+			accepts: batch ? `${parent}..HEAD are exactly one commit for each of the units ${members.map((m) => m.id).join(", ")}, in a row and in this order, none a fixup, each changing a path of its own files and deleting no path outside them; the worktree is clean.` : `HEAD is one commit on ${parent}, no fixup, that changes a path of ${JSON.stringify(u.files)} and deletes no path outside the unit; the worktree is clean.`
+		}), (_, again) => unitCommit(`${recordLabel} ${again}`, "Implement", `${recordMode} ${wtOf(line)}`, recordInput), k);
 		k = v;
 		if (!k.ok) {
 			report.failedUnits.push({
@@ -5591,6 +5656,25 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 				stopped: true
 			});
 		}
+	}
+	if (batch) {
+		const recs = members.map((m, i) => {
+			const x = (k.units || [])[i];
+			return {
+				unit: m.id,
+				lane,
+				sha: x?.new ?? k.sha,
+				subject: x?.subject,
+				extra: i ? "" : extra
+			};
+		});
+		for (const r of recs) report.commits.push({
+			unit: r.unit,
+			sha: r.sha,
+			message: r.subject ?? ""
+		});
+		for (const r of recs.slice(1)) setDone(r.unit, r);
+		return setDone(u.id, recs[0]);
 	}
 	const rec = {
 		unit: u.id,
@@ -5861,6 +5945,8 @@ async function runLine(lane, line, st) {
 		const u = next();
 		if (!u) break;
 		taken.add(u.id);
+		const batch = batchOf(u);
+		for (const m of batch.slice(1)) taken.add(m.id);
 		if (input.done && input.done[u.id] && records[u.id]) {
 			if (ONE_LANE && !st.broken && prAt[u.id]) {
 				const pr = prAt[u.id];
@@ -5911,10 +5997,10 @@ async function runLine(lane, line, st) {
 			continue;
 		}
 		let rewind = null;
-		running.add(u.id);
+		for (const m of batch) running.add(m.id);
 		try {
 			const rec = await unitSlot(() => runUnit(unitById[u.id] || u));
-			running.delete(u.id);
+			for (const m of batch) running.delete(m.id);
 			if (rec && rec.rewind) rewind = rec.rewind;
 			else if (rec && rec.replanned) {
 				report.failures.push({
@@ -5923,7 +6009,7 @@ async function runLine(lane, line, st) {
 					choice: rec.replanned,
 					reason: `its edits are saved in ${rec.saved}`
 				});
-				taken.delete(u.id);
+				for (const m of batch) taken.delete(m.id);
 				bump();
 			} else if (rec && rec.stopped) {
 				st.broken = u.id;
@@ -5954,7 +6040,7 @@ async function runLine(lane, line, st) {
 						choice: "recovery",
 						reason: `the edits are saved in ${saved}`
 					});
-					taken.delete(u.id);
+					for (const m of batch) taken.delete(m.id);
 					bump();
 				} else if (!rewind) {
 					report.failedUnits.push({
@@ -6001,7 +6087,7 @@ async function runLine(lane, line, st) {
 				}
 			}
 		} finally {
-			running.delete(u.id);
+			for (const m of batch) running.delete(m.id);
 			bump();
 		}
 		if (rewind) await rewindOrStop(u, rewind);
@@ -6013,7 +6099,8 @@ async function runLine(lane, line, st) {
 			low = !await rewindOrStop(u, rewindOf(e));
 		}
 		if (low && !st.broken) st.broken = u.id;
-		if (ONE_LANE && !st.broken && records[u.id] && prAt[u.id]) st.broken = await prStage(u, lane);
+		const tail = batch[batch.length - 1];
+		if (ONE_LANE && !st.broken && records[tail.id] && prAt[tail.id]) st.broken = await prStage(tail, lane);
 	}
 }
 async function schedule() {

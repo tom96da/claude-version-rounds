@@ -33,6 +33,8 @@ export interface Unit {
   measureRequests: string[];
   /** Whether the unit measures the bench, and how. */
   bench?: string;
+  /** The batch of its lane that one implementer builds in a row with the other units of it. */
+  batch?: string;
 }
 
 /** One PR of units.json. */

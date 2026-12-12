@@ -56,7 +56,7 @@ import {
   rewound,
   slug,
 } from "./state.ts";
-import { runUnit } from "./unit.ts";
+import { batchOf, runUnit } from "./unit.ts";
 
 /** A rewind that was refused, for the end report. */
 export interface RefusedRewind {
@@ -465,6 +465,9 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
     const u = next();
     if (!u) break;
     taken.add(u.id);
+    // the units of its batch are built with it
+    const batch = batchOf(u);
+    for (const m of batch.slice(1)) taken.add(m.id);
     if (args.done && args.done[u.id] && records[u.id]) {
       if (ONE_LANE && !st.broken && prAt[u.id]) {
         // a PR that an earlier run built and reviewed is taken as it is, as with several lanes (the
@@ -513,10 +516,10 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
       continue;
     }
     let rewind: Consulted | undefined | null = null;
-    running.add(u.id);
+    for (const m of batch) running.add(m.id);
     try {
       const rec = await unitSlot(() => runUnit(unitById[u.id] || u));
-      running.delete(u.id);
+      for (const m of batch) running.delete(m.id);
       if (rec && rec.rewind) rewind = rec.rewind;
       else if (rec && rec.replanned) {
         // the plan changed under the unit, so it or its parts start again where the plan puts them
@@ -526,7 +529,7 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
           choice: rec.replanned,
           reason: `its edits are saved in ${rec.saved}`,
         });
-        taken.delete(u.id);
+        for (const m of batch) taken.delete(m.id);
         bump();
       } else if (rec && rec.stopped) {
         st.broken = u.id;
@@ -562,7 +565,7 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
             choice: "recovery",
             reason: `the edits are saved in ${saved}`,
           });
-          taken.delete(u.id);
+          for (const m of batch) taken.delete(m.id);
           bump();
         } else if (!rewind) {
           report.failedUnits.push({ unit: u.id, reason: msg });
@@ -603,7 +606,7 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
         }
       }
     } finally {
-      running.delete(u.id);
+      for (const m of batch) running.delete(m.id);
       bump();
     }
     if (rewind) await rewindOrStop(u, rewind);
@@ -616,7 +619,11 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
       low = !(await rewindOrStop(u, rewindOf(e)));
     }
     if (low && !st.broken) st.broken = u.id;
-    if (ONE_LANE && !st.broken && records[u.id] && prAt[u.id]) st.broken = await prStage(u, lane);
+    // the PR stage runs after the last unit of the PR, which is the last unit of a batch when the PR
+    // ends with one
+    const tail = batch[batch.length - 1]!;
+    if (ONE_LANE && !st.broken && records[tail.id] && prAt[tail.id])
+      st.broken = await prStage(tail, lane);
   }
 }
 /**

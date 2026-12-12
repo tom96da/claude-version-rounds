@@ -20,6 +20,7 @@ import {
   way,
 } from "./facts.ts";
 import { DECIDED, PARENT0, consultAnswer, removeTemps, runImplement } from "./support.ts";
+import { batchTable } from "./tables.ts";
 
 afterAll(removeTemps);
 
@@ -333,6 +334,74 @@ test("a claim the reviewer could not measure is decided", async () => {
   });
   expectEveryImplementCheck(run);
   expect(labels(run).some((l) => l.startsWith("decide D-1"))).toBe(true);
+});
+
+describe("a batch of units that one implementer builds in a row", () => {
+  const batchRun = (rules: Rule[] = []) => runImplement({ table: batchTable(), rules });
+
+  test("is built by one implementer, reviewed once, and each unit gets its own record", async () => {
+    const run = await batchRun();
+    expectEveryImplementCheck(run);
+    const all = labels(run);
+    // one implementer, one review, one check of the commits, and the next unit after them
+    expect(all.filter((l) => /^impl L-[123]$/.test(l))).toEqual(["impl L-1"]);
+    expect(all.filter((l) => /^review L-[123] /.test(l))).toHaveLength(1);
+    expect(all).toContain("batch L-1");
+    expect(all.indexOf("impl L-4")).toBeGreaterThan(all.indexOf("batch L-1 record"));
+    // the tool that checks the commits gets every unit of the batch with its files, in order
+    const input = unitJson(callOf(run, "batch L-1")) as {
+      batch: { unit: string; files: string[] }[];
+    };
+    expect(input.batch.map((b) => [b.unit, b.files])).toEqual([
+      ["L-1", ["mods/c1/src/lib.rs"]],
+      ["L-2", ["mods/c2/src/lib.rs"]],
+      ["L-3", ["mods/c3/src/lib.rs"]],
+    ]);
+    // every unit is recorded with its own commit, which the PR then holds
+    const pr = (run.out?.prs ?? [])[0] as { commits: { unit: string; sha: string }[] } | undefined;
+    expect(pr?.commits.map((x) => [x.unit, x.sha])).toEqual([
+      ["L-1", "sha-L-1"],
+      ["L-2", "sha-L-2"],
+      // the last one is the head that the PR stage points the branch at
+      ["L-3", "sha-point"],
+    ]);
+    expect(run.out?.failedUnits).toEqual([]);
+  });
+
+  test("tells the implementer the units, in order, and the command that makes a commit", async () => {
+    const run = await batchRun();
+    const prompt = promptOf(run, "impl L-1");
+    expect(prompt).toContain("a batch of 3 commits that you build one after the other");
+    expect(prompt.indexOf('"unit":"L-1"')).toBeLessThan(prompt.indexOf('"unit":"L-2"'));
+    expect(prompt).toMatch(/unit-commit\.mjs commit \S+ <<'UNIT_JSON'/);
+    expect(prompt).toContain("Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>");
+  });
+
+  test("goes to the decision agent, without a plan change among the choices, when the commits are not as planned", async () => {
+    const run = await batchRun([
+      {
+        on: /^batch L-1$/,
+        reply: { ok: false, errors: ["holds 2 commits, the batch has 3 units"] },
+      },
+    ]);
+    const choices = callOf(run, "consult L-1")?.opts.schema?.properties?.["choice"]?.enum ?? [];
+    expect(choices).toEqual(expect.arrayContaining(["skip", "rewind", "stop"]));
+    for (const c of ["defer", "move", "split", "need"]) expect(choices).not.toContain(c);
+    expect(promptOf(run, "consult L-1")).toContain("holds 2 commits, the batch has 3 units");
+  });
+
+  test("ends with the first unit when it fails, and the other units end with it", async () => {
+    const run = await batchRun([
+      ...dead("impl L-1"),
+      { on: /^consult L-1/, reply: (c) => consultAnswer(c, { choice: "skip" }) },
+    ]);
+    const ended = (id: string) =>
+      [...(run.out?.failedUnits ?? []), ...(run.out?.blockedUnits ?? [])].some(
+        (x) => x.unit === id,
+      );
+    expect(ended("L-1")).toBe(true);
+    expect(labels(run).filter((l) => /^impl L-[23]$/.test(l))).toEqual([]);
+  });
 });
 
 describe("the commit of a unit", () => {

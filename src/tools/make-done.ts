@@ -27,6 +27,8 @@ interface Unit {
   kind: string;
   title?: string;
   branch?: string;
+  /** The batch of its lane that one implementer builds in a row. */
+  batch?: string;
   /** The paths the unit may change. */
   files?: string[];
 }
@@ -171,6 +173,17 @@ for (const u of table.units) {
   const tip = results.get(`tip ${u.id}`) as { ok?: boolean } | undefined;
   const checked = labelsOf.some((l) => l.startsWith(`checks ${u.id}-c`));
   finished.set(u.id, { subject, at: tip?.ok ? "record" : checked ? "checks" : "review" });
+}
+// a batch is recorded as a whole, by the record of the unit that started it: each of its units is
+// done then, with the subject that the record names. A batch that was not recorded is built again.
+for (const u of table.units) {
+  if (!u.batch) continue;
+  const rec = lastResult(`batch ${u.id} record`) as
+    | { ok?: boolean; units?: { unit?: string; subject?: string }[] }
+    | undefined;
+  if (rec?.ok)
+    for (const x of rec.units ?? [])
+      if (x.unit && x.subject && byId.has(x.unit)) finished.set(x.unit, { subject: x.subject });
 }
 // the units of an earlier resume
 const doneFile = flag("--done")[0];

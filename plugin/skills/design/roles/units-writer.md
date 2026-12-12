@@ -21,6 +21,15 @@ A unit is one commit, and a commit holds one reason for a change that the histor
 
 Fewer, whole units are better than many small ones: each unit costs a fixed set of agents (build, commit, review, checks).
 
+## Batches
+
+Units that follow each other in a lane, in one PR, can be built by one implementer in a row: give them one `batch` name. It saves the
+reading of the rules and of the design that each implementer, reviewer and fixer does at its start, and the review sees the commits
+together. Make a batch of the units of one piece of work that are close in the code (the commits that touch the same files or the
+same module), not of units that happen to follow each other. A batch cannot cross a fork or a join, cannot cross the end of a PR, and
+only its first unit may need a unit of another lane, since the lane is rebased before the batch starts. A batch that is too long for
+one implementer to hold in mind is split. A unit that stops the lane (it waits for another lane) ends the batch before it.
+
 ## What you own
 
 - **The units**: the id, the design and its section, the files that the unit touches, `needs` (the units whose code it needs),

@@ -77,6 +77,7 @@ for (const u of t.units) {
 	if (u.bench !== void 0 && !["baseline", "gate"].includes(u.bench)) err(`${u.id}: bench is not baseline or gate`);
 	if (!isStrs(u.measureRequests)) err(`${u.id}: measureRequests is not a list of ids`);
 	if (u.branch !== void 0 && !(isStr(u.branch) && /^[A-Za-z0-9_-]+$/.test(u.branch))) err(`${u.id}: branch is not a name of letters, digits, _ or -`);
+	if (u.batch !== void 0 && !(isStr(u.batch) && /^[A-Za-z0-9_-]+$/.test(u.batch))) err(`${u.id}: batch is not a name of letters, digits, _ or -`);
 }
 if (errors.length) {
 	console.log(JSON.stringify({
@@ -143,6 +144,35 @@ for (const u of t.units) {
 		if (other && other.lane === u.lane && list.indexOf(n) > list.indexOf(u.id)) err(`${u.id}: needs ${n}, which comes later in lane ${u.lane}`);
 	}
 }
+const batches = /* @__PURE__ */ new Map();
+for (const u of t.units) if (isStr(u.batch)) batches.set(u.batch, [...batches.get(u.batch) ?? [], u]);
+for (const [name, members] of batches) {
+	const lanes = [...new Set(members.map((m) => m.lane))];
+	if (lanes.length > 1) {
+		err(`batch ${name} has units of two lanes (${lanes.join(", ")})`);
+		continue;
+	}
+	const lane = lanes[0];
+	const list = laneIndex.get(lane);
+	const sorted = [...members].sort((x, y) => list.indexOf(x.id) - list.indexOf(y.id));
+	const from = list.indexOf(sorted[0].id);
+	const to = list.indexOf(sorted[sorted.length - 1].id);
+	for (const id of list.slice(from, to + 1)) if (!members.some((m) => m.id === id)) err(`batch ${name} is not in a row of lane ${lane}: ${id} comes between its units`);
+	for (const m of members) {
+		if (m.kind !== "commit") err(`${m.id} (batch ${name}) is not a commit unit: a batch builds commits only`);
+		if (m.branch !== void 0) err(`${m.id} (batch ${name}) is on a fork branch: a batch stays on the lane`);
+		if (m.bench !== void 0) err(`${m.id} (batch ${name}) has a bench: it is measured before its own review`);
+		if (m.measureRequests.length) err(`${m.id} (batch ${name}) has measure requests: they are answered before its own start`);
+	}
+	for (const m of sorted.slice(1)) for (const n of m.needs) {
+		const o = byId.get(n);
+		if (o && o.lane !== lane) err(`${m.id} (batch ${name}) needs ${n} of lane ${o.lane}: only the first unit of a batch gets the code of another lane, since the lane is rebased before a batch starts`);
+	}
+	const last = sorted[sorted.length - 1].id;
+	for (const v of t.units) if (v.batch !== name) {
+		for (const n of v.needs) if (members.some((m) => m.id === n) && n !== last) warnings.push(`${v.id} needs ${n}, which is in the middle of batch ${name}: it waits for the end of the batch`);
+	}
+}
 for (const u of t.units) for (const n of u.needs) {
 	const o = byId.get(n);
 	const k = o && branchOf(o);
@@ -203,6 +233,10 @@ for (const pr of t.prs) {
 	}
 }
 for (const u of t.units) if (u.kind === "commit" && !seen.has(u.id)) err(`commit unit ${u.id} is in no PR`);
+for (const [name, members] of batches) {
+	const prs = [...new Set(members.map((m) => seen.get(m.id)).filter((x) => x !== void 0))];
+	if (prs.length > 1) err(`batch ${name} is in two PRs (${prs.join(", ")}): a PR stage cannot run inside a batch`);
+}
 for (const [k, last] of lastOfBranch) {
 	const lane = byId.get(last).lane;
 	const join = t.units.find((u) => u.lane === lane && !branchOf(u) && u.needs.some((n) => byId.has(n) && branchOf(byId.get(n)) === k));

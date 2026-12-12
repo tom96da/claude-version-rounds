@@ -14,7 +14,7 @@ that command writes git (a tool of the workflow does).
 - A trailer `Round-Unit: <id>` in a commit message names the unit of the commit for the round. Keep it when you write the
   message again, copy or fold the commit, and do not report it as a finding. The round removes it at its end.
 - Then read the rules of your role (`roles/<role>.md` of this workflow) and the project rules named in the prompt.
-- Run no git write command, not even `git rm --cached`, except the roles whose rules say that they may (the committer, the
+- Run no git write command, not even `git rm --cached`, except the roles whose rules say that they may (the implementer of a batch, with the commit command that its prompt shows and nothing else; the committer, the
   integrator and the recovery agent).
 - Call no agent.
 - Verify every claim about existing code by reading it, and give the file and line. Say "unknown" when you did not find it.
