@@ -18,7 +18,7 @@ import {
 } from "./facts.ts";
 import { REPO, consultAnswer, removeTemps, runImplement } from "./support.ts";
 import type { Table } from "./support.ts";
-import { forkTable, oneLaneTable, unit } from "./tables.ts";
+import { forkTable, oneLaneTable, twoForkTable, unit } from "./tables.ts";
 
 afterAll(removeTemps);
 
@@ -554,6 +554,26 @@ describe("a lane that would stop goes to the recovery role first", () => {
     });
     expect(refused.out?.refusedOperations).toHaveLength(1);
     expect(refused.out?.stoppedLanes.map((l) => l.lane)).toContain("WA");
+  });
+
+  test("ends the round when the worktree of a fork is refused while its other fork is idle", async () => {
+    // L+x builds L-2 and has no unit left; L+y cannot get a worktree, so L-3 never has a record
+    const run = await runImplement({
+      table: twoForkTable(),
+      rules: [
+        { on: /^worktree L\+y$/, reply: { ok: false, note: "the path is taken" } },
+        {
+          on: /^guard recover L-3 worktree-not-made$/,
+          reply: { ok: false, errors: ["the branch feature/y was made outside the run"] },
+        },
+      ],
+    });
+    expect(run.out?.refusedOperations).toHaveLength(1);
+    expect(run.out?.stoppedLanes.map((l) => l.lane)).toContain("L");
+    // the units of the lane that cannot run are not left without a state
+    expect(run.out?.blockedUnits.map((b) => b.unit)).toEqual(
+      expect.arrayContaining(["L-4", "L-5"]),
+    );
   });
 
   test("works outside the checkout of the owner when it clears the way for a worktree", async () => {

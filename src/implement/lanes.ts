@@ -458,7 +458,8 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
               prevInLane[v.id].every((n) => records[n]) &&
               !held.has(lane) &&
               !waitsForPr(v))
-        : unitsOf(lane).every((x) => records[x.id]);
+        : // a line with no unit left ends with its lane, or at once when the lane stopped
+          st.broken || unitsOf(lane).every((x) => records[x.id]);
     });
     idle(false);
     const u = next();
@@ -483,7 +484,11 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
     if (!st.broken && line !== lane && !madeLines.has(line)) {
       const p = prevInLane[u.id][0];
       const base = (p && records[p] && records[p].sha) || baseOf[lane] || runBase();
-      const w = await sureWorktree(lane, line, base);
+      // a stop or a refusal inside its recovery stops this lane only; the end of the usage ends all
+      const w = await sureWorktree(lane, line, base).catch((e: unknown) => {
+        if (usageStop()) throw e;
+        return { ok: false, errors: [errText(e)] };
+      });
       if (w && w.ok) {
         madeLines.add(line);
         baseOf[line] = base;
@@ -497,7 +502,7 @@ export async function runLine(lane: string, line: string, st: LaneRun) {
         report.stoppedLanes.push({
           lane,
           unit: u.id,
-          reason: `the child worktree ${wtOf(line)} could not be made`,
+          reason: `the child worktree ${wtOf(line)} could not be made${"errors" in w && w.errors.length ? `: ${w.errors.join("; ")}` : ""}`,
         });
         st.broken = u.id;
       }
