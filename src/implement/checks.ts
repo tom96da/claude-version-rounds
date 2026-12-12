@@ -4,7 +4,7 @@
 import { call, run } from "#core";
 
 import { advise } from "./advice.ts";
-import { CHECK_ROUNDS, EXPECTED_STEPS, OUT, PINNED, REPO, REST_CPUS, TOOL } from "./config.ts";
+import { CHECK_ROUNDS, EXPECTED_STEPS, OUT, P, PINNED, REPO, REST_CPUS, TOOL } from "./config.ts";
 import { fixPass, settle } from "./fix.ts";
 import type { ReviewFinding } from "./fix.ts";
 import { heavy } from "./heavy.ts";
@@ -72,7 +72,11 @@ export function nextCheckSeq() {
  * @returns the steps, or null when the runner gave no answer
  */
 export async function checkSteps(label: string, only: string[] | null, site: CheckSite) {
-  const env = `BASE_REF=${site.base} ` + (only ? `ONLY="${only.join(" ")}" ` : "");
+  // the checks of a unit run the steps that the project names for a unit, a rerun only its failed
+  // ones; a PR and the whole version run them all
+  const scope =
+    only ?? (site.kind === "commit" && P.unitCheckSteps?.length ? P.unitCheckSteps : null);
+  const env = `BASE_REF=${site.base} ` + (scope ? `ONLY="${scope.join(" ")}" ` : "");
   const prompt = `Work in ${REPO}. First delete ${OUT}/${label}.out (rm -f), so that no old DONE line is left. Run the whole-repo checks of the worktree ${site.wt}${only ? " (only the steps " + only.join(", ") + ", a rerun; first wait 60 seconds with sleep 60, a failure may come from the machine)" : ""}: start \`${env}${PINNED ? `taskset -c ${REST_CPUS} ` : ""}bash ${TOOL.checks} ${site.wt} ${site.target} ${OUT} ${label}\` as a detached process that survives the end of your own turn (\`setsid nohup <the command> >/dev/null 2>&1 &\`). Then wait with \`for i in $(seq 1 27); do grep -q '^DONE' ${OUT}/${label}.out && break; sleep 20; done\`. When the line DONE has not come after the wait, return what the file holds. Return the whole text of ${OUT}/${label}.out, unchanged, as "summary". You judge nothing and edit nothing.`;
   const r = await heavy(() =>
     run("haiku", prompt, {
@@ -104,7 +108,7 @@ export async function checkSteps(label: string, only: string[] | null, site: Che
   for (const x of parsed)
     if (x.exit === 0 && x.warnings > 0)
       report.stepWarnings.push({ pr: site.id, step: x.step, lines: x.warnings });
-  const want = only || EXPECTED_STEPS;
+  const want = scope || EXPECTED_STEPS;
   const have = new Set(parsed.map((x) => x.step));
   const missing = want
     .filter((x) => !have.has(x))

@@ -128,6 +128,7 @@ key below; the design round reads `askKinds.design` and the limits.
 | `benchCpus`, `restCpus` | the cores of the bench and of every other heavy job, as lists for `taskset -c` |
 | `benchOutputs` | the files the bench build writes, in the order the bench run takes them |
 | `checkSteps` | the step ids the checks print; a step missing from a summary counts as failed |
+| `unitCheckSteps` | optional: the steps that the checks of a unit run (the script is called with `ONLY` set to them); a PR and the whole version run all of `checkSteps`. A unit then waits for the steps that it needs, and a step left to the PR fails there |
 | `tools` | the tools below |
 
 The settings above may be set here too.

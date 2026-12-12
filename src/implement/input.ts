@@ -96,6 +96,8 @@ export interface ImplementProject {
   tools: Record<string, string>;
   /** The steps the checks print. */
   checkSteps: string[];
+  /** The steps that the checks of a unit run (the whole repo checks of a PR run all); all when absent. */
+  unitCheckSteps?: string[];
   /** The kinds of fact an agent may ask the adviser for, by round. */
   askKinds: { design?: string[]; impl: string[] };
   /** The agents at once, of any role, unless the input sets it. */

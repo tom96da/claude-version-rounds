@@ -3496,7 +3496,8 @@ function nextCheckSeq() {
 	return ++checkSeq;
 }
 async function checkSteps(label, only, site) {
-	const env = `BASE_REF=${site.base} ` + (only ? `ONLY="${only.join(" ")}" ` : "");
+	const scope = only ?? (site.kind === "commit" && P.unitCheckSteps?.length ? P.unitCheckSteps : null);
+	const env = `BASE_REF=${site.base} ` + (scope ? `ONLY="${scope.join(" ")}" ` : "");
 	const prompt = `Work in ${REPO}. First delete ${OUT}/${label}.out (rm -f), so that no old DONE line is left. Run the whole-repo checks of the worktree ${site.wt}${only ? " (only the steps " + only.join(", ") + ", a rerun; first wait 60 seconds with sleep 60, a failure may come from the machine)" : ""}: start \`${env}${PINNED ? `taskset -c ${REST_CPUS} ` : ""}bash ${TOOL.checks} ${site.wt} ${site.target} ${OUT} ${label}\` as a detached process that survives the end of your own turn (\`setsid nohup <the command> >/dev/null 2>&1 &\`). Then wait with \`for i in $(seq 1 27); do grep -q '^DONE' ${OUT}/${label}.out && break; sleep 20; done\`. When the line DONE has not come after the wait, return what the file holds. Return the whole text of ${OUT}/${label}.out, unchanged, as "summary". You judge nothing and edit nothing.`;
 	const r = await heavy(() => run("haiku", prompt, {
 		label: `checks ${label}`,
@@ -3531,7 +3532,7 @@ async function checkSteps(label, only, site) {
 		step: x.step,
 		lines: x.warnings
 	});
-	const want = only || EXPECTED_STEPS;
+	const want = scope || EXPECTED_STEPS;
 	const have = new Set(parsed.map((x) => x.step));
 	const missing = want.filter((x) => !have.has(x)).map((x) => ({
 		step: x,

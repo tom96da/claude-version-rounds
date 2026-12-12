@@ -165,6 +165,40 @@ describe("a slower bench result", () => {
   });
 });
 
+describe("the checks of a unit with unitCheckSteps in the project file", () => {
+  const unitSteps = [STEPS[0] ?? "0", STEPS[1] ?? "1"];
+
+  test("run those steps only, and the checks of a PR run all of them", async () => {
+    const run = await runImplement({ project: { unitCheckSteps: unitSteps } });
+    expectEveryImplementCheck(run);
+    const prompts = run.calls.filter((c) => c.label.startsWith("checks "));
+    const ofUnit = prompts.filter((c) => /^checks [A-G]-\d+-c\d+$/.test(c.label));
+    const ofPr = prompts.filter((c) => /^checks PR\d+-c\d+$/.test(c.label));
+    expect(ofUnit.length).toBeGreaterThan(0);
+    expect(ofPr.length).toBeGreaterThan(0);
+    for (const c of ofUnit) expect(c.prompt).toContain(`ONLY="${unitSteps.join(" ")}"`);
+    for (const c of ofPr) expect(c.prompt).not.toContain("ONLY=");
+  });
+
+  test("count a step of the unit that the summary lacks as failed, and no other", async () => {
+    const run = await runImplement({
+      project: { unitCheckSteps: unitSteps },
+      rules: [
+        {
+          on: /^checks D-1-c1$/,
+          // the summary lacks the second step of the unit, and every step outside the unit
+          reply: { summary: `step ${unitSteps[0]} exit=0 warnings=0 : c\nDONE` },
+        },
+      ],
+    });
+    const missing = run.calls.some((c) => /^diagnose D-1-c1$/.test(c.label));
+    expect(missing).toBe(true);
+    const prompt = String(run.calls.find((c) => c.label === "diagnose D-1-c1")?.prompt);
+    expect(prompt).toContain(`"step":"${unitSteps[1]}"`);
+    for (const other of STEPS.slice(2)) expect(prompt).not.toContain(`"step":"${other}"`);
+  });
+});
+
 test("a step with warnings passes and is reported", async () => {
   const run = await runImplement({
     args: { hostFeatures: "other" },
