@@ -780,6 +780,10 @@ function settle(): never {
   }
   const failed = foldRange(base!);
   if (failed) errors.push(failed);
+  // the formatters ran before this tool, in the same command, and a failure is for an agent to see
+  const formatExit = process.env["FORMAT_EXIT"];
+  if (formatExit && formatExit !== "0")
+    errors.push(`the formatters failed with exit ${formatExit}`);
   const left = changedPaths();
   if (!failed && (left.tracked.length || left.created.length))
     errors.push(`paths are left: ${[...left.tracked, ...left.created].join(", ")}`);

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { askLoop, call, run } from "#core";
+import { askLoop, call } from "#core";
 import type { FromSchema } from "#core";
 
 import { advise } from "./advice.ts";
@@ -136,25 +136,6 @@ export const backupTagOf = (wt: string | undefined) =>
     ?.replace(/[^A-Za-z0-9-]+/g, "-") ?? "";
 
 /**
- * Runs the formatters of the project in a worktree.
- *
- * @param site - the worktree
- * @returns the reply of the runner, or null when it gave none
- */
-async function formatWorktree(site: SettleSite) {
-  return run(
-    "haiku",
-    `Work in the worktree ${site.wt}. ${site.target ? ENV(site.target) + ". " : ""}Run these commands there, in this order, and stop at the first that fails: ${P.formatCommands.join(" and ")}. Return ok true when they all exit 0, otherwise ok false with the output of the failing one as "note". Run no git command.`,
-    {
-      label: `format ${site.label}${site.tag ? " " + site.tag : ""}`,
-      role: "runner",
-      phase: site.phase,
-      schema: GIT_SCHEMA,
-    },
-  );
-}
-
-/**
  * Has a committer settle the uncommitted changes of a worktree.
  *
  * @param site - the worktree and its range
@@ -162,17 +143,24 @@ async function formatWorktree(site: SettleSite) {
  * @returns the reply of the committer, or null when it gave none
  */
 export async function settle(site: SettleSite, runFormat: boolean) {
-  // the formatters run first; what they change goes into the commits by the tool, and only a case
-  // that needs a decision (a new file, a conflict) goes to the committer
-  const formatted = runFormat ? await formatWorktree(site) : null;
-  const done = await unitCommit(`settle ${site.label}`, site.phase, `settle ${site.wt}`, {
-    base: site.base,
-    backup: `refs/rounds/${args.version}/backup/${backupTagOf(site.wt)}`,
-  });
-  if (done.ok)
-    return formatted && !formatted.ok
-      ? { ok: false, note: formatted.note, detail: [`the formatters failed: ${formatted.note}`] }
-      : { ok: true, note: "", detail: [] as string[] };
+  // what the formatters change goes into the commits by the tool, and only a case that needs a
+  // decision (a new file, a conflict, a formatter that failed) goes to the committer
+  // in one command of one runner: the formatters, whose exit code the tool reads, and the settle
+  const formatters = runFormat ? P.formatCommands.map((c) => `( ${c} )`).join(" && ") : "";
+  const before = formatters
+    ? `( cd '${site.wt}' && ${formatters} ) > /dev/null 2>&1; export FORMAT_EXIT=$?; `
+    : "";
+  const done = await unitCommit(
+    `settle ${site.label}`,
+    site.phase,
+    `settle ${site.wt}`,
+    {
+      base: site.base,
+      backup: `refs/rounds/${args.version}/backup/${backupTagOf(site.wt)}`,
+    },
+    before,
+  );
+  if (done.ok) return { ok: true, note: "", detail: [] as string[] };
   const r = await call("sonnet", settlePrompt(site, runFormat, done.errors.join("; ")), {
     label: `settle ${site.label} by agent`,
     role: "committer",

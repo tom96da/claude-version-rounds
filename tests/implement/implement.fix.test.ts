@@ -81,19 +81,18 @@ describe("the settling and the fixups of a fix pass", () => {
     scoreReason: "r",
   });
 
-  test("are made by a tool, after the formatters, and the committer is not asked", async () => {
+  test("are made by a tool in one command with the formatters, and the committer is not asked", async () => {
     const run = await runImplement({
       rules: [{ on: /^review D-1 sonnet 1$/, nth: 1, reply: finding }],
     });
     expectEveryImplementCheck(run);
     const all = labels(run);
-    // the formatters run on a runner before the tool settles
-    const formatted = all.findIndex((l) => l.startsWith("format D-1"));
-    expect(formatted).toBeGreaterThanOrEqual(0);
-    expect(all.findIndex((l, i) => i > formatted && l.startsWith("settle D-1"))).toBeGreaterThan(
-      formatted,
+    // the formatters run in the command of the tool, before it, and the exit code goes to the tool
+    expect(all.some((l) => l.startsWith("format "))).toBe(false);
+    const settleCmd = promptOf(run, "settle D-1");
+    expect(settleCmd).toMatch(
+      /\( cd '[^']+' && .*\) > \/dev\/null 2>&1; export FORMAT_EXIT=\$\?; node /,
     );
-    expect(promptOf(run, all[formatted] ?? "")).toContain("Run no git command");
     // the fixup carries the changes of the fixer by commit, and the backup reference
     const fixup = unitJson(callOf(run, "fixup D-1 sonnet1")) as {
       base: string;

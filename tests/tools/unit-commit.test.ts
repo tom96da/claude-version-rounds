@@ -792,3 +792,26 @@ test("commit does not repeat a trailer that the message has", async () => {
   expect(body.match(/Round-Unit/g)).toHaveLength(1);
   expect(body.match(/Co-Authored-By/g)).toHaveLength(1);
 });
+
+test("settle fails when the formatters before it failed, after it settled what they left", async () => {
+  const { d, g, base, edit } = await folded();
+  await edit("u/1.txt", "formatted\n");
+  const out = JSON.parse(
+    (() => {
+      try {
+        return execFileSync("node", [TOOL, "settle", d], {
+          input: JSON.stringify({ base }),
+          encoding: "utf8",
+          env: { ...process.env, FORMAT_EXIT: "2" },
+        });
+      } catch (e) {
+        return (e as { stdout: string }).stdout;
+      }
+    })(),
+  );
+  expect(out.ok).toBe(false);
+  expect(out.errors.join()).toMatch(/the formatters failed with exit 2/);
+  // what the formatters left is in its commit all the same
+  expect(g("status", "--porcelain")).toBe("");
+  expect(g("show", "HEAD~2:u/1.txt")).toBe("formatted");
+});

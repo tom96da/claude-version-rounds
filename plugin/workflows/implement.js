@@ -2708,8 +2708,8 @@ const decide = createDecider({
 });
 
 // src/implement/runner.ts
-async function unitCommit(label, phase, cmd, input) {
-	return await runTool(label, `node ${TOOLS}/unit-commit.mjs ${cmd}${stdin("UNIT_JSON", input)}`, UNIT_TOOL_SCHEMA, phase) ?? {
+async function unitCommit(label, phase, cmd, input, before = "") {
+	return await runTool(label, `${before}node ${TOOLS}/unit-commit.mjs ${cmd}${stdin("UNIT_JSON", input)}`, UNIT_TOOL_SCHEMA, phase) ?? {
 		ok: false,
 		notRun: true,
 		errors: ["the runner of unit-commit.mjs gave no answer"]
@@ -3032,25 +3032,14 @@ ${foldText({
 Final reply: ok, and the remaining paths in "detail".`;
 }
 const backupTagOf = (wt) => (wt || "").split("/").pop()?.replace(/[^A-Za-z0-9-]+/g, "-") ?? "";
-async function formatWorktree(site) {
-	return run("haiku", `Work in the worktree ${site.wt}. ${site.target ? ENV(site.target) + ". " : ""}Run these commands there, in this order, and stop at the first that fails: ${P.formatCommands.join(" and ")}. Return ok true when they all exit 0, otherwise ok false with the output of the failing one as "note". Run no git command.`, {
-		label: `format ${site.label}${site.tag ? " " + site.tag : ""}`,
-		role: "runner",
-		phase: site.phase,
-		schema: GIT_SCHEMA
-	});
-}
 async function settle(site, runFormat) {
-	const formatted = runFormat ? await formatWorktree(site) : null;
+	const formatters = runFormat ? P.formatCommands.map((c) => `( ${c} )`).join(" && ") : "";
+	const before = formatters ? `( cd '${site.wt}' && ${formatters} ) > /dev/null 2>&1; export FORMAT_EXIT=$?; ` : "";
 	const done = await unitCommit(`settle ${site.label}`, site.phase, `settle ${site.wt}`, {
 		base: site.base,
 		backup: `refs/rounds/${input.version}/backup/${backupTagOf(site.wt)}`
-	});
-	if (done.ok) return formatted && !formatted.ok ? {
-		ok: false,
-		note: formatted.note,
-		detail: [`the formatters failed: ${formatted.note}`]
-	} : {
+	}, before);
+	if (done.ok) return {
 		ok: true,
 		note: "",
 		detail: []

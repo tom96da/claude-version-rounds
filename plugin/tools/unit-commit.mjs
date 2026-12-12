@@ -510,6 +510,8 @@ function settle() {
 	}
 	const failed = foldRange(base);
 	if (failed) errors.push(failed);
+	const formatExit = process.env["FORMAT_EXIT"];
+	if (formatExit && formatExit !== "0") errors.push(`the formatters failed with exit ${formatExit}`);
 	const left = changedPaths();
 	if (!failed && (left.tracked.length || left.created.length)) errors.push(`paths are left: ${[...left.tracked, ...left.created].join(", ")}`);
 	out({

@@ -176,8 +176,8 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
       // the fallback of a settle or a fixup is an agent that the scenario answers
       when: (c) => !/ by agent( retry)?$/.test(c.label),
       reply: async (c) => {
-        const cmd = c.prompt
-          .slice(c.prompt.indexOf("\nnode ") + 1)
+        // the tool, without the formatters that may come before it in the command
+        const cmd = (/(?:\n|; )(node \S+\.mjs [\s\S]*)$/.exec(c.prompt)?.[1] ?? "")
           .replace(`"repo":"${args.root}"`, `"repo":"${lane.wt}"`)
           .replace(` guard ${args.root} <<`, ` guard ${lane.wt} <<`);
         // an add-on commit at the tip, which the record of L-4 then finds above the unit's commit

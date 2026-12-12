@@ -19,6 +19,7 @@ export type CleanOutput = FromSchema<typeof CLEAN_TOOL_SCHEMA>;
  * @param phase - the phase of the caller
  * @param cmd - the mode and its arguments
  * @param input - the input of the mode
+ * @param before - shell commands that run before the tool, in the same command
  * @returns the JSON of the tool, or `notRun` true when the runner gave no answer
  */
 export async function unitCommit(
@@ -26,10 +27,11 @@ export async function unitCommit(
   phase: string | undefined,
   cmd: string,
   input: unknown,
+  before = "",
 ): Promise<UnitToolOutput> {
   const v = await runTool(
     label,
-    `node ${TOOLS}/unit-commit.mjs ${cmd}${stdin("UNIT_JSON", input)}`,
+    `${before}node ${TOOLS}/unit-commit.mjs ${cmd}${stdin("UNIT_JSON", input)}`,
     UNIT_TOOL_SCHEMA,
     phase,
   );
