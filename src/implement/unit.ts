@@ -1014,7 +1014,16 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
     // the formatter or the fixer left changes, and each change goes into the commit that last
     // touched its path
     await settle(
-      { wt: wtOf(line), base: parent, label: u.id, phase: "Implement", tag: "tip", fb: u.id, lane },
+      {
+        wt: wtOf(line),
+        base: parent,
+        label: u.id,
+        phase: "Implement",
+        tag: "tip",
+        target: targetOf(line),
+        fb: u.id,
+        lane,
+      },
       false,
     );
     tip = await run("haiku", tipPrompt, {

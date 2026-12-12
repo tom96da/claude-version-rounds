@@ -563,3 +563,126 @@ test("verify refuses commits of the line out of order, and a moved head with non
   g("reset", "-q", "--hard", o2);
   expect(verify({ units: [], contains: [], head: o2 }).ok).toBe(true);
 });
+
+/** Three commits that each touch a file of their own, the lane being checked out. */
+const folded = async () => {
+  const r = await repo();
+  const base = r.g("rev-parse", "HEAD");
+  const c1 = await r.commit("u1\n\nRound-Unit: U1", ["u/1.txt"]);
+  const c2 = await r.commit("u2\n\nRound-Unit: U2", ["u/2.txt"]);
+  const c3 = await r.commit("u3\n\nRound-Unit: U3", ["u/3.txt"]);
+  const edit = (f: string, text: string) => writeFile(path.join(r.d, f), text);
+  const log = () => r.g("log", "--reverse", "--format=%s", `${base}..HEAD`).split("\n");
+  return { ...r, base, c1, c2, c3, edit, log };
+};
+
+test("settle puts each changed path into the commit that touched it last, and folds", async () => {
+  const { d, g, base, c3, edit, log } = await folded();
+  await edit("u/1.txt", "one, formatted\n");
+  await edit("u/3.txt", "three, formatted\n");
+  const r = tool(["settle", d], { base, backup: "refs/rounds/v/backup/L" });
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(r.folded).toBe(true);
+  // three commits as before, the trailers kept, nothing left to commit
+  expect(log()).toEqual(["u1", "u2", "u3"]);
+  expect(
+    g("log", "--format=%(trailers:key=Round-Unit,valueonly)", `${base}..HEAD`).replace(/\n+/g, ","),
+  ).toBe("U3,U2,U1");
+  expect(g("status", "--porcelain")).toBe("");
+  expect(g("show", "HEAD~2:u/1.txt")).toBe("one, formatted");
+  expect(g("show", "HEAD:u/3.txt")).toBe("three, formatted");
+  expect(g("rev-parse", "refs/rounds/v/backup/L")).toBe(c3);
+});
+
+test("settle with nothing changed and no fixup commit does nothing", async () => {
+  const { d, g, base } = await folded();
+  const head = g("rev-parse", "HEAD");
+  const r = tool(["settle", d], { base });
+  expect(r.ok).toBe(true);
+  expect(r.folded).toBe(false);
+  expect(g("rev-parse", "HEAD")).toBe(head);
+});
+
+test("fixup puts the changes of a fixer into the commits it names, and a path the fixer leaves goes by its last commit", async () => {
+  const { d, g, base, c1, c2, edit, log } = await folded();
+  await edit("u/1.txt", "fix for one\n");
+  await edit("u/2.txt", "fix for two\n");
+  await edit("u/3.txt", "left over\n");
+  const r = tool(["fixup", d], {
+    base,
+    changes: [
+      { commit: c1, paths: ["u/1.txt"] },
+      { commit: c2, paths: ["u/2.txt"] },
+    ],
+  });
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(log()).toEqual(["u1", "u2", "u3"]);
+  expect(g("show", "HEAD~2:u/1.txt")).toBe("fix for one");
+  expect(g("show", "HEAD~1:u/2.txt")).toBe("fix for two");
+  expect(g("show", "HEAD:u/3.txt")).toBe("left over");
+});
+
+test("fixup takes a commit outside the range as the commit that touched the path last", async () => {
+  const { d, g, base, edit, log } = await folded();
+  const outside = g("rev-parse", `${base}`);
+  await edit("u/2.txt", "fix\n");
+  const r = tool(["fixup", d], { base, changes: [{ commit: outside, paths: ["u/2.txt"] }] });
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(log()).toEqual(["u1", "u2", "u3"]);
+  expect(g("show", "HEAD~1:u/2.txt")).toBe("fix");
+});
+
+test("fixup refuses a path that two commits claim, and commits nothing", async () => {
+  const { d, g, base, c1, c2, edit } = await folded();
+  await edit("u/1.txt", "x\n");
+  const head = g("rev-parse", "HEAD");
+  const r = tool(["fixup", d], {
+    base,
+    changes: [
+      { commit: c1, paths: ["u/1.txt"] },
+      { commit: c2, paths: ["u/1.txt"] },
+    ],
+  });
+  expect(r.ok).toBe(false);
+  expect(r.errors.join()).toMatch(/u\/1\.txt is claimed by two commits/);
+  expect(g("rev-parse", "HEAD")).toBe(head);
+  expect(g("status", "--porcelain")).toBe("M u/1.txt");
+});
+
+test("settle refuses a new file that nobody named, and commits nothing", async () => {
+  const { d, g, base, edit } = await folded();
+  await edit("u/1.txt", "x\n");
+  await edit("u/new.txt", "new\n");
+  const head = g("rev-parse", "HEAD");
+  const r = tool(["settle", d], { base });
+  expect(r.ok).toBe(false);
+  expect(r.errors.join()).toMatch(/u\/new\.txt is a new file/);
+  expect(g("rev-parse", "HEAD")).toBe(head);
+});
+
+test("fixup takes a new file that an entry names", async () => {
+  const { d, g, base, c2, edit, log } = await folded();
+  await edit("u/test.txt", "a test\n");
+  const r = tool(["fixup", d], { base, changes: [{ commit: c2, paths: ["u/test.txt"] }] });
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(log()).toEqual(["u1", "u2", "u3"]);
+  expect(g("show", "HEAD~1:u/test.txt")).toBe("a test");
+});
+
+test("a fold that conflicts leaves the fixup commits, as they were, for an agent", async () => {
+  const { d, g, base, c1, c2, c3, edit } = await folded();
+  // the third commit changes what the second one wrote, so a fix of the second one conflicts
+  await edit("u/2.txt", "u3 changed it\n");
+  g("add", ".");
+  g("commit", "-qm", "u3b\n\nRound-Unit: U3");
+  await edit("u/2.txt", "a fix of the second commit\n");
+  const head = g("rev-parse", "HEAD");
+  const r = tool(["fixup", d], { base, changes: [{ commit: c2, paths: ["u/2.txt"] }] });
+  expect(r.ok).toBe(false);
+  expect(r.errors.join()).toMatch(/the fold conflicts/);
+  // no rebase is left in progress, and the work is in the fixup commit
+  expect(g("status", "--porcelain")).toBe("");
+  expect(g("log", "-1", "--format=%s")).toMatch(/^fixup! u2/);
+  expect(g("rev-parse", "HEAD~1")).toBe(head);
+  expect(c1).not.toBe(c3);
+});

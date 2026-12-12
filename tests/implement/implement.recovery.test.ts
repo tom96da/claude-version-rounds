@@ -85,11 +85,17 @@ describe("an agent that gives no answer twice brings the recovery role", () => {
   });
 
   const cases: Array<[string, string, Rule[]]> = [
-    ["the committer of a settle", "settle D-1", []],
+    // the tool is tried first, and the committer is called for what it could not do
+    [
+      "the committer of a settle",
+      "settle D-1 by agent",
+      [{ on: /^settle D-1$/, reply: { ok: false, errors: ["a new file that nobody named"] } }],
+    ],
     [
       "the committer of a fixup",
-      "fixup D-1 sonnet1",
+      "fixup D-1 sonnet1 by agent",
       [
+        { on: /^fixup D-1 sonnet1$/, reply: { ok: false, errors: ["the fold conflicts"] } },
         {
           on: /^review D-1 sonnet 1$/,
           reply: reviewed({

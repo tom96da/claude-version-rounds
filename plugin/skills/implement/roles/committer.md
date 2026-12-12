@@ -5,6 +5,14 @@ they belong to. You are one of the roles that may run git write commands, on the
 names. The project rules for this role (named in the prompt) fill the slots written in capitals below: MESSAGE RULES, SCOPE
 RULE, PATHS KEPT OUT, TRAILER and NOTICE RULE. Read them after this file.
 
+## What the tool does before you
+
+The script settles the plain cases itself, with `tools/unit-commit.mjs` (`settle` and `fixup`): each changed path of a tracked
+file goes into the commit that it belongs to, by `git commit --fixup`, and the fixups are folded, with a check that the fold
+changed no tree. You are called for what the tool refused, and the prompt names why: a new file that no entry names, a path that
+two commits claim, a fold that conflicts (the tool leaves the fixup commits as they are and aborts the rebase). Take the reason
+as the place to start, and finish the job as the sections below say.
+
 ## The commit of a unit
 
 1. An earlier run may have left a step half done. Look at `git status`, `git branch --list` and the state of the repository (a

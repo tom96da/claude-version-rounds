@@ -159,7 +159,9 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
     },
     {
       // the runners run their tools for real, on the repository of the lane
-      on: /^(record|point|clean|history|guard|remap|strip|verify) /,
+      on: /^(record|point|clean|history|guard|remap|strip|verify|settle|fixup) /,
+      // the fallback of a settle or a fixup is an agent that the scenario answers
+      when: (c) => !/ by agent( retry)?$/.test(c.label),
       reply: async (c) => {
         const cmd = c.prompt
           .slice(c.prompt.indexOf("\nnode ") + 1)
@@ -581,6 +583,60 @@ test("a round that built no PR does not name a branch to strip", async () => {
   expect(run.out?.prs.some((p) => p.integrated)).toBe(false);
   expect(marks?.removed).toBe(false);
   expect(marks?.note).not.toContain("unit-commit.mjs strip");
+});
+
+describe("the fixes of a review", () => {
+  const finding = reviewed({
+    id: "F1",
+    kind: "finding",
+    content: "a bug",
+    evidence: "e",
+    commit: "HEAD",
+    score: 3,
+    scoreReason: "r",
+  });
+
+  test("are folded into the commit that they belong to by the tool, with no committer", async () => {
+    const { run, lane, prs } = await runLane((ctx, l) => [
+      { on: /^review L-2 sonnet 1$/, nth: 1, reply: finding },
+      {
+        on: /^fix L-2 sonnet1 0$/,
+        reply: async () => {
+          const file = ctx.table.units.find((u) => u.id === "L-2")?.files[0] ?? "";
+          await l.git(`echo 'the fix' >> ${file}`, l.wtFor("L-2"));
+          return {
+            resolutions: [
+              {
+                id: "F1",
+                resolution: "fixed",
+                productionChanged: true,
+                speed: false,
+                evidence: "ok",
+              },
+            ],
+            changesByCommit: [{ commit: "HEAD", paths: [file] }],
+            outsideFiles: [],
+            questions: [],
+          };
+        },
+      },
+    ]);
+    expectOneLane(run);
+    expect(prs).toBe("P1:true,P2:true,P3:true");
+    // the fix is in the commit of L-2, and no commit was added or left as a fixup
+    const subjects = await lane.git("git log --reverse --format=%s main..feature/m-p1");
+    expect(subjects).not.toMatch(/fixup!/);
+    expect(subjects.split("\n")).toEqual(
+      expect.arrayContaining(["refactor(node): step 1", "refactor(node): step 2"]),
+    );
+    const file = (await lane.git("git ls-tree -r --name-only feature/m-p1")).includes("mods/c2")
+      ? "mods/c2/src/lib.rs"
+      : "";
+    expect(await lane.git(`git show feature/m-p1:${file}`)).toContain("the fix");
+    // the tool did it: the committer agent was not asked
+    expect(labels(run).filter((l) => / by agent( retry)?$/.test(l))).toEqual([]);
+    expect(run.out?.unresolved.filter((u) => u.id === "(fold)")).toEqual([]);
+  });
 });
 
 describe("a stage that rewords the title of a recorded commit", () => {

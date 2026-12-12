@@ -27,7 +27,7 @@ input can be chosen.
 | Role | Model |
 | --- | --- |
 | `implementer` | the `model` of the unit in `units.json`, `sonnet` or `haiku` (input) |
-| `fixer`, `committer`, `diagnoser`, `measurer` | Sonnet |
+| `fixer`, `committer`, `diagnoser`, `measurer` | Sonnet; the committer is called for a commit and for what the settle and fixup tools refuse |
 | `reviewer` of a unit, a join or a rebase | Sonnet |
 | `reviewer` of a PR | Opus, and Opus once more when the first review had 3 or more heavy findings; then Sonnet confirms |
 | `reviewer` that audits a unit said to need no change | Opus |

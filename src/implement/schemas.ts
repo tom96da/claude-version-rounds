@@ -219,6 +219,8 @@ export const UNIT_TOOL_SCHEMA = toolSchema({
   below: STR,
   head: STR,
   holds: STRS,
+  folded: { type: "boolean" },
+  detail: STRS,
   branch: STR,
   movedFrom: STR,
   snapshot: {

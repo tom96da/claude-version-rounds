@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { askLoop, call } from "#core";
+import { askLoop, call, run } from "#core";
 import type { FromSchema } from "#core";
 
 import { advise } from "./advice.ts";
@@ -12,6 +12,7 @@ import { heavy } from "./heavy.ts";
 import { args } from "./input.ts";
 import { readList, readingText } from "./reading.ts";
 import { leaveOutPart, rescue, twoFailures } from "./recovery.ts";
+import { unitCommit } from "./runner.ts";
 import { CHOICES, FIX_SCHEMA, GIT_SCHEMA } from "./schemas.ts";
 import { report } from "./state.ts";
 
@@ -58,6 +59,8 @@ export interface SettleSite {
   lane?: string;
   /** What the fold also has to keep. */
   foldNote?: string;
+  /** The build directory of the formatters, when the place has one. */
+  target?: string;
 }
 
 /** A place where findings are fixed. */
@@ -107,9 +110,9 @@ ${foldText(ctx)}
 Final reply: ok, a note, and in detail the new sha of every commit that was changed.`;
 }
 
-export function settlePrompt(site: SettleSite, runFormat: boolean) {
+export function settlePrompt(site: SettleSite, runFormat: boolean, hint = "") {
   return `Work in the worktree ${site.wt}. You are the committer. ${readingText(readList("committer", site.fb), site.fb)}
-The job: settling the uncommitted changes in the range ${site.base}..HEAD${runFormat ? `, after the formatters ${P.formatCommands.join(" and ")}` : ""}.
+The job: settling the uncommitted changes in the range ${site.base}..HEAD${runFormat ? `, after the formatters ${P.formatCommands.join(" and ")}` : ""}.${hint ? `\nThe tool that settles the plain cases could not do it here: ${hint}` : ""}
 ${foldText({
   ...site,
   backupTag: (site.wt || "")
@@ -121,6 +124,37 @@ Final reply: ok, and the remaining paths in "detail".`;
 }
 
 /**
+ * The name of the backup reference of a lane, from its worktree.
+ *
+ * @param wt - the worktree
+ * @returns the name
+ */
+export const backupTagOf = (wt: string | undefined) =>
+  (wt || "")
+    .split("/")
+    .pop()
+    ?.replace(/[^A-Za-z0-9-]+/g, "-") ?? "";
+
+/**
+ * Runs the formatters of the project in a worktree.
+ *
+ * @param site - the worktree
+ * @returns the reply of the runner, or null when it gave none
+ */
+async function formatWorktree(site: SettleSite) {
+  return run(
+    "haiku",
+    `Work in the worktree ${site.wt}. ${site.target ? ENV(site.target) + ". " : ""}Run these commands there, in this order, and stop at the first that fails: ${P.formatCommands.join(" and ")}. Return ok true when they all exit 0, otherwise ok false with the output of the failing one as "note". Run no git command.`,
+    {
+      label: `format ${site.label}${site.tag ? " " + site.tag : ""}`,
+      role: "runner",
+      phase: site.phase,
+      schema: GIT_SCHEMA,
+    },
+  );
+}
+
+/**
  * Has a committer settle the uncommitted changes of a worktree.
  *
  * @param site - the worktree and its range
@@ -128,8 +162,19 @@ Final reply: ok, and the remaining paths in "detail".`;
  * @returns the reply of the committer, or null when it gave none
  */
 export async function settle(site: SettleSite, runFormat: boolean) {
-  const r = await call("sonnet", settlePrompt(site, runFormat), {
-    label: `settle ${site.label}`,
+  // the formatters run first; what they change goes into the commits by the tool, and only a case
+  // that needs a decision (a new file, a conflict) goes to the committer
+  const formatted = runFormat ? await formatWorktree(site) : null;
+  const done = await unitCommit(`settle ${site.label}`, site.phase, `settle ${site.wt}`, {
+    base: site.base,
+    backup: `refs/rounds/${args.version}/backup/${backupTagOf(site.wt)}`,
+  });
+  if (done.ok)
+    return formatted && !formatted.ok
+      ? { ok: false, note: formatted.note, detail: [`the formatters failed: ${formatted.note}`] }
+      : { ok: true, note: "", detail: [] as string[] };
+  const r = await call("sonnet", settlePrompt(site, runFormat, done.errors.join("; ")), {
+    label: `settle ${site.label} by agent`,
     role: "committer",
     schema: GIT_SCHEMA,
     reads: readList("committer", site.fb),
@@ -280,6 +325,7 @@ export async function runFixer(
       label: ctx.label,
       phase: ctx.phase,
       tag: "kept",
+      target: ctx.target,
       fb: ctx.fb,
       lane: ctx.lane,
     },
@@ -414,26 +460,31 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
       });
   }
   if (changes.length) {
-    const g = await call(
-      "sonnet",
-      fixupPrompt(
-        {
-          ...ctx,
-          backupTag: (ctx.wt || "")
-            .split("/")
-            .pop()
-            ?.replace(/[^A-Za-z0-9-]+/g, "-"),
-        },
-        changes,
-      ),
+    const site = { ...ctx, backupTag: backupTagOf(ctx.wt) };
+    // the tool makes the fixups and folds them; a case that needs a decision goes to the committer
+    const done = await unitCommit(
+      `fixup ${ctx.label} ${ctx.tag || ""}`,
+      ctx.phase,
+      `fixup ${ctx.wt}`,
       {
-        reads: readList("committer", ctx.fb),
-        scope: ctx.fb,
-        label: `fixup ${ctx.label} ${ctx.tag || ""}`,
-        role: "committer",
-        schema: GIT_SCHEMA,
+        base: ctx.base,
+        backup: `refs/rounds/${args.version}/backup/${site.backupTag}`,
+        changes,
       },
     );
+    const g = done.ok
+      ? { ok: true, note: "" }
+      : await call(
+          "sonnet",
+          `${fixupPrompt(site, changes)}\nThe tool that makes the plain fixups could not do it here: ${done.errors.join("; ")}`,
+          {
+            reads: readList("committer", ctx.fb),
+            scope: ctx.fb,
+            label: `fixup ${ctx.label} ${ctx.tag || ""} by agent`,
+            role: "committer",
+            schema: GIT_SCHEMA,
+          },
+        );
     if (!g)
       await twoFailures({
         unit: ctx.fb,

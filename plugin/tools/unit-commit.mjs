@@ -55,7 +55,9 @@ if (!wt || ![
 	"history",
 	"guard",
 	"strip",
-	"verify"
+	"verify",
+	"fixup",
+	"settle"
 ].includes(mode ?? "") || [
 	"point",
 	"strip",
@@ -366,12 +368,162 @@ function strip() {
 	const moved = rewrite(below, head, (_, m) => unmarked(m), [branch, ...a.branches || []]);
 	out({ moved: Object.fromEntries(moved) });
 }
+function changedPaths() {
+	const raw = execFileSync("git", [
+		"-C",
+		wt,
+		"status",
+		"--porcelain=v1",
+		"-z",
+		"--no-renames",
+		"--ignore-submodules=all",
+		"--untracked-files=all"
+	], { encoding: "utf8" });
+	const tracked = [];
+	const created = [];
+	const unmerged = [];
+	for (const entry of raw.split("\0").filter(Boolean)) {
+		const code = entry.slice(0, 2);
+		const file = entry.slice(3);
+		if (code === "??") created.push(file);
+		else if (/U/.test(code) || code === "AA" || code === "DD") unmerged.push(file);
+		else tracked.push(file);
+	}
+	return {
+		tracked,
+		created,
+		unmerged
+	};
+}
+const gitLiteral = (...args) => execFileSync("git", [
+	"-C",
+	wt,
+	...args
+], {
+	encoding: "utf8",
+	env: {
+		...process.env,
+		GIT_LITERAL_PATHSPECS: "1"
+	},
+	stdio: [
+		"ignore",
+		"pipe",
+		"pipe"
+	]
+}).trimEnd();
+function foldRange(base) {
+	const FIXUP = /^(fixup|squash)! /;
+	const left = () => git("log", "--format=%s", `${base}..HEAD`).split("\n").filter((s) => FIXUP.test(s));
+	if (!left().length) return null;
+	const pre = git("rev-parse", "HEAD");
+	const env = {
+		...process.env,
+		GIT_SEQUENCE_EDITOR: "true",
+		GIT_EDITOR: "true"
+	};
+	const rebase = (more) => {
+		try {
+			execFileSync("git", [
+				"-C",
+				wt,
+				"rebase",
+				"-i",
+				"--autosquash",
+				...more,
+				base
+			], {
+				env,
+				stdio: [
+					"ignore",
+					"pipe",
+					"pipe"
+				]
+			});
+			return null;
+		} catch (e) {
+			tryGit("rebase", "--abort");
+			return String(e.stderr ?? e).trim();
+		}
+	};
+	let failed = rebase([]);
+	if (!failed && left().length) failed = rebase(["--force-rebase"]);
+	if (!failed && left().length) failed = "a fixup commit is left after the fold";
+	if (failed) {
+		tryGit("reset", "--hard", pre);
+		return `the fold conflicts or stalls: ${failed.split("\n").slice(-3).join(" ")}`;
+	}
+	if (git("rev-parse", "HEAD^{tree}") !== git("rev-parse", `${pre}^{tree}`)) {
+		git("reset", "--hard", pre);
+		return "the fold changed the tree, so the head is as it was before the fold";
+	}
+	return null;
+}
+function settle() {
+	const base = tryGit("rev-parse", "--verify", `${a.base}^{commit}`);
+	if (!base) {
+		errors.push(`the base ${a.base} is not a commit`);
+		out({});
+	}
+	if (tryGit("merge-base", "--is-ancestor", base, "HEAD") === null) {
+		errors.push(`${a.base} is not an ancestor of HEAD`);
+		out({});
+	}
+	const range = git("rev-list", "--reverse", `${base}..HEAD`).split("\n").filter(Boolean);
+	const dirty = changedPaths();
+	if (dirty.unmerged.length) errors.push(`unmerged paths: ${dirty.unmerged.join(", ")}`);
+	const entries = a.changes ?? [];
+	const named = /* @__PURE__ */ new Map();
+	const notes = [];
+	const lastTouch = (p) => gitLiteral("log", "-1", "--format=%H", `${base}..HEAD`, "--", p) || null;
+	for (const e of entries) {
+		const sha = tryGit("rev-parse", "--verify", `${e.commit}^{commit}`);
+		for (const p of e.paths) {
+			const target = sha && range.includes(sha) ? sha : lastTouch(p) ?? range.at(-1);
+			if (target !== sha) notes.push(`${p}: ${e.commit} is outside the range, so ${String(target).slice(0, 8)}`);
+			if (named.has(p) && named.get(p) !== target) errors.push(`${p} is claimed by two commits`);
+			if (target) named.set(p, target);
+		}
+	}
+	const touched = [...dirty.tracked, ...dirty.created];
+	for (const p of dirty.created) if (!named.has(p)) errors.push(`${p} is a new file that no commit is named for`);
+	const groups = /* @__PURE__ */ new Map();
+	for (const p of touched) {
+		const target = named.get(p) ?? lastTouch(p) ?? range.at(-1);
+		if (!target) {
+			errors.push(`${p} has no commit of the range to go into`);
+			continue;
+		}
+		groups.set(target, [...groups.get(target) ?? [], p]);
+	}
+	if (errors.length) out({});
+	if (a.backup) git("update-ref", a.backup, "HEAD");
+	for (const [target, paths] of groups) {
+		gitLiteral("add", "-A", "--", ...paths);
+		if (tryGit("diff", "--cached", "--quiet") !== null) continue;
+		try {
+			gitLiteral("commit", "-q", `--fixup=${target}`);
+		} catch (e) {
+			errors.push(`the fixup of ${target.slice(0, 8)} failed: ${String(e.stderr ?? e).trim()}`);
+			out({ detail: notes });
+		}
+	}
+	const failed = foldRange(base);
+	if (failed) errors.push(failed);
+	const left = changedPaths();
+	if (!failed && (left.tracked.length || left.created.length)) errors.push(`paths are left: ${[...left.tracked, ...left.created].join(", ")}`);
+	out({
+		folded: groups.size > 0,
+		head: git("rev-parse", "HEAD"),
+		detail: notes
+	});
+}
 if (mode === "record") record();
 else if (mode === "remap") remap();
 else if (mode === "history") history();
 else if (mode === "guard") guard();
 else if (mode === "strip") strip();
 else if (mode === "verify") verify();
+else if (mode === "fixup" || mode === "settle") settle();
 else point();
 
 export {  };

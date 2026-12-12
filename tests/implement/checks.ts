@@ -330,7 +330,11 @@ function expectReading(run: ImplementRun, none: None): void {
   const bad: string[] = [];
   for (const [i, c] of calls.entries()) {
     const [w0 = "", w1 = ""] = c.label.split(" ");
-    const runner = !ROLE_OF[w0] || c.label === "commit list";
+    // the tool of a settle or a fixup runs on a runner; only its fallback is a committer
+    const runner =
+      !ROLE_OF[w0] ||
+      c.label === "commit list" ||
+      ((w0 === "settle" || w0 === "fixup") && !/ by agent( retry)?$/.test(c.label));
     const checked = !!c.opts.schema?.properties?.["reads"];
     if (runner === checked) bad.push(`${c.label}: reads on the wrong agent`);
     if (!checked) continue;
@@ -547,7 +551,11 @@ function expectRunners(run: ImplementRun, none: None): void {
 
   const phases = declaredPhases(run.src);
   const want = (l: string) =>
-    l.startsWith("review whole fable ") ? "Whole review" : PHASE_OF[l.split(" ")[0] ?? ""];
+    l.startsWith("review whole fable ")
+      ? "Whole review"
+      : /^(settle|fixup) /.test(l) && !/ by agent( retry)?$/.test(l)
+        ? undefined
+        : PHASE_OF[l.split(" ")[0] ?? ""];
   none(
     "phasesMatchRoles",
     calls

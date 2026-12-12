@@ -1493,6 +1493,8 @@ const UNIT_TOOL_SCHEMA = toolSchema({
 	below: STR,
 	head: STR,
 	holds: STRS,
+	folded: { type: "boolean" },
+	detail: STRS,
 	branch: STR,
 	movedFrom: STR,
 	snapshot: {
@@ -3013,18 +3015,41 @@ The job: the fixups of a fix pass in the range ${ctx.base}..HEAD, then the fold.
 ${foldText(ctx)}
 Final reply: ok, a note, and in detail the new sha of every commit that was changed.`;
 }
-function settlePrompt(site, runFormat) {
+function settlePrompt(site, runFormat, hint = "") {
 	return `Work in the worktree ${site.wt}. You are the committer. ${readingText(readList("committer", site.fb), site.fb)}
-The job: settling the uncommitted changes in the range ${site.base}..HEAD${runFormat ? `, after the formatters ${P.formatCommands.join(" and ")}` : ""}.
+The job: settling the uncommitted changes in the range ${site.base}..HEAD${runFormat ? `, after the formatters ${P.formatCommands.join(" and ")}` : ""}.${hint ? `\nThe tool that settles the plain cases could not do it here: ${hint}` : ""}
 ${foldText({
 		...site,
 		backupTag: (site.wt || "").split("/").pop()?.replace(/[^A-Za-z0-9-]+/g, "-")
 	})}
 Final reply: ok, and the remaining paths in "detail".`;
 }
+const backupTagOf = (wt) => (wt || "").split("/").pop()?.replace(/[^A-Za-z0-9-]+/g, "-") ?? "";
+async function formatWorktree(site) {
+	return run("haiku", `Work in the worktree ${site.wt}. ${site.target ? ENV(site.target) + ". " : ""}Run these commands there, in this order, and stop at the first that fails: ${P.formatCommands.join(" and ")}. Return ok true when they all exit 0, otherwise ok false with the output of the failing one as "note". Run no git command.`, {
+		label: `format ${site.label}${site.tag ? " " + site.tag : ""}`,
+		role: "runner",
+		phase: site.phase,
+		schema: GIT_SCHEMA
+	});
+}
 async function settle(site, runFormat) {
-	const r = await call("sonnet", settlePrompt(site, runFormat), {
-		label: `settle ${site.label}`,
+	const formatted = runFormat ? await formatWorktree(site) : null;
+	const done = await unitCommit(`settle ${site.label}`, site.phase, `settle ${site.wt}`, {
+		base: site.base,
+		backup: `refs/rounds/${input.version}/backup/${backupTagOf(site.wt)}`
+	});
+	if (done.ok) return formatted && !formatted.ok ? {
+		ok: false,
+		note: formatted.note,
+		detail: [`the formatters failed: ${formatted.note}`]
+	} : {
+		ok: true,
+		note: "",
+		detail: []
+	};
+	const r = await call("sonnet", settlePrompt(site, runFormat, done.errors.join("; ")), {
+		label: `settle ${site.label} by agent`,
 		role: "committer",
 		schema: GIT_SCHEMA,
 		reads: readList("committer", site.fb),
@@ -3135,6 +3160,7 @@ async function runFixer(ctx, findings, decisions) {
 		label: ctx.label,
 		phase: ctx.phase,
 		tag: "kept",
+		target: ctx.target,
 		fb: ctx.fb,
 		lane: ctx.lane
 	}, true);
@@ -3245,13 +3271,22 @@ async function fixPass(ctx, findings) {
 		});
 	}
 	if (changes.length) {
-		const g = await call("sonnet", fixupPrompt({
+		const site = {
 			...ctx,
-			backupTag: (ctx.wt || "").split("/").pop()?.replace(/[^A-Za-z0-9-]+/g, "-")
-		}, changes), {
+			backupTag: backupTagOf(ctx.wt)
+		};
+		const done = await unitCommit(`fixup ${ctx.label} ${ctx.tag || ""}`, ctx.phase, `fixup ${ctx.wt}`, {
+			base: ctx.base,
+			backup: `refs/rounds/${input.version}/backup/${site.backupTag}`,
+			changes
+		});
+		const g = done.ok ? {
+			ok: true,
+			note: ""
+		} : await call("sonnet", `${fixupPrompt(site, changes)}\nThe tool that makes the plain fixups could not do it here: ${done.errors.join("; ")}`, {
 			reads: readList("committer", ctx.fb),
 			scope: ctx.fb,
-			label: `fixup ${ctx.label} ${ctx.tag || ""}`,
+			label: `fixup ${ctx.label} ${ctx.tag || ""} by agent`,
 			role: "committer",
 			schema: GIT_SCHEMA
 		});
@@ -3524,6 +3559,7 @@ async function checkLoop(site, inherited, mode = "fix") {
 				phase: site.phase,
 				tag: `r${round}`,
 				foldNote: site.foldNote,
+				target: site.target,
 				fb: site.fb,
 				lane: site.lane
 			}, true);
@@ -5473,6 +5509,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 			label: u.id,
 			phase: "Implement",
 			tag: "tip",
+			target: targetOf(line),
 			fb: u.id,
 			lane
 		}, false);

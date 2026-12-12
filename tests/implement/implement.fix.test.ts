@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 
 import type { Reply, Rule } from "../support/runtime.ts";
 import { expectEveryImplementCheck } from "./checks.ts";
-import { built, labels, reported, reviewed } from "./facts.ts";
+import { built, callOf, labels, promptOf, reported, reviewed, unitJson } from "./facts.ts";
 import { DECIDED, consultAnswer, removeTemps, runImplement } from "./support.ts";
 
 afterAll(removeTemps);
@@ -67,6 +67,54 @@ describe("a fixer that asks past maxAskRounds", () => {
     expect(fold).toContain(`refs/rounds/${run.args.version}/backup/`);
     expect(fold).not.toContain("backup branch");
     expect(run.out?.unresolved.some((u) => /fixer stopped \(/.test(u.reason))).toBe(false);
+  });
+});
+
+describe("the settling and the fixups of a fix pass", () => {
+  const finding = reviewed({
+    id: "F1",
+    kind: "finding",
+    content: "bug",
+    evidence: "e",
+    commit: "HEAD",
+    score: 3,
+    scoreReason: "r",
+  });
+
+  test("are made by a tool, after the formatters, and the committer is not asked", async () => {
+    const run = await runImplement({
+      rules: [{ on: /^review D-1 sonnet 1$/, nth: 1, reply: finding }],
+    });
+    expectEveryImplementCheck(run);
+    const all = labels(run);
+    // the formatters run on a runner before the tool settles
+    const formatted = all.findIndex((l) => l.startsWith("format D-1"));
+    expect(formatted).toBeGreaterThanOrEqual(0);
+    expect(all.findIndex((l, i) => i > formatted && l.startsWith("settle D-1"))).toBeGreaterThan(
+      formatted,
+    );
+    expect(promptOf(run, all[formatted] ?? "")).toContain("Run no git command");
+    // the fixup carries the changes of the fixer by commit, and the backup reference
+    const fixup = unitJson(callOf(run, "fixup D-1 sonnet1")) as {
+      base: string;
+      backup: string;
+      changes: { commit: string; paths: string[] }[];
+    };
+    expect(fixup.changes).toEqual([{ commit: "x", paths: ["p"] }]);
+    expect(fixup.backup).toContain(`refs/rounds/${run.args.version}/backup/`);
+    expect(all.filter((l) => / by agent( retry)?$/.test(l))).toEqual([]);
+  });
+
+  test("go to the committer with the reason of the tool when the tool cannot do them", async () => {
+    const run = await runImplement({
+      rules: [
+        { on: /^review D-1 sonnet 1$/, nth: 1, reply: finding },
+        { on: /^fixup D-1 sonnet1$/, reply: { ok: false, errors: ["the fold conflicts"] } },
+      ],
+    });
+    expect(promptOf(run, "fixup D-1 sonnet1 by agent")).toContain(
+      "could not do it here: the fold conflicts",
+    );
   });
 });
 

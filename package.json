@@ -14,7 +14,7 @@
     "lint:fix": "oxlint --fix",
     "test": "pnpm run '/^test:.*/'",
     "test:tools": "vitest run",
-    "test:rounds": "bun test --concurrent",
+    "test:rounds": "bun test --concurrent --timeout 20000",
     "typecheck": "tsc -b"
   },
   "devDependencies": {

@@ -19,6 +19,8 @@
  *   node unit-commit.mjs point <worktree> <branch>
  *   node unit-commit.mjs strip <worktree> <branch>
  *   node unit-commit.mjs verify <worktree> <branch>
+ *   node unit-commit.mjs fixup <worktree>
+ *   node unit-commit.mjs settle <worktree>
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -77,6 +79,10 @@ interface Input {
   own?: { branches?: string[]; worktrees?: string };
   /** guard: the names of the branches that no agent may move, `*` for any text. */
   protect?: string[];
+  /** fixup: the changes of a fixer by the commit that each belongs to. */
+  changes?: { commit: string; paths: string[] }[];
+  /** fixup and settle: the reference that keeps the head before the fixups. */
+  backup?: string;
   /** guard: the snapshot taken at the start of the run. */
   start?: Snapshot;
   /** point: the commit to point the branch at. */
@@ -125,7 +131,9 @@ try {
 }
 if (
   !wt ||
-  !["record", "point", "remap", "history", "guard", "strip", "verify"].includes(mode ?? "") ||
+  !["record", "point", "remap", "history", "guard", "strip", "verify", "fixup", "settle"].includes(
+    mode ?? "",
+  ) ||
   (["point", "strip", "verify"].includes(mode!) && !branch)
 ) {
   errors.push(
@@ -611,10 +619,162 @@ function strip(): never {
   out({ moved: Object.fromEntries(moved) });
 }
 
+/** The changed paths of the worktree: those that git tracks, and the new files. */
+function changedPaths() {
+  const raw = execFileSync(
+    "git",
+    [
+      "-C",
+      wt!,
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--no-renames",
+      "--ignore-submodules=all",
+      "--untracked-files=all",
+    ],
+    { encoding: "utf8" },
+  );
+  const tracked: string[] = [];
+  const created: string[] = [];
+  const unmerged: string[] = [];
+  for (const entry of raw.split("\0").filter(Boolean)) {
+    const code = entry.slice(0, 2);
+    const file = entry.slice(3);
+    if (code === "??") created.push(file);
+    else if (/U/.test(code) || code === "AA" || code === "DD") unmerged.push(file);
+    else tracked.push(file);
+  }
+  return { tracked, created, unmerged };
+}
+
+/** git with paths taken literally, for the commands that name a path of the worktree. */
+const gitLiteral = (...args: string[]) =>
+  execFileSync("git", ["-C", wt!, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, GIT_LITERAL_PATHSPECS: "1" },
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trimEnd();
+
+/**
+ * Folds the `fixup!` and `squash!` commits of base..HEAD into their targets. A fold changes no tree:
+ * when the result has another one, or the fold conflicts, the head is as it was before the fold.
+ *
+ * @param base - the commit the range starts from
+ * @returns the reason the fold did not hold, or null
+ */
+function foldRange(base: string): string | null {
+  const FIXUP = /^(fixup|squash)! /;
+  const left = () =>
+    git("log", "--format=%s", `${base}..HEAD`)
+      .split("\n")
+      .filter((s) => FIXUP.test(s));
+  if (!left().length) return null;
+  const pre = git("rev-parse", "HEAD");
+  const env = { ...process.env, GIT_SEQUENCE_EDITOR: "true", GIT_EDITOR: "true" };
+  const rebase = (more: string[]) => {
+    try {
+      execFileSync("git", ["-C", wt!, "rebase", "-i", "--autosquash", ...more, base], {
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      return null;
+    } catch (e) {
+      tryGit("rebase", "--abort");
+      return String((e as { stderr?: Buffer }).stderr ?? e).trim();
+    }
+  };
+  let failed = rebase([]);
+  // a rebase on commits that already sit on the base may skip the todo list: do it again
+  if (!failed && left().length) failed = rebase(["--force-rebase"]);
+  if (!failed && left().length) failed = "a fixup commit is left after the fold";
+  if (failed) {
+    tryGit("reset", "--hard", pre);
+    return `the fold conflicts or stalls: ${failed.split("\n").slice(-3).join(" ")}`;
+  }
+  if (git("rev-parse", "HEAD^{tree}") !== git("rev-parse", `${pre}^{tree}`)) {
+    git("reset", "--hard", pre);
+    return "the fold changed the tree, so the head is as it was before the fold";
+  }
+  return null;
+}
+
+/**
+ * Puts the changes of the worktree into the commits of base..HEAD that they belong to, as `fixup!`
+ * commits, and folds them. A path that an entry names goes to that commit (the commit that touched
+ * the path last when the commit is outside the range); a changed path that nothing names goes to
+ * the commit that touched it last (the head commit when none did). A new file that nothing names,
+ * and a path that two entries claim, need a decision: nothing is committed then.
+ *
+ * @returns never, since it prints and exits
+ */
+function settle(): never {
+  const base = tryGit("rev-parse", "--verify", `${a.base}^{commit}`);
+  if (!base) {
+    errors.push(`the base ${a.base} is not a commit`);
+    out({});
+  }
+  if (tryGit("merge-base", "--is-ancestor", base!, "HEAD") === null) {
+    errors.push(`${a.base} is not an ancestor of HEAD`);
+    out({});
+  }
+  const range = git("rev-list", "--reverse", `${base}..HEAD`).split("\n").filter(Boolean);
+  const dirty = changedPaths();
+  if (dirty.unmerged.length) errors.push(`unmerged paths: ${dirty.unmerged.join(", ")}`);
+  const entries = a.changes ?? [];
+  const named = new Map<string, string>();
+  const notes: string[] = [];
+  const lastTouch = (p: string) =>
+    gitLiteral("log", "-1", "--format=%H", `${base}..HEAD`, "--", p) || null;
+  for (const e of entries) {
+    const sha = tryGit("rev-parse", "--verify", `${e.commit}^{commit}`);
+    for (const p of e.paths) {
+      const target = sha && range.includes(sha) ? sha : (lastTouch(p) ?? range.at(-1));
+      if (target !== sha)
+        notes.push(`${p}: ${e.commit} is outside the range, so ${String(target).slice(0, 8)}`);
+      if (named.has(p) && named.get(p) !== target) errors.push(`${p} is claimed by two commits`);
+      if (target) named.set(p, target);
+    }
+  }
+  const touched = [...dirty.tracked, ...dirty.created];
+  for (const p of dirty.created)
+    if (!named.has(p)) errors.push(`${p} is a new file that no commit is named for`);
+  const groups = new Map<string, string[]>();
+  for (const p of touched) {
+    const target = named.get(p) ?? lastTouch(p) ?? range.at(-1);
+    if (!target) {
+      errors.push(`${p} has no commit of the range to go into`);
+      continue;
+    }
+    groups.set(target, [...(groups.get(target) ?? []), p]);
+  }
+  if (errors.length) out({});
+  if (a.backup) git("update-ref", a.backup, "HEAD");
+  for (const [target, paths] of groups) {
+    gitLiteral("add", "-A", "--", ...paths);
+    if (tryGit("diff", "--cached", "--quiet") !== null) continue;
+    try {
+      gitLiteral("commit", "-q", `--fixup=${target}`);
+    } catch (e) {
+      errors.push(
+        `the fixup of ${target.slice(0, 8)} failed: ${String((e as { stderr?: Buffer }).stderr ?? e).trim()}`,
+      );
+      out({ detail: notes });
+    }
+  }
+  const failed = foldRange(base!);
+  if (failed) errors.push(failed);
+  const left = changedPaths();
+  if (!failed && (left.tracked.length || left.created.length))
+    errors.push(`paths are left: ${[...left.tracked, ...left.created].join(", ")}`);
+  out({ folded: groups.size > 0, head: git("rev-parse", "HEAD"), detail: notes });
+}
+
 if (mode === "record") record();
 else if (mode === "remap") remap();
 else if (mode === "history") history();
 else if (mode === "guard") guard();
 else if (mode === "strip") strip();
 else if (mode === "verify") verify();
+else if (mode === "fixup" || mode === "settle") settle();
 else point();

@@ -137,6 +137,7 @@ export async function checkLoop(site: CheckSite, inherited: Step[] | null, mode 
           phase: site.phase,
           tag: `r${round}`,
           foldNote: site.foldNote,
+          target: site.target,
           fb: site.fb,
           lane: site.lane,
         },
