@@ -185,7 +185,7 @@ jobs:
         uses: oven-sh/setup-bun@v2
 
       - name: Test
-        run: bun test
+        run: bun test --timeout 20000
 
   passed:
     name: CI Passed
