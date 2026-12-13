@@ -5,7 +5,7 @@ import { askLoop, call } from "#core";
 import type { FromSchema } from "#core";
 
 import { advise } from "./advice.ts";
-import { ENV, MAX_RESTARTS, P } from "./config.ts";
+import { ENV, MAX_RESTARTS, P, STALL_ROUNDS } from "./config.ts";
 import { consult } from "./consult.ts";
 import { decide } from "./decide.ts";
 import { heavy } from "./heavy.ts";
@@ -237,7 +237,11 @@ export async function runFixer(
   findings: ReviewFinding[],
   decisions: unknown[] | null,
 ): Promise<FixerOutcome> {
+  let stall = 0;
+  let haltWhy = "";
+  let previous = "";
   const res = await askLoop<FixReply>({
+    halt: () => haltWhy,
     ask: async (answers, attempt) => {
       const fx = await heavy(() =>
         call("sonnet", fixPrompt(ctx, findings, decisions, answers), {
@@ -251,6 +255,14 @@ export async function runFixer(
       if (!fx) return null;
       for (const o of fx.outsideFiles) report.deviations.push({ stage: ctx.label, ...o });
       for (const x of fx.suppressions || []) report.suppressions.push({ stage: ctx.label, ...x });
+      const asked = JSON.stringify([
+        ...fx.questions.map((q) => q.question),
+        ...(fx.adviceRequests || []).map((a) => a.question),
+      ]);
+      if (asked === "[]" || asked !== previous) stall = 0;
+      else if (++stall >= STALL_ROUNDS - 1)
+        haltWhy = `the fixer asked the same ${asked} in ${stall + 1} replies in a row; the answers did not change what it can do`;
+      previous = asked;
       return fx;
     },
     asks: (fx) => fx.questions.length > 0 || (fx.adviceRequests || []).length > 0,
@@ -274,9 +286,11 @@ export async function runFixer(
     choices: CHOICES,
     skipMeans:
       "the fix is not made; the fixer's edits are saved as a patch and taken out, and the findings stay open",
-    what: last
-      ? `the fixer reached its restart limit (${MAX_RESTARTS} restarts) with these open: ${JSON.stringify(left)}`
-      : "the fixer gave no answer after one retry",
+    what: res.halted
+      ? res.halted
+      : last
+        ? `the fixer reached its restart limit (${MAX_RESTARTS} restarts) with these open: ${JSON.stringify(left)}`
+        : "the fixer gave no answer after one retry",
     tried: `answers and advice given: ${JSON.stringify(answers)}`,
     evidence: `the findings: ${JSON.stringify(findings.map((f) => ({ id: f.id, content: f.content })))}${last ? "; the last resolutions: " + JSON.stringify(last.resolutions) : ""}`,
   });

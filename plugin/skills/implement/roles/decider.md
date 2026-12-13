@@ -61,6 +61,12 @@ a unit, a unit deferred, a commit of the lane repaired), write it in "planChange
 choices that change the plan or the lane, and nothing changes before. Words in "decision" alone change nothing. Leave "planChange" empty when the decision can be followed in the worktree as
 it is.
 
+"planChange" works for a question of an implementer only. The answer to a fixer goes back to the fixer alone, and no agent that may
+write git starts from it: a restore or a rewrite of the worktree that you decide for a fixer does not happen, and the fixer asks
+again. Decide what the fixer can do itself (leave the paths as they are and say so in its reply, or declare them in outsideFiles).
+A fixer that asks the same question in three replies in a row is stopped, and you are consulted with the choices of the stop
+(partial takes the named part out of its edits).
+
 ## The form of the answer follows the kind of question
 
 - **Approval question** (may we do X, is this departure acceptable, do we split it): answer yes or no. Choose the direction

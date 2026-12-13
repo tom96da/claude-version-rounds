@@ -3092,7 +3092,11 @@ async function serveAsks(unit, wt, design, fb, r) {
 	return answers;
 }
 async function runFixer(ctx, findings, decisions) {
+	let stall = 0;
+	let haltWhy = "";
+	let previous = "";
 	const res = await askLoop({
+		halt: () => haltWhy,
 		ask: async (answers, attempt) => {
 			const fx = await heavy(() => call("sonnet", fixPrompt(ctx, findings, decisions, answers), {
 				reads: readList("fixer", ctx.fb),
@@ -3110,6 +3114,10 @@ async function runFixer(ctx, findings, decisions) {
 				stage: ctx.label,
 				...x
 			});
+			const asked = JSON.stringify([...fx.questions.map((q) => q.question), ...(fx.adviceRequests || []).map((a) => a.question)]);
+			if (asked === "[]" || asked !== previous) stall = 0;
+			else if (++stall >= 3 - 1) haltWhy = `the fixer asked the same ${asked} in ${stall + 1} replies in a row; the answers did not change what it can do`;
+			previous = asked;
 			return fx;
 		},
 		asks: (fx) => fx.questions.length > 0 || (fx.adviceRequests || []).length > 0,
@@ -3127,7 +3135,7 @@ async function runFixer(ctx, findings, decisions) {
 		design: ctx.design,
 		choices: CHOICES,
 		skipMeans: "the fix is not made; the fixer's edits are saved as a patch and taken out, and the findings stay open",
-		what: last ? `the fixer reached its restart limit (${MAX_RESTARTS} restarts) with these open: ${JSON.stringify(left)}` : "the fixer gave no answer after one retry",
+		what: res.halted ? res.halted : last ? `the fixer reached its restart limit (${MAX_RESTARTS} restarts) with these open: ${JSON.stringify(left)}` : "the fixer gave no answer after one retry",
 		tried: `answers and advice given: ${JSON.stringify(answers)}`,
 		evidence: `the findings: ${JSON.stringify(findings.map((f) => ({
 			id: f.id,

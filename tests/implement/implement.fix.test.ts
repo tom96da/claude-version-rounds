@@ -70,6 +70,45 @@ describe("a fixer that asks past maxAskRounds", () => {
   });
 });
 
+describe("a fixer that asks the same question again", () => {
+  test("goes to the decision agent after three replies, with no limit set", async () => {
+    const run = await runImplement({
+      rules: [
+        {
+          on: /^review D-1 sonnet 1$/,
+          reply: reviewed({
+            id: "F1",
+            content: "bug",
+            evidence: "e",
+            commit: "x",
+            score: 7,
+            scoreReason: "r",
+          }),
+        },
+        {
+          on: /^fix D-1/,
+          reply: {
+            resolutions: [],
+            changesByCommit: [],
+            outsideFiles: [],
+            questions: [{ question: "fq", context: "c" }],
+          },
+        },
+        {
+          on: /^consult /,
+          reply: (c: Parameters<typeof consultAnswer>[0]) =>
+            consultAnswer(c, { choice: "partial" }),
+        },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    const fixes = labels(run).filter((l) => l.startsWith("fix D-1"));
+    expect(fixes).toContain("fix D-1 sonnet1 2");
+    expect(fixes).not.toContain("fix D-1 sonnet1 3");
+    expect(labels(run).some((l) => l.startsWith("consult "))).toBe(true);
+  });
+});
+
 describe("the settling and the fixups of a fix pass", () => {
   const finding = reviewed({
     id: "F1",
