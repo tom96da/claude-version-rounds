@@ -1698,7 +1698,18 @@ const GATHER_SCHEMA = {
 			properties: {
 				name: STR,
 				status: STR,
-				cherry: STR
+				cherry: STR,
+				plus: {
+					type: "array",
+					items: {
+						type: "object",
+						properties: {
+							sha: STR,
+							unit: STR
+						},
+						required: ["sha", "unit"]
+					}
+				}
 			},
 			required: [
 				"name",
@@ -3703,7 +3714,7 @@ Final reply: the schema.`, {
 
 // src/implement/cleanup.ts
 function gatherPrompt(names, into) {
-	return `Work in ${REPO}. Read only, change nothing. For each lane in ${JSON.stringify(names)} (worktree ${ROOT}/wt/<lane>, branch lane/${input.version}/<lane>) return the output of \`git -C <worktree> status --porcelain\` as "status" (empty text when it prints nothing) and the output of \`git cherry ${into} lane/${input.version}/<lane>\` as "cherry". Never touch ${REPO} itself or any remote.
+	return `Work in ${REPO}. Read only, change nothing. For each lane in ${JSON.stringify(names)} (worktree ${ROOT}/wt/<lane>, branch lane/${input.version}/<lane>) return the output of \`git -C <worktree> status --porcelain\` as "status" (empty text when it prints nothing) and the output of \`git cherry ${into} lane/${input.version}/<lane>\` as "cherry". For each commit that \`git cherry\` marks with + give its sha and the value of its Round-Unit trailer (\`git log -1 --format='%(trailers:key=Round-Unit,valueonly)' <sha>\`, empty text when it has none) in "plus". Never touch ${REPO} itself or any remote.
 Final reply: the schema.`;
 }
 function finishedBackups() {
@@ -3730,7 +3741,7 @@ ${final ? `The backup references of the lanes that ended well are deleted by the
 Put in "kept" each command that failed, with the place and the reason; list nothing else. Never touch ${REPO} itself or any remote. Run no push.
 Final reply: the schema.`;
 }
-async function cleanupLanes(names, into, final) {
+async function cleanupLanes(names, into, final, held) {
 	const removable = [];
 	if (names.length) {
 		const g = await run("haiku", gatherPrompt(names, into), {
@@ -3750,11 +3761,16 @@ async function cleanupLanes(names, into, final) {
 				continue;
 			}
 			const dirty = e.status.trim() !== "";
-			const plus = e.cherry.split("\n").some((x) => /^\+\s+\w+/.test(x.trim()));
+			const missing = e.cherry.split("\n").filter((x) => /^\+\s+\w+/.test(x.trim())).map((x) => x.trim().split(/\s+/)[1]);
+			const units = new Map((e.plus ?? []).map((x) => [x.sha, x.unit.trim()]));
+			const plus = missing.some((sha) => {
+				const unit = units.get(sha);
+				return !unit || !held.has(unit);
+			});
 			if (dirty || plus) report.kept.push({
 				name: l,
 				place: wtOf(l),
-				reason: dirty ? "the worktree has uncommitted changes" : "git cherry shows commits of the lane that the PR branches lack (a commit for a standard submodule or the commit of a failed unit)"
+				reason: dirty ? "the worktree has uncommitted changes" : "the lane has commits that no unit of a PR made (a commit for a standard submodule or the commit of a failed unit)"
 			});
 			else removable.push(l);
 		}
@@ -4467,7 +4483,7 @@ async function integrate(pr, index) {
 	const doneLanes = lanes.filter((l) => !ONE_LANE && l !== stageLane && !cleaned.has(l) && laneState[l] === "ended" && unitsOf(l).every((u) => records[u.id]) && !plan.units.some((v) => !records[v.id] && [...needClosure(v)].some((id) => unitById[id].lane === l)) && unitsOf(l).filter((u) => u.kind === "commit").every((u) => plan.prs.findIndex((p) => p.units.includes(u.id)) <= idx));
 	if (doneLanes.length) {
 		for (const l of doneLanes) cleaned.add(l);
-		await cleanupLanes(doneLanes, pr.branch, false);
+		await cleanupLanes(doneLanes, pr.branch, false, new Set(plan.prs.slice(0, idx + 1).flatMap((p) => p.units)));
 	}
 	prevBranch = pr.branch;
 	report.prs.push({
@@ -6466,7 +6482,7 @@ async function round() {
 	if (!report.marks) await removeMarks(integrated, lastPr?.branch, false);
 	phase("Cleanup");
 	try {
-		await cleanupLanes([...lanes, ...madeLines].filter((l) => !cleaned.has(l)), lastPr ? lastPr.branch : "main", true);
+		await cleanupLanes([...lanes, ...madeLines].filter((l) => !cleaned.has(l)), lastPr ? lastPr.branch : "main", true, new Set(integrated.flatMap((p) => p.commits.map((c) => c.unit))));
 	} catch (e) {
 		report.kept.push({
 			name: "cleanup",

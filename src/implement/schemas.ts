@@ -383,7 +383,19 @@ export const GATHER_SCHEMA = {
       type: "array",
       items: {
         type: "object",
-        properties: { name: STR, status: STR, cherry: STR },
+        properties: {
+          name: STR,
+          status: STR,
+          cherry: STR,
+          plus: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { sha: STR, unit: STR },
+              required: ["sha", "unit"],
+            },
+          },
+        },
         required: ["name", "status", "cherry"],
       },
     },

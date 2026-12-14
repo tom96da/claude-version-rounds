@@ -468,6 +468,7 @@ async function round() {
       [...lanes, ...madeLines].filter((l) => !cleaned.has(l)),
       lastPr ? lastPr.branch : "main",
       true,
+      new Set(integrated.flatMap((p) => p.commits.map((c) => c.unit))),
     );
   } catch (e) {
     report.kept.push({

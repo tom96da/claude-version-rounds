@@ -151,6 +151,50 @@ test("a lane with uncommitted changes is kept by the cleanup", async () => {
   expect(cmds.some((c) => c.endsWith("/wt/WC"))).toBe(true);
 });
 
+describe("the cleanup of a lane whose commits differ from the PR branch", () => {
+  const evidence = (plus: { sha: string; unit: string }[]): Rule => ({
+    on: /^cleanup evidence/,
+    reply: (c) => ({
+      lanes: (JSON.parse(/in (\[.*?\]) \(worktree/.exec(c.prompt)?.[1] ?? "[]") as string[]).map(
+        (name) => ({
+          name,
+          status: "",
+          cherry: name === "WD" ? [...plus.map((x) => `+ ${x.sha}`), "- c2"].join("\n") : "- c1",
+          plus: name === "WD" ? plus : [],
+        }),
+      ),
+    }),
+  });
+
+  test("goes when every such commit is of a unit that a PR holds, as the fixes of the PR change the diff", async () => {
+    const run = await runImplement({ rules: [evidence([{ sha: "c1", unit: "D-1" }])] });
+    expectEveryImplementCheck(run);
+    expect(cleanupCommands(run).some((c) => c.endsWith("/wt/WD"))).toBe(true);
+    expect(run.out?.kept.some((k) => k.name === "WD")).toBe(false);
+  });
+
+  test("stays when one such commit has no unit", async () => {
+    const run = await runImplement({
+      rules: [
+        evidence([
+          { sha: "c1", unit: "D-1" },
+          { sha: "c3", unit: "" },
+        ]),
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(cleanupCommands(run).some((c) => c.endsWith("/wt/WD"))).toBe(false);
+    expect(run.out?.kept.some((k) => k.name === "WD")).toBe(true);
+  });
+
+  test("stays when one such commit is of a unit that no PR holds", async () => {
+    const run = await runImplement({ rules: [evidence([{ sha: "c1", unit: "Z-9" }])] });
+    expectEveryImplementCheck(run);
+    expect(cleanupCommands(run).some((c) => c.endsWith("/wt/WD"))).toBe(false);
+    expect(run.out?.kept.some((k) => k.name === "WD")).toBe(true);
+  });
+});
+
 describe("a slower bench result", () => {
   test("before the change is measured and fixes nothing", async () => {
     const run = await runImplement({ rules: [bench((l) => (l.endsWith(" pre") ? 12 : 10))] });

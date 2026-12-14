@@ -13,7 +13,7 @@ import { CLEAN_SCHEMA, GATHER_SCHEMA } from "./schemas.ts";
 import { madeLines, report, records, audits } from "./state.ts";
 
 export function gatherPrompt(names: string[], into: string) {
-  return `Work in ${REPO}. Read only, change nothing. For each lane in ${JSON.stringify(names)} (worktree ${ROOT}/wt/<lane>, branch lane/${args.version}/<lane>) return the output of \`git -C <worktree> status --porcelain\` as "status" (empty text when it prints nothing) and the output of \`git cherry ${into} lane/${args.version}/<lane>\` as "cherry". Never touch ${REPO} itself or any remote.
+  return `Work in ${REPO}. Read only, change nothing. For each lane in ${JSON.stringify(names)} (worktree ${ROOT}/wt/<lane>, branch lane/${args.version}/<lane>) return the output of \`git -C <worktree> status --porcelain\` as "status" (empty text when it prints nothing) and the output of \`git cherry ${into} lane/${args.version}/<lane>\` as "cherry". For each commit that \`git cherry\` marks with + give its sha and the value of its Round-Unit trailer (\`git log -1 --format='%(trailers:key=Round-Unit,valueonly)' <sha>\`, empty text when it has none) in "plus". Never touch ${REPO} itself or any remote.
 Final reply: the schema.`;
 }
 
@@ -70,14 +70,23 @@ Final reply: the schema.`;
 
 /**
  * The evidence comes from one agent and the script decides, so nothing is deleted before the
- * evidence is known. A worktree goes only when it is clean and git cherry shows no commit that the
- * PR branches lack.
+ * evidence is known. A worktree goes only when it is clean and every commit that git cherry marks
+ * as missing from the PR branches is of a unit that a PR holds: the fixes of a PR are folded into
+ * its commits, so the diff of a commit of the lane differs from the one of the PR although the
+ * unit is in it. A commit with no unit (a standard submodule) or of a unit that no PR holds keeps
+ * the lane.
  *
  * @param names - the lanes and lines whose worktrees may go
  * @param into - the branch git cherry compares with
  * @param final - whether this is the cleanup at the end of the run
+ * @param held - the units that the PR branches hold
  */
-export async function cleanupLanes(names: string[], into: string, final: boolean) {
+export async function cleanupLanes(
+  names: string[],
+  into: string,
+  final: boolean,
+  held: ReadonlySet<string>,
+) {
   const removable: string[] = [];
   if (names.length) {
     const g = await run("haiku", gatherPrompt(names, into), {
@@ -95,14 +104,22 @@ export async function cleanupLanes(names: string[], into: string, final: boolean
       const dirty = e.status.trim() !== "";
       // a commit that the PR branches lack keeps the lane, as a commit for a standard submodule or
       // the commit of a failed unit does
-      const plus = e.cherry.split("\n").some((x) => /^\+\s+\w+/.test(x.trim()));
+      const missing = e.cherry
+        .split("\n")
+        .filter((x) => /^\+\s+\w+/.test(x.trim()))
+        .map((x) => x.trim().split(/\s+/)[1]!);
+      const units = new Map((e.plus ?? []).map((x) => [x.sha, x.unit.trim()]));
+      const plus = missing.some((sha) => {
+        const unit = units.get(sha);
+        return !unit || !held.has(unit);
+      });
       if (dirty || plus)
         report.kept.push({
           name: l,
           place: wtOf(l),
           reason: dirty
             ? "the worktree has uncommitted changes"
-            : "git cherry shows commits of the lane that the PR branches lack (a commit for a standard submodule or the commit of a failed unit)",
+            : "the lane has commits that no unit of a PR made (a commit for a standard submodule or the commit of a failed unit)",
         });
       else removable.push(l);
     }

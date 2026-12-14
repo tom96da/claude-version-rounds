@@ -1119,7 +1119,12 @@ export async function integrate(pr: Pr, index: number) {
   );
   if (doneLanes.length) {
     for (const l of doneLanes) cleaned.add(l);
-    await cleanupLanes(doneLanes, pr.branch, false);
+    await cleanupLanes(
+      doneLanes,
+      pr.branch,
+      false,
+      new Set(plan.prs.slice(0, idx + 1).flatMap((p) => p.units)),
+    );
   }
   prevBranch = pr.branch;
   report.prs.push({
