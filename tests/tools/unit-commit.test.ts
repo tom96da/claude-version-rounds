@@ -937,3 +937,37 @@ test("verify takes a fork line whose picked commits sit above the unit that it f
   await commit("stray\n\nRound-Unit: U1", ["u/1.txt"]);
   expect(verify(more).errors.join()).toMatch(/the head is not the recorded/);
 });
+
+test("fixup writes the new message of a commit, keeps its trailers and folds the other changes", async () => {
+  const { d, g, commit } = await repo();
+  const base = g("rev-parse", "HEAD");
+  const one = await commit("one\n\nold body\n\nCo-Authored-By: a <a@x>\nRound-Unit: U1", [
+    "u/1.txt",
+  ]);
+  await commit("two\n\nRound-Unit: U2", ["u/2.txt"]);
+  await writeFile(path.join(d, "u/1.txt"), "fixed\n");
+  const r = tool(["fixup", d], {
+    base,
+    changes: [{ commit: one, paths: ["u/1.txt"] }],
+    messages: [{ commit: one, message: "one\n\n- new body\n\nRound-Unit: U1" }],
+  });
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(g("log", "-1", "--format=%B", "HEAD^")).toBe(
+    "one\n\n- new body\n\nCo-Authored-By: a <a@x>\nRound-Unit: U1",
+  );
+  expect(g("show", "HEAD^:u/1.txt")).toBe("fixed");
+  expect(g("log", "--format=%s", `${base}..HEAD`)).toBe("two\none");
+});
+
+test("fixup refuses a new message for a commit outside the range", async () => {
+  const { d, g, commit } = await repo();
+  const outside = g("rev-parse", "HEAD");
+  await commit("one\n\nRound-Unit: U1", ["u/1.txt"]);
+  const r = tool(["fixup", d], {
+    base: outside,
+    changes: [],
+    messages: [{ commit: outside, message: "x" }],
+  });
+  expect(r.ok).toBe(false);
+  expect(r.errors.join()).toMatch(/is not in the range/);
+});

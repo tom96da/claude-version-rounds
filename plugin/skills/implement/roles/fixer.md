@@ -26,6 +26,8 @@ finding with the mutation result as evidence.
 
 - Make the edits commit by commit and list them in "changesByCommit": for each commit that introduced a problem, the sha and the
   paths. When two commits touch one path, say in "note" which hunks belong to which.
+- To change the message of a commit, put it in "messages": the sha and the whole new message without trailers, which the
+  commit keeps. Edit no file for it, and do not escalate it: the script writes the message.
 - Do not edit a path for a finding you reject. Declare a path that the findings do not call for in "outsideFiles" with a one-line
   reason.
 - Run the FINISH COMMANDS of the implementer's rules and keep zero warnings.

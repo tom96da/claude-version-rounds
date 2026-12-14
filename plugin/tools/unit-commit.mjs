@@ -465,6 +465,24 @@ function foldRange(base) {
 	}
 	return null;
 }
+function reword(base) {
+	const range = git("rev-list", `${base}..HEAD`).split("\n").filter(Boolean);
+	const next = /* @__PURE__ */ new Map();
+	for (const m of a.messages ?? []) {
+		const sha = tryGit("rev-parse", "--verify", `${m.commit}^{commit}`);
+		if (!sha || !range.includes(sha)) {
+			errors.push(`${m.commit} is not in the range, so its message stays`);
+			continue;
+		}
+		const parts = m.message.trim().split(/\n{2,}/);
+		const last = parts.at(-1).split("\n");
+		if (parts.length > 1 && last.every((l) => /^[A-Za-z][A-Za-z-]*: /.test(l))) parts.pop();
+		const kept = git("log", "-1", "--format=%(trailers:only)", sha).trim();
+		next.set(sha, [parts.join("\n\n"), kept].filter(Boolean).join("\n\n"));
+	}
+	if (errors.length || !next.size) return /* @__PURE__ */ new Map();
+	return rewrite(base, "HEAD", (sha, m) => next.get(sha) ?? m);
+}
 function settle() {
 	const base = tryGit("rev-parse", "--verify", `${a.base}^{commit}`);
 	if (!base) {
@@ -475,6 +493,9 @@ function settle() {
 		errors.push(`${a.base} is not an ancestor of HEAD`);
 		out({});
 	}
+	if (a.backup) git("update-ref", a.backup, "HEAD");
+	const reworded = reword(base);
+	if (errors.length) out({});
 	const range = git("rev-list", "--reverse", `${base}..HEAD`).split("\n").filter(Boolean);
 	const dirty = changedPaths();
 	if (dirty.unmerged.length) errors.push(`unmerged paths: ${dirty.unmerged.join(", ")}`);
@@ -483,7 +504,8 @@ function settle() {
 	const notes = [];
 	const lastTouch = (p) => gitLiteral("log", "-1", "--format=%H", `${base}..HEAD`, "--", p) || null;
 	for (const e of entries) {
-		const sha = tryGit("rev-parse", "--verify", `${e.commit}^{commit}`);
+		const old = tryGit("rev-parse", "--verify", `${e.commit}^{commit}`);
+		const sha = old ? reworded.get(old) ?? old : null;
 		for (const p of e.paths) {
 			const target = sha && range.includes(sha) ? sha : lastTouch(p) ?? range.at(-1);
 			if (target !== sha) notes.push(`${p}: ${e.commit} is outside the range, so ${String(target).slice(0, 8)}`);
@@ -503,7 +525,6 @@ function settle() {
 		groups.set(target, [...groups.get(target) ?? [], p]);
 	}
 	if (errors.length) out({});
-	if (a.backup) git("update-ref", a.backup, "HEAD");
 	for (const [target, paths] of groups) {
 		gitLiteral("add", "-A", "--", ...paths);
 		if (tryGit("diff", "--cached", "--quiet") !== null) continue;

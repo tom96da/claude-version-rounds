@@ -103,9 +103,13 @@ export function foldText(ctx: Pick<FixSite, "backupTag" | "base" | "foldNote">) 
   return `The fold: the backup reference refs/rounds/${args.version}/backup/${ctx.backupTag} (git update-ref it at HEAD before the fold; it is not a branch), the base ${ctx.base}. ${ctx.foldNote || ""}`;
 }
 
-export function fixupPrompt(ctx: FixSite, changes: FixReply["changesByCommit"]) {
+export function fixupPrompt(
+  ctx: FixSite,
+  changes: FixReply["changesByCommit"],
+  messages: NonNullable<FixReply["messages"]> = [],
+) {
   return `Work in the worktree ${ctx.wt}. You are the committer. ${readingText(readList("committer", ctx.fb), ctx.fb)}
-The job: the fixups of a fix pass in the range ${ctx.base}..HEAD, then the fold. The changes of the fixer, by the commit they belong to: ${JSON.stringify(changes)}.
+The job: the fixups of a fix pass in the range ${ctx.base}..HEAD, then the fold. The changes of the fixer, by the commit they belong to: ${JSON.stringify(changes)}.${messages.length ? ` The commits that get another message, each with the message (keep the trailers of the commit): ${JSON.stringify(messages)}.` : ""}
 ${foldText(ctx)}
 Final reply: ok, a note, and in detail the new sha of every commit that was changed.`;
 }
@@ -380,6 +384,7 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
   let resolutions = fx.resolutions.filter((r) => r.resolution !== "escalated");
   let all = fx.resolutions;
   let changes = fx.changesByCommit;
+  let messages = fx.messages ?? [];
   // a finding without a resolution goes to the fixer once more
   const missing = findings.filter((f) => !all.find((r) => r.id === f.id));
   if (missing.length) {
@@ -390,6 +395,7 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
       );
       all = all.concat(again.resolutions);
       changes = changes.concat(again.changesByCommit);
+      messages = messages.concat(again.messages ?? []);
     }
   }
   const escalated = all.filter((r) => r.resolution === "escalated");
@@ -431,6 +437,7 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
         else resolutions.push(r);
       }
       changes = changes.concat(f2.changesByCommit);
+      messages = messages.concat(f2.messages ?? []);
     } else {
       for (const e of escalated) open(e.id, "the fixer failed on the escalated finding");
     }
@@ -461,7 +468,7 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
         evidence: r.evidence,
       });
   }
-  if (changes.length) {
+  if (changes.length || messages.length) {
     const site = { ...ctx, backupTag: backupTagOf(ctx.wt) };
     // the tool makes the fixups and folds them; a case that needs a decision goes to the committer
     const done = await unitCommit(
@@ -472,13 +479,14 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
         base: ctx.base,
         backup: `refs/rounds/${args.version}/backup/${site.backupTag}`,
         changes,
+        ...(messages.length ? { messages } : {}),
       },
     );
     const g = done.ok
       ? { ok: true, note: "" }
       : await call(
           "sonnet",
-          `${fixupPrompt(site, changes)}\nThe tool that makes the plain fixups could not do it here: ${done.errors.join("; ")}`,
+          `${fixupPrompt(site, changes, messages)}\nThe tool that makes the plain fixups could not do it here: ${done.errors.join("; ")}`,
           {
             reads: readList("committer", ctx.fb),
             scope: ctx.fb,

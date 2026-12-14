@@ -159,6 +159,14 @@ export const FIX_SCHEMA = {
         required: ["id", "resolution", "productionChanged", "evidence"],
       },
     },
+    messages: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { commit: STR, message: STR },
+        required: ["commit", "message"],
+      },
+    },
     changesByCommit: {
       type: "array",
       items: {

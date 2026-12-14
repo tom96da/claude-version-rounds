@@ -156,6 +156,40 @@ describe("the settling and the fixups of a fix pass", () => {
   });
 });
 
+describe("a fix that changes a commit message only", () => {
+  test("goes to the tool that folds the fixes, with the new message of the commit", async () => {
+    const run = await runImplement({
+      rules: [
+        {
+          on: /^review D-1 sonnet 1$/,
+          reply: reviewed({
+            id: "F1",
+            kind: "finding",
+            content: "the body says too much",
+            evidence: "e",
+            commit: "x",
+            score: 3,
+            scoreReason: "r",
+          }),
+        },
+        {
+          on: /^fix D-1 sonnet1 0$/,
+          reply: {
+            resolutions: [{ id: "F1", resolution: "fixed", evidence: "new body" }],
+            changesByCommit: [],
+            messages: [{ commit: "x", message: "title\n\n- new body" }],
+            outsideFiles: [],
+            questions: [],
+          },
+        },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    const fixup = unitJson(callOf(run, "fixup D-1 sonnet1")) as { messages: unknown };
+    expect(fixup.messages).toContainEqual({ commit: "x", message: "title\n\n- new body" });
+  });
+});
+
 describe("a suggestion of score 9", () => {
   const rules = (adopt: boolean): Rule[] => [
     {
