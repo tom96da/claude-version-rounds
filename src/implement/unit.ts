@@ -32,7 +32,7 @@ import { benchExec, heavy } from "./heavy.ts";
 import { args } from "./input.ts";
 import type { Unit } from "./input.ts";
 import { coveredOf, fetchLine, joinBranches, specNotes } from "./integrate.ts";
-import { lastChance, lineChecks } from "./line.ts";
+import { lastChance, lineChecks, linePlaces } from "./line.ts";
 import { dependentsOf, lineOf, targetOf, wtOf } from "./plan.ts";
 import { notices, readList, readingText } from "./reading.ts";
 import {
@@ -381,7 +381,7 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
         phase: "Implement",
         design: u.design,
         what: `before ${u.id} started: ${errors.join("; ")}`,
-        accepts: `HEAD is ${checks.recHead()}. Or, when the commits had to be written again: the worktree is clean and on ${checks.branch()}, every commit of ${checks.startBase()}..HEAD is the commit of a unit (its Round-Unit trailer), and it holds those of ${JSON.stringify([...input().units, ...input().contains])} in their order, the last of "units" at HEAD.`,
+        accepts: `HEAD is ${checks.recHead()}. Or, when the commits had to be written again: the worktree is clean and on ${checks.branch()}, every commit of ${checks.startBase()}..HEAD is the commit of a unit (its Round-Unit trailer), and ${linePlaces(input().units, input().contains, input().tip, checks.recHead())}.`,
       }),
       async (r, again) => {
         const same = await history(`history ${u.id} ${again}`);

@@ -918,3 +918,22 @@ test("verify takes the branch from its input, and from a pair of arguments that 
   const quoted = tool(["verify", `${d} lane/v/M`], { ...input, units: [], contains: [] });
   expect(quoted.errors.join()).not.toMatch(/usage/);
 });
+
+test("verify takes a fork line whose picked commits sit above the unit that it forks from", async () => {
+  const { o2, commit, verify } = await repaired();
+  // U2 is the unit of the lane that the line forks from, and the line has no commit of its own yet
+  const picked = await commit("p\n\nRound-Unit: P1", ["p/1.txt"]);
+  const more = {
+    units: [{ unit: "U2", old: o2, subject: "u2" }],
+    contains: [{ unit: "P1", old: picked, subject: "p" }],
+    known: ["U2", "P1"],
+    tip: "",
+    head: o2,
+  };
+  const r = verify(more);
+  expect(r.ok, JSON.stringify(r.errors)).toBe(true);
+  expect(r.head).toBe(picked);
+  // a head that no record names is still refused
+  await commit("stray\n\nRound-Unit: U1", ["u/1.txt"]);
+  expect(verify(more).errors.join()).toMatch(/the head is not the recorded/);
+});

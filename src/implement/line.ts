@@ -24,6 +24,35 @@ import {
 } from "./state.ts";
 
 /**
+ * What the commits of a line must be, as verify checks them.
+ *
+ * @param own - the units of the line, in their order
+ * @param contains - the units of other lines that the line holds
+ * @param tip - the unit whose commit is HEAD, empty when the line has none of its own
+ * @param head - the recorded head
+ * @returns the words
+ */
+export function linePlaces(
+  own: { unit: string }[],
+  contains: { unit: string }[],
+  tip: string,
+  head: string,
+) {
+  const all = [...own, ...contains];
+  const holds = all.length
+    ? `it holds the commits of ${JSON.stringify(all)} (a rebase may give them new shas)`
+    : "it holds no commit of this unit";
+  const order =
+    own.length > 1 ? `, those of ${own.map((o) => o.unit).join(", ")} in this order` : "";
+  const at = tip
+    ? `the commit of ${tip}`
+    : contains.length
+      ? `${head} or the commit of one of the units to bring in`
+      : head;
+  return `${holds}${order}, and HEAD is ${at}; the others may stand anywhere below HEAD`;
+}
+
+/**
  * The checks of the line of one unit.
  *
  * @param u - the unit
@@ -82,7 +111,10 @@ export function lineChecks(u: Unit) {
       .filter((n) => records[n]?.sha && !own.some((o) => o.unit === n))
       .map(commitOf);
     const head = keep ? recHead() : recordedHead(lane, u.id);
-    return { base: startBase(), head, units: own, contains, ...named() };
+    // the units of this line itself, whose last commit is the head: a fork line also lists the lane
+    // units that it stands on
+    const tip = own.filter((o) => lineOf(unitById[o.unit]!) === line).at(-1)?.unit ?? "";
+    return { base: startBase(), head, units: own, contains, tip, ...named() };
   };
   const branch = () => `lane/${args.version}/${wtOf(line).split("/").pop()}`;
   const verify = (inp: unknown) =>
@@ -102,11 +134,14 @@ export function lineChecks(u: Unit) {
       for (const s of Object.values(snaps))
         if (old && s.shas[x.unit] === old) s.shas[x.unit] = x.new;
     }
-    // a fork line stands on the commit of the lane unit that it forks from, a lane on the commit
-    // below its own commits
+    // a fork line with no commit of its own stands on its head, which holds what it forks from and
+    // what it picked; with commits of its own it stands on the lane unit that it forks from, and a
+    // lane stands on the commit below its own commits
     const first = plan.units.find((x) => lineOf(x) === line);
     const forkBase = first && first.branch !== undefined ? prevInLane[first.id]?.[0] : undefined;
-    if (forkBase && records[forkBase]?.sha) baseOf[line] = records[forkBase].sha;
+    const holdsOwn = plan.units.some((x) => lineOf(x) === line && records[x.id]?.sha);
+    if (forkBase && records[forkBase]?.sha)
+      baseOf[line] = (!holdsOwn && v.head) || records[forkBase].sha;
     else if (v.below) baseOf[line] = v.below;
     for (const id of v.holds || [])
       if (unitById[id] && unitById[id].lane !== lane) coveredOf(line).add(id);
@@ -123,7 +158,7 @@ export function lineChecks(u: Unit) {
   const change = async (event: string, what: string, more: string[]) => {
     // the head moves with the change, so only a line with no commit of its own is held to it
     const asked = input(more, false);
-    const { units: own, contains, head } = asked;
+    const { units: own, contains, head, tip } = asked;
     const result = await recoverUntil(
       (errors) => ({
         event,
@@ -133,7 +168,7 @@ export function lineChecks(u: Unit) {
         phase: "Implement",
         design: u.design,
         what: `${what}${errors.length ? `. Still wrong: ${errors.join("; ")}` : ""}`,
-        accepts: `the worktree is clean and on ${branch()}; every commit of ${asked.base}..HEAD is the commit of a unit; ${own.length || contains.length ? `it holds the commits of ${JSON.stringify([...own, ...contains])} (a rebase may give them new shas)` : "it holds no commit of this unit"}, and HEAD is ${own.length ? `the commit of ${own[own.length - 1].unit}` : contains.length ? `${head} or the commit of one of the units to bring in` : head}.`,
+        accepts: `the worktree is clean and on ${branch()}; every commit of ${asked.base}..HEAD is the commit of a unit; ${linePlaces(own, contains, tip, head)}.`,
       }),
       async (r) => {
         const checked = await verify(own.length ? { ...asked, head: undefined } : asked);

@@ -4500,6 +4500,10 @@ async function integrate(pr, index) {
 }
 
 // src/implement/line.ts
+function linePlaces(own, contains, tip, head) {
+	const all = [...own, ...contains];
+	return `${all.length ? `it holds the commits of ${JSON.stringify(all)} (a rebase may give them new shas)` : "it holds no commit of this unit"}${own.length > 1 ? `, those of ${own.map((o) => o.unit).join(", ")} in this order` : ""}, and HEAD is ${tip ? `the commit of ${tip}` : contains.length ? `${head} or the commit of one of the units to bring in` : head}; the others may stand anywhere below HEAD`;
+}
 function lineChecks(u) {
 	const line = lineOf(u);
 	const lane = u.lane;
@@ -4538,11 +4542,13 @@ function lineChecks(u) {
 		}] : []];
 		const contains = [...new Set(more)].filter((n) => records[n]?.sha && !own.some((o) => o.unit === n)).map(commitOf);
 		const head = keep ? recHead() : recordedHead(lane, u.id);
+		const tip = own.filter((o) => lineOf(unitById[o.unit]) === line).at(-1)?.unit ?? "";
 		return {
 			base: startBase(),
 			head,
 			units: own,
 			contains,
+			tip,
 			...named()
 		};
 	};
@@ -4562,13 +4568,14 @@ function lineChecks(u) {
 		}
 		const first = plan.units.find((x) => lineOf(x) === line);
 		const forkBase = first && first.branch !== void 0 ? prevInLane[first.id]?.[0] : void 0;
-		if (forkBase && records[forkBase]?.sha) baseOf[line] = records[forkBase].sha;
+		const holdsOwn = plan.units.some((x) => lineOf(x) === line && records[x.id]?.sha);
+		if (forkBase && records[forkBase]?.sha) baseOf[line] = !holdsOwn && v.head || records[forkBase].sha;
 		else if (v.below) baseOf[line] = v.below;
 		for (const id of v.holds || []) if (unitById[id] && unitById[id].lane !== lane) coveredOf(line).add(id);
 	};
 	const change = async (event, what, more) => {
 		const asked = input$1(more, false);
-		const { units: own, contains, head } = asked;
+		const { units: own, contains, head, tip } = asked;
 		const result = await recoverUntil((errors) => ({
 			event,
 			unit: u.id,
@@ -4577,7 +4584,7 @@ function lineChecks(u) {
 			phase: "Implement",
 			design: u.design,
 			what: `${what}${errors.length ? `. Still wrong: ${errors.join("; ")}` : ""}`,
-			accepts: `the worktree is clean and on ${branch()}; every commit of ${asked.base}..HEAD is the commit of a unit; ${own.length || contains.length ? `it holds the commits of ${JSON.stringify([...own, ...contains])} (a rebase may give them new shas)` : "it holds no commit of this unit"}, and HEAD is ${own.length ? `the commit of ${own[own.length - 1].unit}` : contains.length ? `${head} or the commit of one of the units to bring in` : head}.`
+			accepts: `the worktree is clean and on ${branch()}; every commit of ${asked.base}..HEAD is the commit of a unit; ${linePlaces(own, contains, tip, head)}.`
 		}), async (r) => {
 			const checked = await verify(own.length ? {
 				...asked,
@@ -4941,7 +4948,7 @@ async function runUnit(u) {
 			phase: "Implement",
 			design: u.design,
 			what: `before ${u.id} started: ${errors.join("; ")}`,
-			accepts: `HEAD is ${checks.recHead()}. Or, when the commits had to be written again: the worktree is clean and on ${checks.branch()}, every commit of ${checks.startBase()}..HEAD is the commit of a unit (its Round-Unit trailer), and it holds those of ${JSON.stringify([...input().units, ...input().contains])} in their order, the last of "units" at HEAD.`
+			accepts: `HEAD is ${checks.recHead()}. Or, when the commits had to be written again: the worktree is clean and on ${checks.branch()}, every commit of ${checks.startBase()}..HEAD is the commit of a unit (its Round-Unit trailer), and ${linePlaces(input().units, input().contains, input().tip, checks.recHead())}.`
 		}), async (r, again) => {
 			const same = await history(`history ${u.id} ${again}`);
 			if (same.ok) return same;

@@ -67,6 +67,7 @@ interface Report {
   donePrs: Record<string, { commits: { unit: string; sha: string; message: string }[] }>;
   unfinished: { lane: string; after: string; commits: { sha: string; subject: string }[] }[];
   notes: string[];
+  baseOf?: Record<string, string>;
 }
 const run = (...extra: string[]): Report =>
   JSON.parse(execFileSync("node", [TOOL, units, repo, ...extra], { encoding: "utf8" }));
@@ -317,4 +318,46 @@ test("the units of a batch are done when its record is, each with the subject th
   // the commits of a batch that was not recorded are not done: the batch is built again
   const half = await run(false);
   expect(Object.keys(half.done)).toEqual([]);
+});
+
+test("a fork line that exists sits on its head, or below its own first commit, as a lane does", async () => {
+  git("switch", "-q", "-c", "lane/v/W6", "main");
+  git("commit", "-q", "--allow-empty", "-m", "fork base\n\nRound-Unit: N-1");
+  git("switch", "-q", "-c", "lane/v/W6+x");
+  git("commit", "-q", "--allow-empty", "-m", "picked from another lane\n\nRound-Unit: M-1");
+  const picked = git("rev-parse", "HEAD");
+  git("switch", "-q", "-c", "lane/v/W6+y");
+  git("commit", "-q", "--allow-empty", "-m", "own of y\n\nRound-Unit: N-3");
+  git("switch", "-q", "main");
+  const forked = path.join(dir, "units-fork.json");
+  const unitOfLine = (id: string, title: string, branch?: string) => ({
+    id,
+    lane: "W6",
+    kind: "commit",
+    title,
+    ...(branch ? { branch } : {}),
+  });
+  await fs.writeFile(
+    forked,
+    JSON.stringify({
+      version: "v",
+      units: [
+        unitOfLine("N-1", "fork base"),
+        unitOfLine("N-2", "own of x", "x"),
+        unitOfLine("N-3", "own of y", "y"),
+      ],
+    }),
+  );
+  const file = path.join(dir, "j-fork.jsonl");
+  await fs.writeFile(
+    file,
+    [...steps("N-1", "fork base", true), ...steps("N-3", "own of y", true)]
+      .map((l) => JSON.stringify(l))
+      .join("\n"),
+  );
+  const out = JSON.parse(
+    execFileSync("node", [TOOL, forked, repo, "--journal", file], { encoding: "utf8" }),
+  ) as Report;
+  expect(out.baseOf?.["W6+x"]).toBe(picked);
+  expect(out.baseOf?.["W6+y"]).toBe(picked);
 });

@@ -57,6 +57,8 @@ interface Input {
   known?: string[];
   /** verify: the units of other lines whose commits the line must hold. */
   contains?: UnitCommit[];
+  /** verify: the unit whose commit is HEAD, empty when the line has none of its own. */
+  tip?: string;
   /** point and strip: the branches that move with a rewritten commit, a name or a prefix with "/". */
   branches?: string[];
   /** point: whether a fold may have rewritten the commits since they were recorded. */
@@ -475,20 +477,17 @@ function verify(): never {
       errors.push(`the commit of ${w.unit} changes none of the paths it changed`);
   }
   const own = (a.units || []).map((u) => u.unit);
-  const last = own.at(-1);
-  if (last && found.get(last) && found.get(last)!.sha !== head)
-    errors.push(`the head of the line is not the commit of ${last}`);
+  // a fork line holds the lane units up to the one that it forks from, so its head is the commit
+  // of the last unit of its own, and it has none when it has no commit of its own
+  const tip = a.tip ?? own.at(-1) ?? "";
+  if (tip && found.get(tip) && found.get(tip)!.sha !== head)
+    errors.push(`the head of the line is not the commit of ${tip}`);
   const places = own.flatMap((u) => (found.has(u) ? [log.indexOf(found.get(u)!)] : []));
   if (places.some((p, i) => i > 0 && p < places[i - 1]!))
     errors.push("the commits of the line are not in the order of their units");
   // a line with no commit of its own stays at the recorded head, or ends in one it was to bring in
   const brought = (a.contains || []).some((c) => found.get(c.unit)?.sha === head);
-  if (
-    !own.length &&
-    !brought &&
-    a.head &&
-    head !== tryGit("rev-parse", "--verify", `${a.head}^{commit}`)
-  )
+  if (!tip && !brought && a.head && head !== tryGit("rev-parse", "--verify", `${a.head}^{commit}`))
     errors.push(`the head is not the recorded ${a.head}`);
   const first = own.length ? found.get(own[0]!) : undefined;
   out({

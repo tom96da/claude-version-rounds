@@ -394,6 +394,19 @@ for (const lane of lanes) {
   const below = first ? tryGit("rev-parse", "--verify", `${done[first.id]!.sha}^`) : head;
   if (below !== null && below !== baseSha) baseOf[lane] = below;
 }
+// a fork line holds commits of other units below its own, which the next run must expect there
+for (const line of madeLines) {
+  const head = tryGit("rev-parse", "--verify", `lane/${table.version}/${line}`);
+  if (head === null) continue;
+  const own = table.units.find(
+    (u) =>
+      lineOfUnit(u) === line &&
+      done[u.id] &&
+      tryGit("merge-base", "--is-ancestor", done[u.id]!.sha, head) !== null,
+  );
+  const below = own ? tryGit("rev-parse", "--verify", `${done[own.id]!.sha}^`) : head;
+  if (below !== null && below !== baseSha) baseOf[line] = below;
+}
 
 // the PRs from the lowest that are done; the last PR is built again
 const donePrs: Record<string, DonePr> = {};

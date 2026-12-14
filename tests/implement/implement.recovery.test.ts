@@ -405,6 +405,30 @@ describe("what a recovery leaves in the record of a lane", () => {
     expect(second.units[0]?.old).toBe("sha-F-1-written");
   });
 
+  test("a fork line with no commit of its own stands on its head after a repair", async () => {
+    const run = await runImplement({
+      table: forkTable(),
+      args: { done: { "F-1": done("W", "F-1") } },
+      rules: [
+        blocked("F-2", [1, 2]),
+        choose("F-2", { choice: "repair" }),
+        {
+          on: /^verify F-2$/,
+          reply: {
+            ok: true,
+            head: "sha-picked",
+            units: [{ unit: "F-1", new: "sha-F-1-written", subject: "msg F-1" }],
+            holds: [],
+            errors: [],
+          },
+        },
+      ],
+    });
+    // the commits that the line holds above the fork base are not taken for a moved head
+    const histories = run.calls.filter((c) => c.label.startsWith("history F-2"));
+    expect((unitJson(histories.at(-1)!) as { head: string }).head).toBe("sha-picked");
+  });
+
   test("a rewind after a repair goes back to the commits that the repair wrote", async () => {
     const run = await runImplement({
       table: threeUnits(),
