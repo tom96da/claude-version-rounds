@@ -215,6 +215,28 @@ describe("the progress group of the tools that commit", () => {
   });
 });
 
+describe("the progress groups of the calls around the implementer", () => {
+  test("leave Implement to the implementer", async () => {
+    const run = await runImplement({ rules: [] });
+    expectEveryImplementCheck(run);
+    const groups = {
+      "feedback D-1": "Prepare",
+      "history D-1": "Prepare",
+      "head D-1": "Prepare",
+      "impl D-1": "Implement",
+      "tip D-1": "Record",
+      "record D-1": "Record",
+      "clean D-1": "Record",
+    };
+    const seen = Object.fromEntries(
+      Object.keys(groups).map((label) => [label, callOf(run, label)?.opts.phase]),
+    );
+    expect(seen).toEqual(groups);
+    const inImplement = run.calls.filter((c) => c.opts.phase === "Implement").map((c) => c.label);
+    expect(inImplement.filter((l) => !l.startsWith("impl "))).toEqual([]);
+  });
+});
+
 describe("a suggestion of score 9", () => {
   const rules = (adopt: boolean): Rule[] => [
     {

@@ -50,7 +50,7 @@ export async function cleanUnit(label: string, input: unknown): Promise<CleanOut
     label,
     `node ${TOOLS}/clean-unit.mjs${stdin("UNIT_JSON", input)}`,
     CLEAN_TOOL_SCHEMA,
-    "Implement",
+    "Record",
   );
   return v ?? { ok: false, notRun: true, errors: ["the runner of clean-unit.mjs gave no answer"] };
 }

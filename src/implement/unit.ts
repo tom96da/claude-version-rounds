@@ -320,7 +320,7 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
     report.blocked.push({ unit: u.id, because: bad.unit });
     return finish({ unit: u.id, failed: true, blockedBy: bad.unit });
   }
-  await copyFor(u.id, "Implement");
+  await copyFor(u.id, "Prepare");
   const deps = dependentsOf(u.id).filter(
     (d) => !(args.done && args.done[d.unit] && !args.done[d.unit].at),
   );
@@ -364,7 +364,7 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
   const checks = lineChecks(u);
   const resume = checks.resume();
   const history = (label: string) =>
-    unitCommit(label, "Implement", `history ${wtOf(line)}`, {
+    unitCommit(label, "Prepare", `history ${wtOf(line)}`, {
       base: checks.startBase(),
       head: checks.recHead(),
       ...checks.named(),
@@ -560,14 +560,14 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
     const first = await run("haiku", prompt, {
       label,
       role: "runner",
-      phase: "Implement",
+      phase: "Prepare",
       schema: SHA_SCHEMA,
     });
     if (!first || !first.ok || isSha(first.sha)) return first;
     return run(
       "haiku",
       `${prompt}\nYour last answer gave "${first.sha}" as the sha. The "sha" field holds only the 40 hexadecimal digits of the commit; anything else goes to "note".`,
-      { label: `${label} again`, role: "runner", phase: "Implement", schema: SHA_SCHEMA },
+      { label: `${label} again`, role: "runner", phase: "Prepare", schema: SHA_SCHEMA },
     );
   };
   if (resume) {
@@ -917,7 +917,7 @@ Final reply: the schema (the commands you ran with their exit codes).`,
       const bl = await run(
         "haiku",
         `Work in ${REPO}. Read only. Return ok true only when these files exist and are not empty: ${[...P.benchOutputs, "medians.json"].map((f) => `${ROOT}/bench/baseline/${f}`).join(", ")}. Otherwise return ok false and name the missing ones as "note".`,
-        { label: `baseline check ${u.id}`, role: "runner", phase: "Implement", schema: GIT_SCHEMA },
+        { label: `baseline check ${u.id}`, role: "runner", phase: "Prepare", schema: GIT_SCHEMA },
       );
       if (!bl || !bl.ok)
         report.unresolved.push({
@@ -1144,7 +1144,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
   let tip = await run("haiku", tipPrompt, {
     label: `tip ${u.id}`,
     role: "runner",
-    phase: "Implement",
+    phase: "Record",
     schema: GIT_SCHEMA,
   });
   if (tip && (!tip.ok || (tip.detail || []).length > 0)) {
@@ -1166,7 +1166,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
     tip = await run("haiku", tipPrompt, {
       label: `tip ${u.id} again`,
       role: "runner",
-      phase: "Implement",
+      phase: "Record",
       schema: GIT_SCHEMA,
     });
   }
@@ -1193,7 +1193,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
   // a batch is checked by the mode that reads every one of its commits
   const recordLabel = batch ? `batch ${u.id} record` : `record ${u.id}`;
   const recordMode = batch ? "batch" : "record";
-  let k = await unitCommit(recordLabel, "Implement", `${recordMode} ${wtOf(line)}`, recordInput);
+  let k = await unitCommit(recordLabel, "Record", `${recordMode} ${wtOf(line)}`, recordInput);
   if (!k.ok) {
     const event = k.truncated ? "truncated tree" : "failed unit record check";
     const { v, said } = await recoverUntil(
@@ -1210,12 +1210,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
           : `HEAD is one commit on ${parent}, no fixup, that changes a path of ${JSON.stringify(u.files)} and deletes no path outside the unit; the worktree is clean.`,
       }),
       (_, again) =>
-        unitCommit(
-          `${recordLabel} ${again}`,
-          "Implement",
-          `${recordMode} ${wtOf(line)}`,
-          recordInput,
-        ),
+        unitCommit(`${recordLabel} ${again}`, "Record", `${recordMode} ${wtOf(line)}`, recordInput),
       k,
     );
     k = v;

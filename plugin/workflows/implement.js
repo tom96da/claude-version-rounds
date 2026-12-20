@@ -4,11 +4,13 @@ export const meta = {
     "Started by the skill /version-rounds:implement <version>, which builds the input object; do not run this directly. Implementation round of one version: units in parallel lanes with a Sonnet review loop per commit, a PR chain with whole-repo checks, an Opus review per PR, one Fable whole review, a decision agent for open questions, cleanup. Pushes nothing.",
   phases: [
     { title: "Setup" },
+    { title: "Prepare" },
     { title: "Implement" },
     { title: "Review" },
     { title: "Fix" },
     { title: "Check" },
     { title: "Commit" },
+    { title: "Record" },
     { title: "Integrate" },
     { title: "Measure" },
     { title: "Decide" },
@@ -2742,7 +2744,7 @@ async function unitCommit(label, phase, cmd, input, before = "") {
 	};
 }
 async function cleanUnit(label, input) {
-	return await runTool(label, `node ${TOOLS}/clean-unit.mjs${stdin("UNIT_JSON", input)}`, CLEAN_TOOL_SCHEMA, "Implement") ?? {
+	return await runTool(label, `node ${TOOLS}/clean-unit.mjs${stdin("UNIT_JSON", input)}`, CLEAN_TOOL_SCHEMA, "Record") ?? {
 		ok: false,
 		notRun: true,
 		errors: ["the runner of clean-unit.mjs gave no answer"]
@@ -4899,7 +4901,7 @@ async function runUnit(u) {
 			blockedBy: bad.unit
 		});
 	}
-	await copyFor(u.id, "Implement");
+	await copyFor(u.id, "Prepare");
 	const deps = dependentsOf(u.id).filter((d) => !(input.done && input.done[d.unit] && !input.done[d.unit].at));
 	if (unplaced.length) {
 		const what = `${u.id} was deferred after the skip of ${[...new Set(unplaced.map((x) => x.from))].join(", ")} with no unit to go behind, and its lane has reached it`;
@@ -4947,7 +4949,7 @@ async function runUnit(u) {
 	}
 	const checks = lineChecks(u);
 	const resume = checks.resume();
-	const history = (label) => unitCommit(label, "Implement", `history ${wtOf(line)}`, {
+	const history = (label) => unitCommit(label, "Prepare", `history ${wtOf(line)}`, {
 		base: checks.startBase(),
 		head: checks.recHead(),
 		...checks.named()
@@ -5139,14 +5141,14 @@ async function runUnit(u) {
 		const first = await run("haiku", prompt, {
 			label,
 			role: "runner",
-			phase: "Implement",
+			phase: "Prepare",
 			schema: SHA_SCHEMA
 		});
 		if (!first || !first.ok || isSha(first.sha)) return first;
 		return run("haiku", `${prompt}\nYour last answer gave "${first.sha}" as the sha. The "sha" field holds only the 40 hexadecimal digits of the commit; anything else goes to "note".`, {
 			label: `${label} again`,
 			role: "runner",
-			phase: "Implement",
+			phase: "Prepare",
 			schema: SHA_SCHEMA
 		});
 	};
@@ -5438,7 +5440,7 @@ Final reply: the schema (the commands you ran with their exit codes).`, {
 			const bl = await run("haiku", `Work in ${REPO}. Read only. Return ok true only when these files exist and are not empty: ${[...P.benchOutputs, "medians.json"].map((f) => `${ROOT}/bench/baseline/${f}`).join(", ")}. Otherwise return ok false and name the missing ones as "note".`, {
 				label: `baseline check ${u.id}`,
 				role: "runner",
-				phase: "Implement",
+				phase: "Prepare",
 				schema: GIT_SCHEMA
 			});
 			if (!bl || !bl.ok) report.unresolved.push({
@@ -5644,7 +5646,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 	let tip = await run("haiku", tipPrompt, {
 		label: `tip ${u.id}`,
 		role: "runner",
-		phase: "Implement",
+		phase: "Record",
 		schema: GIT_SCHEMA
 	});
 	if (tip && (!tip.ok || (tip.detail || []).length > 0)) {
@@ -5661,7 +5663,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 		tip = await run("haiku", tipPrompt, {
 			label: `tip ${u.id} again`,
 			role: "runner",
-			phase: "Implement",
+			phase: "Record",
 			schema: GIT_SCHEMA
 		});
 	}
@@ -5677,7 +5679,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 	};
 	const recordLabel = batch ? `batch ${u.id} record` : `record ${u.id}`;
 	const recordMode = batch ? "batch" : "record";
-	let k = await unitCommit(recordLabel, "Implement", `${recordMode} ${wtOf(line)}`, recordInput);
+	let k = await unitCommit(recordLabel, "Record", `${recordMode} ${wtOf(line)}`, recordInput);
 	if (!k.ok) {
 		const event = k.truncated ? "truncated tree" : "failed unit record check";
 		const { v, said } = await recoverUntil((errors) => ({
@@ -5689,7 +5691,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 			design: u.design,
 			what: `the record of the commit of ${u.id} on ${parent} failed: ${errors.join("; ")}`,
 			accepts: batch ? `${parent}..HEAD are exactly one commit for each of the units ${members.map((m) => m.id).join(", ")}, in a row and in this order, none a fixup, each changing a path of its own files and deleting no path outside them; the worktree is clean.` : `HEAD is one commit on ${parent}, no fixup, that changes a path of ${JSON.stringify(u.files)} and deletes no path outside the unit; the worktree is clean.`
-		}), (_, again) => unitCommit(`${recordLabel} ${again}`, "Implement", `${recordMode} ${wtOf(line)}`, recordInput), k);
+		}), (_, again) => unitCommit(`${recordLabel} ${again}`, "Record", `${recordMode} ${wtOf(line)}`, recordInput), k);
 		k = v;
 		if (!k.ok) {
 			report.failedUnits.push({
