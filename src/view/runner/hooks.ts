@@ -11,7 +11,7 @@
 
 import type { On } from "claude-code";
 
-import { commandOf, nextUse, outputOf } from "./runner";
+import { commandOf, nextUse, outputOf } from "./answers";
 
 type Runner = { command: string; output?: { text: string } };
 

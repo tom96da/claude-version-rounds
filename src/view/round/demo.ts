@@ -5,7 +5,8 @@
 
 /** A made-up journal that runs a units table, for trying the view without a round. */
 
-import type { Row, Table } from "./model";
+import type { Row } from "./journal";
+import type { Table } from "./types";
 
 export function demoJournal(table: Table, steps: number): Row[] {
   const rows: Row[] = [];

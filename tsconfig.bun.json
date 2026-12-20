@@ -14,10 +14,8 @@
     "tests/design/*.ts",
     "tests/implement/*.ts",
     "tests/view/*.ts",
-    "src/view/demo.ts",
-    "src/view/draw.ts",
-    "src/view/journal.ts",
-    "src/view/model.ts",
-    "src/view/runner.ts"
+    "src/view/round",
+    "src/view/draw",
+    "src/view/runner/answers.ts"
   ]
 }

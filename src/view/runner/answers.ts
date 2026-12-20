@@ -5,7 +5,7 @@
 
 /** What the mod answers in place of the model of a runner. */
 
-import { RUNNER_COMMAND, RUNNER_HEADER } from "../core/runnerPrompt";
+import { RUNNER_COMMAND, RUNNER_HEADER } from "../../core/runnerPrompt";
 
 /** The longest a command may run, the limit of the Bash tool. */
 const TIMEOUT_MS = 600_000;

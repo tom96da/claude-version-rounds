@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { runnerPrompt } from "../../src/core/runnerPrompt.ts";
-import { commandOf, jsonOf, nextUse, outputOf } from "../../src/view/runner.ts";
+import { commandOf, jsonOf, nextUse, outputOf } from "../../src/view/runner/answers.ts";
 
 const command = "node /p/tools/unit-commit.mjs record /w <<'UNIT_JSON'\n{\"a\":1}\nUNIT_JSON";
 

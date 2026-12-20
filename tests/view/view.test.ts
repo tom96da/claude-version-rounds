@@ -3,13 +3,14 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { demoJournal } from "../../src/view/demo.ts";
-import { draw, frameOf, headline } from "../../src/view/draw.ts";
-import type { Scene } from "../../src/view/draw.ts";
-import { readTail, utf8Length } from "../../src/view/journal.ts";
-import type { Tail } from "../../src/view/journal.ts";
-import { derive, parseJournal, parseTable } from "../../src/view/model.ts";
-import type { Table } from "../../src/view/model.ts";
+import { draw, frameOf, headline } from "../../src/view/draw/index.ts";
+import type { Scene } from "../../src/view/draw/scene.ts";
+import { demoJournal } from "../../src/view/round/demo.ts";
+import { derive } from "../../src/view/round/derive.ts";
+import { parseJournal, readTail, utf8Length } from "../../src/view/round/journal.ts";
+import type { Tail } from "../../src/view/round/journal.ts";
+import { parseTable } from "../../src/view/round/table.ts";
+import type { Table } from "../../src/view/round/types.ts";
 
 const table: Table = {
   version: "v",

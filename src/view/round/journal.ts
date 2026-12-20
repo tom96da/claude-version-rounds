@@ -5,8 +5,20 @@
 
 /** Reads a journal as it grows: a mod reads 4 MiB of a file at most, and a round writes more. */
 
-import { parseJournal } from "./model";
-import type { Row } from "./model";
+/** One line of a journal: an agent that started, or that ended. */
+export type Row = { type: string; key?: string; label?: string; agentId?: string };
+
+/** Reads the lines of a journal, or of a part of one. */
+export function parseJournal(text: string): Row[] {
+  return text.split("\n").flatMap((line) => {
+    try {
+      return line.trim() ? [JSON.parse(line) as Row] : [];
+    } catch {
+      // the last line may be half written
+      return [];
+    }
+  });
+}
 
 /** The most bytes that one read asks for, the limit of the engine. */
 export const CHUNK = 4 * 1024 * 1024;
