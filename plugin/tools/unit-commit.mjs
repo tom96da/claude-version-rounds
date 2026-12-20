@@ -8,9 +8,40 @@ import { createHash } from "node:crypto";
 // src/tools/unit-commit.ts
 let [mode, wt, branch] = process.argv.slice(2);
 const errors = [];
+const EMPTY = {
+	record: {
+		sha: "",
+		subject: ""
+	},
+	remap: {
+		units: [],
+		below: ""
+	},
+	batch: {
+		sha: "",
+		units: []
+	},
+	verify: {
+		head: "",
+		below: "",
+		holds: [],
+		units: []
+	},
+	point: {
+		sha: "",
+		units: []
+	},
+	commit: {
+		sha: "",
+		message: "",
+		headMoved: false
+	},
+	strip: { moved: {} }
+};
 const out = (o) => {
 	console.log(JSON.stringify({
 		ok: errors.length === 0,
+		...EMPTY[mode ?? ""],
 		...o,
 		errors
 	}));

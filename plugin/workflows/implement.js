@@ -1534,6 +1534,24 @@ const UNIT_TOOL_SCHEMA = toolSchema({
 		]
 	}
 });
+const UNIT_REQUIRED = {
+	record: ["sha", "subject"],
+	remap: ["units", "below"],
+	batch: ["sha", "units"],
+	verify: [
+		"head",
+		"below",
+		"holds",
+		"units"
+	],
+	point: ["sha", "units"],
+	commit: [
+		"sha",
+		"message",
+		"headMoved"
+	],
+	strip: ["moved"]
+};
 const CLEAN_TOOL_SCHEMA = toolSchema({
 	stop: { type: "boolean" },
 	message: STR,
@@ -2736,15 +2754,57 @@ const decide = createDecider({
 });
 
 // src/implement/runner.ts
+function unitsOfInput(mode, input) {
+	const x = input;
+	if (mode === "batch") return (x?.batch ?? []).map((u) => u.unit);
+	return mode === "remap" || mode === "verify" ? (x?.units ?? []).map((u) => u.unit) : [];
+}
 async function unitCommit(label, phase, cmd, input, before = "") {
-	return await runTool(label, `${before}node ${TOOLS}/unit-commit.mjs ${cmd}${stdin("UNIT_JSON", input)}`, UNIT_TOOL_SCHEMA, phase) ?? {
+	const mode = cmd.split(" ")[0] ?? "";
+	const required = UNIT_REQUIRED[mode] ?? [];
+	const schema = {
+		...UNIT_TOOL_SCHEMA,
+		required: [
+			"ok",
+			"errors",
+			...required
+		]
+	};
+	const ask = async (name, inp) => {
+		return await runTool(name, `${before}node ${TOOLS}/unit-commit.mjs ${cmd}${stdin("UNIT_JSON", inp)}`, schema, phase) ?? {
+			ok: false,
+			notRun: true,
+			errors: ["the runner of unit-commit.mjs gave no answer"]
+		};
+	};
+	const lacks = (v) => v.ok ? unitsOfInput(mode, input).filter((id) => !v.units?.some((x) => x.unit === id && x.new)) : [];
+	const first = await ask(label, input);
+	if (!lacks(first).length) return first;
+	const x = input;
+	const again = await ask(`${label} copy`, mode === "remap" ? {
+		...x,
+		units: x.units?.map((u) => ({
+			...u,
+			new: void 0
+		}))
+	} : input);
+	const left = lacks(again);
+	if (!left.length) return again;
+	return {
+		...again,
 		ok: false,
-		notRun: true,
-		errors: ["the runner of unit-commit.mjs gave no answer"]
+		errors: [`the reply of the runner lacks the commits of ${left.join(", ")}`]
 	};
 }
 async function cleanUnit(label, input) {
-	return await runTool(label, `node ${TOOLS}/clean-unit.mjs${stdin("UNIT_JSON", input)}`, CLEAN_TOOL_SCHEMA, "Record") ?? {
+	return await runTool(label, `node ${TOOLS}/clean-unit.mjs${stdin("UNIT_JSON", input)}`, {
+		...CLEAN_TOOL_SCHEMA,
+		required: [
+			"ok",
+			"errors",
+			"stop"
+		]
+	}, "Record") ?? {
 		ok: false,
 		notRun: true,
 		errors: ["the runner of clean-unit.mjs gave no answer"]

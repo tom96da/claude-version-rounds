@@ -612,3 +612,28 @@ describe("a resume of lines that an earlier run made", () => {
     expect((unitJson(callOf(run, "history R-1")) as { head: string }).head).toBe(sha);
   });
 });
+
+describe("a runner that leaves the units out of the reply of the remap", () => {
+  const short = { ok: true, errors: [], units: [], below: "" };
+
+  test("is asked again, and the tool reads the commits by their trailers", async () => {
+    const run = await runImplement({
+      table: forkTable(),
+      rules: [{ on: /^remap \S+ join$/, nth: [1], reply: short }],
+    });
+    expectEveryImplementCheck(run);
+    const calls = run.calls.filter((c) => /^remap \S+ join/.test(c.label));
+    expect(calls.map((c) => c.label.split(" ").slice(3).join(" "))).toEqual(["", "copy"]);
+    const again = unitJson(calls[1]) as { units: { new?: string }[] };
+    expect(again.units.every((u) => u.new === undefined)).toBe(true);
+    expect(run.out?.stoppedLanes).toEqual([]);
+  });
+
+  test("is not taken as recorded when it leaves them out again", async () => {
+    const run = await runImplement({
+      table: forkTable(),
+      rules: [{ on: /^remap \S+ join/, reply: short }],
+    });
+    expect(run.out?.stoppedLanes.length).toBeGreaterThan(0);
+  });
+});

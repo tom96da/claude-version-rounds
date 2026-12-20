@@ -109,8 +109,21 @@ interface Input {
 
 let [mode, wt, branch] = process.argv.slice(2);
 const errors: string[] = [];
+/**
+ * The fields that the runner must copy, by the mode: they are printed empty when there is nothing
+ * to say, so the runner is never left to make a value up.
+ */
+const EMPTY: Record<string, object> = {
+  record: { sha: "", subject: "" },
+  remap: { units: [], below: "" },
+  batch: { sha: "", units: [] },
+  verify: { head: "", below: "", holds: [], units: [] },
+  point: { sha: "", units: [] },
+  commit: { sha: "", message: "", headMoved: false },
+  strip: { moved: {} },
+};
 const out: (o: object) => never = (o) => {
-  console.log(JSON.stringify({ ok: errors.length === 0, ...o, errors }));
+  console.log(JSON.stringify({ ok: errors.length === 0, ...EMPTY[mode ?? ""], ...o, errors }));
   process.exit(errors.length ? 1 : 0);
 };
 const git = (...a: string[]) =>

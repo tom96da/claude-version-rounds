@@ -510,7 +510,19 @@ function defaults(run: {
       },
     },
     { on: /^format /, reply: { ok: true, note: "" } },
-    { on: /^verify /, reply: { ok: true, units: [], holds: [], errors: [] } },
+    {
+      // an ok verify names the commit of every unit of the line, as the tool does
+      on: /^verify /,
+      reply: (c) => {
+        const inp = heredoc(c.prompt, "UNIT_JSON") as { units?: { unit: string; old: string }[] };
+        return {
+          ok: true,
+          units: (inp.units ?? []).map((u) => ({ unit: u.unit, new: u.old })),
+          holds: [],
+          errors: [],
+        };
+      },
+    },
     {
       on: /^review /,
       reply: { report: "", production: [], other: [], previous: [], unmeasured: [] },

@@ -250,6 +250,20 @@ export const UNIT_TOOL_SCHEMA = toolSchema({
   },
 });
 
+/**
+ * The fields that a reply of each mode must hold, beside ok and errors: a runner that copies the
+ * output of the tool cannot leave them out. The tool prints them empty when it fails.
+ */
+export const UNIT_REQUIRED: Record<string, string[]> = {
+  record: ["sha", "subject"],
+  remap: ["units", "below"],
+  batch: ["sha", "units"],
+  verify: ["head", "below", "holds", "units"],
+  point: ["sha", "units"],
+  commit: ["sha", "message", "headMoved"],
+  strip: ["moved"],
+};
+
 /** The JSON clean-unit.mjs prints. */
 export const CLEAN_TOOL_SCHEMA = toolSchema({
   stop: { type: "boolean" },
@@ -260,7 +274,6 @@ export const CLEAN_TOOL_SCHEMA = toolSchema({
   freeAfter: { type: "number" },
   removedBytes: { type: "number" },
 });
-
 export const GIT_SCHEMA = {
   type: "object",
   properties: { ok: { type: "boolean" }, note: STR, detail: STRS },
