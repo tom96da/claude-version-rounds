@@ -1,9 +1,9 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { run } from "#core";
+import { runStep } from "#core";
 
-import { OUT, REPO, ROOT, P, TOOL } from "./config.ts";
+import { REPO, ROOT, P, TOOL } from "./config.ts";
 import { args } from "./input.ts";
 import { lanes, targetOf, wtOf } from "./plan.ts";
 import { errText, recover, rewindOf } from "./recovery.ts";
@@ -11,11 +11,6 @@ import type { CleanOutput } from "./runner.ts";
 import { cleanUnit } from "./runner.ts";
 import { CLEAN_SCHEMA, GATHER_SCHEMA } from "./schemas.ts";
 import { madeLines, report, records, audits } from "./state.ts";
-
-export function gatherPrompt(names: string[], into: string) {
-  return `Work in ${REPO}. Read only, change nothing. For each lane in ${JSON.stringify(names)} (worktree ${ROOT}/wt/<lane>, branch lane/${args.version}/<lane>) return the output of \`git -C <worktree> status --porcelain\` as "status" (empty text when it prints nothing) and the output of \`git cherry ${into} lane/${args.version}/<lane>\` as "cherry". For each commit that \`git cherry\` marks with + give its sha and the value of its Round-Unit trailer (\`git log -1 --format='%(trailers:key=Round-Unit,valueonly)' <sha>\`, empty text when it has none) in "plus". Never touch ${REPO} itself or any remote.
-Final reply: the schema.`;
-}
 
 /**
  * The backup references of the lanes that ended well. A backup is kept for a lane that stopped and
@@ -40,8 +35,12 @@ export function finishedBackups() {
   return [...refs].sort();
 }
 
-/** Every command is given with literal paths, so the agent removes only what the script names. */
-export function removePrompt(names: string[], final: boolean) {
+/**
+ * Every command is given with literal paths, so only what the script names is removed. The backup
+ * references of the lanes that ended well go; every other reference under refs/rounds/ and every
+ * branch whose name starts with backup stays.
+ */
+export function removeCommands(names: string[], final: boolean) {
   const cmds: string[] = [];
   for (const l of names)
     cmds.push(
@@ -61,11 +60,7 @@ export function removePrompt(names: string[], final: boolean) {
     for (const r of finishedBackups())
       cmds.push(`git update-ref -d refs/rounds/${args.version}/backup/${r}`);
   }
-  return `Work in ${REPO}. You remove what the implementation round made. The state of each worktree was checked already. Run these commands one by one, exactly as written, and go on after a command that fails: ${JSON.stringify(cmds)}. Run no other rm and no other git worktree command.
-
-${final ? `The backup references of the lanes that ended well are deleted by the commands above. Leave every other reference under refs/rounds/ (the backups of a stopped lane or of a failed recovery, and every rewind) and every branch whose name starts with backup (an earlier run made branches) where it is, and list none of them. Keep the logs in ${ROOT} and ${OUT}.` : ""}
-Put in "kept" each command that failed, with the place and the reason; list nothing else. Never touch ${REPO} itself or any remote. Run no push.
-Final reply: the schema.`;
+  return cmds;
 }
 
 /**
@@ -89,12 +84,12 @@ export async function cleanupLanes(
 ) {
   const removable: string[] = [];
   if (names.length) {
-    const g = await run("haiku", gatherPrompt(names, into), {
-      label: "cleanup evidence",
-      role: "runner",
-      phase: "Cleanup",
-      schema: GATHER_SCHEMA,
-    });
+    const g = await runStep(
+      "cleanup evidence",
+      "gather",
+      { repo: REPO, root: ROOT, version: args.version, into, lanes: names },
+      { schema: GATHER_SCHEMA, phase: "Cleanup" },
+    );
     for (const l of names) {
       const e = g && g.lanes.find((x) => x.name === l);
       if (!e) {
@@ -125,12 +120,12 @@ export async function cleanupLanes(
     }
   }
   if (!removable.length && !final) return;
-  const c = await run("haiku", removePrompt(removable, final), {
-    label: "cleanup remove",
-    role: "runner",
-    phase: "Cleanup",
-    schema: CLEAN_SCHEMA,
-  });
+  const c = await runStep(
+    "cleanup remove",
+    "remove",
+    { repo: REPO, commands: removeCommands(removable, final) },
+    { schema: CLEAN_SCHEMA, phase: "Cleanup" },
+  );
   if (c) for (const k of c.kept) report.kept.push(k);
 }
 /**

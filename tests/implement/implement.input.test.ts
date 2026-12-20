@@ -3,8 +3,8 @@
 
 import { afterAll, describe, expect, test } from "bun:test";
 
-import { cleanupCommands, expectEveryImplementCheck } from "./checks.ts";
-import { dead, isHeavy, labels, promptOf, way } from "./facts.ts";
+import { cleanupCommands, expectEveryImplementCheck, stepJson } from "./checks.ts";
+import { dead, isHeavy, labels, promptOf, way, callOf } from "./facts.ts";
 import { REPO, removeTemps, runImplement } from "./support.ts";
 import type { ImplementArgs, Table } from "./support.ts";
 
@@ -37,10 +37,18 @@ test("every prompt takes its places from the input", async () => {
   expect(run.calls.find((c) => c.label === "check units.json")?.prompt).toContain(
     "node /r/oot/tools/check-units.mjs /r/oot/out/v/units.json /r/oot",
   );
-  const mkwt = `bash /r/oot/flow/mkwt.sh /r/oot ${run.runDir} /r/oot/tools/setup.sh ${table.version} `;
+  const mkwt = [
+    "bash",
+    "/r/oot/flow/mkwt.sh",
+    "/r/oot",
+    run.runDir,
+    "/r/oot/tools/setup.sh",
+    table.version,
+  ].join(" ");
   expect(
     run.calls
-      .filter((c) => c.label.startsWith("worktree ") && !c.prompt.includes(mkwt))
+      .filter((c) => c.label.startsWith("worktree "))
+      .filter((c) => (stepJson(c).command as string[]).slice(0, 6).join(" ") !== mkwt)
       .map((c) => c.label),
   ).toEqual([]);
   expect(run.calls.map((c) => c.prompt).join("\n")).toContain("/r/oot/out/v/DECISIONS.md");
@@ -135,12 +143,18 @@ test("the branch of the project file is where the lanes start from, and the inpu
     },
   });
   expectEveryImplementCheck(run);
-  expect(promptOf(run, "worktree WA")).toContain("WA trunk");
+  expect((stepJson(callOf(run, "worktree WA")).command as string[]).slice(-2)).toEqual([
+    "WA",
+    "trunk",
+  ]);
   const input = await runImplement({
     args: { base: "dev" },
     edit: (a) => {
       a.project.base = "trunk";
     },
   });
-  expect(promptOf(input, "worktree WA")).toContain("WA dev");
+  expect((stepJson(callOf(input, "worktree WA")).command as string[]).slice(-2)).toEqual([
+    "WA",
+    "dev",
+  ]);
 });

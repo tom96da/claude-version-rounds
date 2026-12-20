@@ -564,13 +564,11 @@ function defaults(run: {
     {
       on: /^cleanup evidence/,
       reply: (c) => ({
-        lanes: (JSON.parse(/in (\[.*?\]) \(worktree/.exec(c.prompt)?.[1] ?? "[]") as string[]).map(
-          (name) => ({
-            name,
-            status: "",
-            cherry: "- c1",
-          }),
-        ),
+        lanes: (heredoc(c.prompt, "STEP_JSON") as { lanes: string[] }).lanes.map((name) => ({
+          name,
+          status: "",
+          cherry: "- c1",
+        })),
       }),
     },
     { on: /^cleanup remove/, reply: { removed: [], kept: [], evidence: [] } },

@@ -13,6 +13,7 @@ import { readTail } from "./journal";
 import type { Tail } from "./journal";
 import { derive, parseJournal, parseTable } from "./model";
 import type { Row, Table, View } from "./model";
+import { registerRunners } from "./runnerHooks";
 import type { Frame } from "./types/index.d.ts";
 
 const PANE = "round";
@@ -263,6 +264,8 @@ function sceneOf(source: Source, view: View, cols: number, rows: number, frame: 
 }
 
 export const register: Register = (on) => {
+  registerRunners(on);
+
   on("command.run", { command: COMMAND }, async ($, e) => {
     const [first, second] = e.args.trim().split(/\s+/).filter(Boolean);
     if (first === "anim") {

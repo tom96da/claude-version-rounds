@@ -201,6 +201,16 @@ function setLimits(l) {
 }
 const oneFile = limit(1);
 
+// src/core/runnerPrompt.ts
+const RUNNER_HEADER = "[version-rounds runner]";
+const RUNNER_COMMAND = "COMMAND:";
+function runnerPrompt(command) {
+	return `${RUNNER_HEADER}
+Run this command exactly as written with a Bash timeout of 600000 ms, run no other command and edit nothing else. Its last line of output is one JSON object: reply with that object, its fields unchanged, and with errors as [] when the object has none. When the command prints no JSON object, reply with notRun true, ok false and its output in errors.
+${RUNNER_COMMAND}
+${command}`;
+}
+
 // src/core/usage.ts
 const USAGE_SCHEMA = {
 	type: "object",
@@ -254,8 +264,7 @@ async function usageOpen() {
 	if (weekStop) throw new UsageStop(weekStop);
 }
 function ask(label, command) {
-	return agent(`Run this command with a Bash timeout of 600000 ms, exactly as written, and run no other command. Its last line is one JSON object: reply with that object. When it prints none, reply with state "error" and its output as "note".
-${command}`, {
+	return agent(runnerPrompt(command), {
 		label,
 		phase: PHASE,
 		model: "haiku",
@@ -378,8 +387,7 @@ function stdin(tag, input) {
 	return ` <<'${tag}'\n${JSON.stringify(input)}\n${tag}`;
 }
 function runTool(label, command, schema, phase) {
-	return run("haiku", `Run this command exactly as written, run no other command and edit nothing else. Its last line of output is one JSON object: reply with that object, its fields unchanged, and with errors as [] when the object has none. When the command prints no JSON object, reply with notRun true, ok false and its output in errors.
-${command}`, {
+	return run("haiku", runnerPrompt(command), {
 		label,
 		role: "runner",
 		phase,
@@ -483,15 +491,15 @@ function readToken(nonce, expected) {
 const readFailures = [];
 const readUnconfirmed = [];
 const READS = readsSchema("\"start-end\", or several joined by commas, for a file read in part");
-const place$2 = {
+const place$3 = {
 	repo: "",
 	checker: "",
 	nonce: ""
 };
 function setReadCheck(repo, checker, nonce) {
-	place$2.repo = repo;
-	place$2.checker = checker;
-	place$2.nonce = nonce;
+	place$3.repo = repo;
+	place$3.checker = checker;
+	place$3.nonce = nonce;
 }
 function asking(out) {
 	return count(out, "questions") > 0 || count(out, "adviceRequests") > 0 || count(out, "asks") > 0 || field(out, "outcome") === "advice";
@@ -511,8 +519,8 @@ async function call(model, prompt, opts, tail = "") {
 		schema
 	};
 	const owners = opts.owners || [opts.scope];
-	const nonce = callNonce(place$2.nonce, opts.label);
-	const full = prompt + readsText(reads) + selfCheckText(place$2.checker, place$2.repo, nonce, reads) + tail;
+	const nonce = callNonce(place$3.nonce, opts.label);
+	const full = prompt + readsText(reads) + selfCheckText(place$3.checker, place$3.repo, nonce, reads) + tail;
 	const out = await run(model, full, agentOpts);
 	if (out === null) return null;
 	if (asking(out)) return out;
@@ -555,13 +563,13 @@ const VERIFY_TOOL_SCHEMA = toolSchema({
 		}
 	}
 });
-const place$1 = {
+const place$2 = {
 	tool: "",
 	root: "",
 	file: ""
 };
 function setLedger(p) {
-	Object.assign(place$1, p);
+	Object.assign(place$2, p);
 }
 function ledgerResult(v) {
 	if (!v || !v.entry) return null;
@@ -574,13 +582,13 @@ function ledgerResult(v) {
 function appendText(from, question) {
 	return `
 When your outcome is "decided" or "impossible", your answer cites a passage or a measurement (or follows a decision of the record, see sameAs), it is not provisional and its form follows your role file, append it to the decision record as your last step: fill the JSON line below from your final reply (impossible is true for the outcome "impossible"), run the command, and return the JSON it prints, unchanged, as "ledger". Otherwise leave "ledger" out. When the case is the same as one decision of the record that you read whole (\`--show\`) and your answer follows it, put its id in "sameAs" and cite nothing: the record then gets a short entry that only refers to it. Leave "sameAs" empty otherwise.
-node ${place$1.tool} ${place$1.root} --append ${place$1.file} <<'BASIS_JSON'
+node ${place$2.tool} ${place$2.root} --append ${place$2.file} <<'BASIS_JSON'
 {"citations": [...], "measurements": [...], "entry": {"from": ${JSON.stringify(from)}, "question": ${JSON.stringify(question)}, "decision": "...", "basis": "...", "provisional": false, "importantKind": "...", "approval": "...", "designChange": "...", "options": [...], "proposedStandard": "...", "impossible": false, "sameAs": ""}}
 BASIS_JSON`;
 }
 function searchText(dir) {
 	return `
-Before you ask or decide, search the record for the same case: run \`node ${place$1.tool.replace(/[^/]*$/, "search-record.mjs")} ${dir} --record ${place$1.file} <the words of your question>\`. It prints the best matches among the decisions and the measure results (add \`--kind decisions\` or \`--kind measures\` to look at one of them), and \`--show <id>\` prints one entry whole. Hashes and decision ids in your words are ignored. A decision of the record is followed when the case is the same and its basis still holds: do not ask or decide it again, and name its id. A measure result that answers a request is cited, not measured again.`;
+Before you ask or decide, search the record for the same case: run \`node ${place$2.tool.replace(/[^/]*$/, "search-record.mjs")} ${dir} --record ${place$2.file} <the words of your question>\`. It prints the best matches among the decisions and the measure results (add \`--kind decisions\` or \`--kind measures\` to look at one of them), and \`--show <id>\` prints one entry whole. Hashes and decision ids in your words are ignored. A decision of the record is followed when the case is the same and its basis still holds: do not ask or decide it again, and name its id. A measure result that answers a request is cited, not measured again.`;
 }
 async function appendLedger(label, phase, from, question, d, reasons = []) {
 	const input = {
@@ -603,7 +611,7 @@ async function appendLedger(label, phase, from, question, d, reasons = []) {
 			...d.supersedes ? { supersedes: d.supersedes } : {}
 		}
 	};
-	return ledgerResult(await runTool(label, `node ${place$1.tool} ${place$1.root} --append ${place$1.file}${stdin("BASIS_JSON", input)}`, VERIFY_TOOL_SCHEMA, phase));
+	return ledgerResult(await runTool(label, `node ${place$2.tool} ${place$2.root} --append ${place$2.file}${stdin("BASIS_JSON", input)}`, VERIFY_TOOL_SCHEMA, phase));
 }
 function appendedText(out) {
 	const entry = field(field(out, "ledger"), "entry");
@@ -822,6 +830,20 @@ const NO_ANSWER = {
 	options: []
 };
 
+// src/core/step.ts
+const place$1 = { tool: "" };
+function setSteps(tool) {
+	place$1.tool = tool;
+}
+function runStep(label, mode, input, opts) {
+	const command = `node ${place$1.tool} ${mode}${stdin("STEP_JSON", input)}`;
+	return run("haiku", runnerPrompt(command), {
+		label,
+		role: "runner",
+		...opts
+	});
+}
+
 // src/core/feedback.ts
 const place = {
 	repo: "",
@@ -846,12 +868,12 @@ const COPY_SCHEMA = {
 };
 async function copyFor(key, phase) {
 	const to = feedbackOf(key);
-	const r = await oneFile(() => run("haiku", `Work in ${place.repo}. Run this command exactly as written, run no other command, and return ok true when it exits 0, otherwise ok false with its output as "note":
-mkdir -p ${place.dir}/feedback && cp ${place.dir}/FEEDBACK.md ${to}`, {
-		label: `feedback ${key}`,
-		role: "runner",
-		phase,
-		schema: COPY_SCHEMA
+	const r = await oneFile(() => runStep(`feedback ${key}`, "copy", {
+		from: `${place.dir}/FEEDBACK.md`,
+		to
+	}, {
+		schema: COPY_SCHEMA,
+		phase
 	}));
 	if (!r || !r.ok) feedbackFailures.push({
 		key,
@@ -912,6 +934,7 @@ setLedger({
 	root: REPO,
 	file: LEDGER
 });
+setSteps(`${TOOLS}/step.mjs`);
 setFeedback(REPO, DIR);
 const chapterOf = new Map((input.designs || []).map((d) => [inRoot(DIR, d.file), d.chapter]));
 for (const u of input.units) if (typeof chapterOf.get(inRoot(REPO, u.design)) !== "string" || !chapterOf.get(inRoot(REPO, u.design))) throw new Error(`unit ${u.id}: its design ${u.design} has no chapter in args.designs (the skill copies file and chapter of every design from designs.json)`);
@@ -2203,13 +2226,21 @@ function slug(x) {
 // src/implement/advice.ts
 const adviceSeq = {};
 function appendAdvice(entry, n) {
-	return oneFile(() => run("haiku", `Work in ${REPO}. Read only, except the one file you append to. Append one entry to ${DIR}/ADVICE.md (create it when it does not exist): the next id (A1, A2, ... after the last one in the file), then these fields, each on its own line: unit, asker, kind, model, question, advice, basis. Edit nothing else and run no git command.
-Entry: ${JSON.stringify(entry)}
-Final reply: ok true.`, {
-		label: `advicelog ${entry.unit} ${n}`,
-		role: "runner",
-		phase: "Advise",
-		schema: GIT_SCHEMA
+	return oneFile(() => runStep(`advicelog ${entry.unit} ${n}`, "advice", {
+		file: `${DIR}/ADVICE.md`,
+		fields: [
+			"unit",
+			"asker",
+			"kind",
+			"model",
+			"question",
+			"advice",
+			"basis"
+		],
+		entry
+	}, {
+		schema: GIT_SCHEMA,
+		phase: "Advise"
 	}));
 }
 function advise(who, wt, kind, question, context, fb) {
@@ -3598,22 +3629,29 @@ function nextCheckSeq() {
 async function checkSteps(label, only, site) {
 	const scope = only ?? (site.kind === "commit" && P.unitCheckSteps?.length ? P.unitCheckSteps : null);
 	const env = `BASE_REF=${site.base} ` + (scope ? `ONLY="${scope.join(" ")}" ` : "");
-	const prompt = `Work in ${REPO}. First delete ${OUT}/${label}.out (rm -f), so that no old DONE line is left. Run the whole-repo checks of the worktree ${site.wt}${only ? " (only the steps " + only.join(", ") + ", a rerun; first wait 60 seconds with sleep 60, a failure may come from the machine)" : ""}: start \`${env}${PINNED ? `taskset -c ${REST_CPUS} ` : ""}bash ${TOOL.checks} ${site.wt} ${site.target} ${OUT} ${label}\` as a detached process that survives the end of your own turn (\`setsid nohup <the command> >/dev/null 2>&1 &\`). Then wait with \`for i in $(seq 1 27); do grep -q '^DONE' ${OUT}/${label}.out && break; sleep 20; done\`. When the line DONE has not come after the wait, return what the file holds. Return the whole text of ${OUT}/${label}.out, unchanged, as "summary". You judge nothing and edit nothing.`;
-	const r = await heavy(() => run("haiku", prompt, {
-		label: `checks ${label}`,
-		role: "runner",
-		exec: true,
+	const file = `${OUT}/${label}.out`;
+	const start = `${env}${PINNED ? `taskset -c ${REST_CPUS} ` : ""}bash ${TOOL.checks} ${site.wt} ${site.target} ${OUT} ${label}`;
+	const delaySeconds = only ? 60 : 0;
+	const r = await heavy(() => runStep(`checks ${label}`, "checks", {
+		repo: REPO,
+		file,
+		start,
+		delaySeconds,
+		waitSeconds: 540 - delaySeconds
+	}, {
+		schema: STEPS_SCHEMA,
 		phase: "Check",
-		schema: STEPS_SCHEMA
+		exec: true
 	}));
 	if (!r) return null;
 	let text = String(r.summary || "");
 	for (let i = 0; i < 6 && !/^DONE\s*$/m.test(text); i++) {
-		const w = await run("haiku", `Work in ${REPO}. A check run writes ${OUT}/${label}.out and ends it with the line DONE. Wait for that line with \`for i in $(seq 1 27); do grep -q '^DONE' ${OUT}/${label}.out && break; sleep 20; done\` and return the whole text of the file, unchanged, as "summary". Edit nothing.`, {
-			label: `wait ${label} ${i + 1}`,
-			role: "runner",
-			phase: "Check",
-			schema: STEPS_SCHEMA
+		const w = await runStep(`wait ${label} ${i + 1}`, "wait", {
+			file,
+			waitSeconds: 540
+		}, {
+			schema: STEPS_SCHEMA,
+			phase: "Check"
 		});
 		if (w && w.summary) text = String(w.summary);
 	}
@@ -3790,10 +3828,6 @@ Final reply: the schema.`, {
 }
 
 // src/implement/cleanup.ts
-function gatherPrompt(names, into) {
-	return `Work in ${REPO}. Read only, change nothing. For each lane in ${JSON.stringify(names)} (worktree ${ROOT}/wt/<lane>, branch lane/${input.version}/<lane>) return the output of \`git -C <worktree> status --porcelain\` as "status" (empty text when it prints nothing) and the output of \`git cherry ${into} lane/${input.version}/<lane>\` as "cherry". For each commit that \`git cherry\` marks with + give its sha and the value of its Round-Unit trailer (\`git log -1 --format='%(trailers:key=Round-Unit,valueonly)' <sha>\`, empty text when it has none) in "plus". Never touch ${REPO} itself or any remote.
-Final reply: the schema.`;
-}
 function finishedBackups() {
 	const bad = /* @__PURE__ */ new Set([...report.stoppedLanes.map((s) => s.lane), ...report.recovery.filter((r) => !r.ok).map((r) => r.lane)]);
 	const refs = /* @__PURE__ */ new Set();
@@ -3804,7 +3838,7 @@ function finishedBackups() {
 	}
 	return [...refs].sort();
 }
-function removePrompt(names, final) {
+function removeCommands(names, final) {
 	const cmds = [];
 	for (const l of names) cmds.push(`git worktree remove --force ${wtOf(l)}`, `git branch -D lane/${input.version}/${l}`, `rm -rf ${targetOf(l)}`);
 	if (final) {
@@ -3812,20 +3846,20 @@ function removePrompt(names, final) {
 		for (const l of [...lanes, ...madeLines]) if (!names.includes(l)) cmds.push(`rm -rf ${targetOf(l)}`);
 		for (const r of finishedBackups()) cmds.push(`git update-ref -d refs/rounds/${input.version}/backup/${r}`);
 	}
-	return `Work in ${REPO}. You remove what the implementation round made. The state of each worktree was checked already. Run these commands one by one, exactly as written, and go on after a command that fails: ${JSON.stringify(cmds)}. Run no other rm and no other git worktree command.
-
-${final ? `The backup references of the lanes that ended well are deleted by the commands above. Leave every other reference under refs/rounds/ (the backups of a stopped lane or of a failed recovery, and every rewind) and every branch whose name starts with backup (an earlier run made branches) where it is, and list none of them. Keep the logs in ${ROOT} and ${OUT}.` : ""}
-Put in "kept" each command that failed, with the place and the reason; list nothing else. Never touch ${REPO} itself or any remote. Run no push.
-Final reply: the schema.`;
+	return cmds;
 }
 async function cleanupLanes(names, into, final, held) {
 	const removable = [];
 	if (names.length) {
-		const g = await run("haiku", gatherPrompt(names, into), {
-			label: "cleanup evidence",
-			role: "runner",
-			phase: "Cleanup",
-			schema: GATHER_SCHEMA
+		const g = await runStep("cleanup evidence", "gather", {
+			repo: REPO,
+			root: ROOT,
+			version: input.version,
+			into,
+			lanes: names
+		}, {
+			schema: GATHER_SCHEMA,
+			phase: "Cleanup"
 		});
 		for (const l of names) {
 			const e = g && g.lanes.find((x) => x.name === l);
@@ -3853,11 +3887,12 @@ async function cleanupLanes(names, into, final, held) {
 		}
 	}
 	if (!removable.length && !final) return;
-	const c = await run("haiku", removePrompt(removable, final), {
-		label: "cleanup remove",
-		role: "runner",
-		phase: "Cleanup",
-		schema: CLEAN_SCHEMA
+	const c = await runStep("cleanup remove", "remove", {
+		repo: REPO,
+		commands: removeCommands(removable, final)
+	}, {
+		schema: CLEAN_SCHEMA,
+		phase: "Cleanup"
 	});
 	if (c) for (const k of c.kept) report.kept.push(k);
 }
@@ -4327,11 +4362,12 @@ async function leaveStage(pr, why) {
 }
 async function keepStage(pr, what) {
 	const name = `refs/rounds/${input.version}/stage/${pr.id}-${kept[pr.id] = (kept[pr.id] || 0) + 1}`;
-	const k = await run("haiku", `Work in the worktree ${STAGE_WT}. Run git update-ref ${name} HEAD and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
-		label: `keep ${pr.id} stage`,
-		role: "runner",
-		phase: "Integrate",
-		schema: GIT_SCHEMA
+	const k = await runStep(`keep ${pr.id} stage`, "ref", {
+		wt: STAGE_WT,
+		name
+	}, {
+		schema: GIT_SCHEMA,
+		phase: "Integrate"
 	});
 	report.failures.push({
 		stage: pr.id,
@@ -4344,11 +4380,12 @@ async function backToLane(pr) {
 	const stage = stageOf();
 	const branch = `lane/${input.version}/${stage.lane}`;
 	const back = async (tag) => {
-		const b = await run("haiku", `Work in the worktree ${stage.wt}. Run git status --porcelain: when it prints anything, change nothing and return ok false with its output as "note". Otherwise run git switch ${branch} and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
-			label: `head ${pr.id} back${tag}`,
-			role: "runner",
-			phase: "Integrate",
-			schema: GIT_SCHEMA
+		const b = await runStep(`head ${pr.id} back${tag}`, "switch", {
+			wt: stage.wt,
+			branch
+		}, {
+			schema: GIT_SCHEMA,
+			phase: "Integrate"
 		});
 		return {
 			ok: !!b?.ok,
@@ -4874,14 +4911,12 @@ async function applyCascade(u, c, saved) {
 				`- How to go on: ${x.instead}`,
 				""
 			].join("\n");
-			const w = await oneFile(() => run("haiku", `Work in ${REPO}. Run this command exactly as written, run no other command, and return ok true when it exits 0, otherwise ok false with its output as "note":
-mkdir -p ${DIR}/rescued && cat >> ${file} <<'NOTICE_MD'
-${text}
-NOTICE_MD`, {
-				label: `notice ${x.unit}`,
-				role: "runner",
-				phase: "Implement",
-				schema: GIT_SCHEMA
+			const w = await oneFile(() => runStep(`notice ${x.unit}`, "append", {
+				file,
+				text
+			}, {
+				schema: GIT_SCHEMA,
+				phase: "Implement"
 			}));
 			if (w && w.ok) notice = notices[x.unit] = file;
 			else report.unresolved.push({
@@ -5197,23 +5232,20 @@ async function runUnit(u) {
 	let parent;
 	let extra = "";
 	let head0;
-	const shaStep = async (label, prompt) => {
-		const first = await run("haiku", prompt, {
-			label,
-			role: "runner",
-			phase: "Prepare",
-			schema: SHA_SCHEMA
-		});
+	const shaStep = async (label, mode, input) => {
+		const opts = {
+			schema: SHA_SCHEMA,
+			phase: "Prepare"
+		};
+		const first = await runStep(label, mode, input, opts);
 		if (!first || !first.ok || isSha(first.sha)) return first;
-		return run("haiku", `${prompt}\nYour last answer gave "${first.sha}" as the sha. The "sha" field holds only the 40 hexadecimal digits of the commit; anything else goes to "note".`, {
-			label: `${label} again`,
-			role: "runner",
-			phase: "Prepare",
-			schema: SHA_SCHEMA
-		});
+		return runStep(`${label} again`, mode, input, opts);
 	};
 	if (resume) {
-		const r = await shaStep(`resume ${u.id}`, `Work in the worktree ${wtOf(line)}. Run git rev-parse HEAD, git rev-parse HEAD^ and git show --name-only --format= HEAD. Return ok true only when HEAD is ${resume.sha}; the sha of HEAD^ is "sha" (only the 40 hexadecimal digits) and the paths that the commit changes are "detail", one entry each.`);
+		const r = await shaStep(`resume ${u.id}`, "resume", {
+			wt: wtOf(line),
+			sha: resume.sha
+		});
 		if (!r || !r.ok || !isSha(r.sha)) {
 			const what = `the commit ${resume.sha} of ${u.id}, where the run resumes at ${resume.at}, is not the head of the lane: ${r ? r.note || `the parent sha "${r.sha}" is not a commit sha` : "no answer"}`;
 			return endUnit(await ask(what, "HEAD"), what, "");
@@ -5274,7 +5306,7 @@ async function runUnit(u) {
 			measureNote = m ? `Measurement requests ${u.measureRequests.join(", ")} are answered in ${m.resultFile}${m.failed.length ? " (failed: " + JSON.stringify(m.failed) + ")" : ""}. Where a result contradicts the design, the result wins: say so in your report.` : `The measurement of the requests ${u.measureRequests.join(", ")} failed: decide by the design.`;
 		}
 		if (u.bench === "baseline") measureNote += baselineText(u, line);
-		const headBefore = await shaStep(`head ${u.id}`, `Work in the worktree ${wtOf(line)}. Run git rev-parse HEAD and return the sha as "sha" with ok true.`);
+		const headBefore = await shaStep(`head ${u.id}`, "head", { wt: wtOf(line) });
 		if (!headBefore || !headBefore.ok || !isSha(headBefore.sha)) {
 			const what = "the head of the lane could not be read before the implementer started";
 			return endUnit(await ask(what, "HEAD"), what, "");
@@ -5497,11 +5529,9 @@ Final reply: the schema (the commands you ran with their exit codes).`, {
 			};
 		}
 		if (u.bench === "baseline") {
-			const bl = await run("haiku", `Work in ${REPO}. Read only. Return ok true only when these files exist and are not empty: ${[...P.benchOutputs, "medians.json"].map((f) => `${ROOT}/bench/baseline/${f}`).join(", ")}. Otherwise return ok false and name the missing ones as "note".`, {
-				label: `baseline check ${u.id}`,
-				role: "runner",
-				phase: "Prepare",
-				schema: GIT_SCHEMA
+			const bl = await runStep(`baseline check ${u.id}`, "exists", { files: [...P.benchOutputs, "medians.json"].map((f) => `${ROOT}/bench/baseline/${f}`) }, {
+				schema: GIT_SCHEMA,
+				phase: "Prepare"
 			});
 			if (!bl || !bl.ok) report.unresolved.push({
 				stage: `${u.id} baseline`,
@@ -5702,13 +5732,11 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 			note: lo ? lo.note : "the leave-out agent gave no answer"
 		});
 	}
-	const tipPrompt = `Work in the worktree ${wtOf(line)}. Run git log -1 --format=%H%n%s and return the sha as "note". Put one entry in "detail" for every path that git status --porcelain prints (no entry when it prints nothing). Return ok false when the subject starts with "fixup!" or "squash!", otherwise ok true.`;
-	let tip = await run("haiku", tipPrompt, {
-		label: `tip ${u.id}`,
-		role: "runner",
-		phase: "Record",
-		schema: GIT_SCHEMA
+	const readTip = (label) => runStep(label, "tip", { wt: wtOf(line) }, {
+		schema: GIT_SCHEMA,
+		phase: "Record"
 	});
+	let tip = await readTip(`tip ${u.id}`);
 	if (tip && (!tip.ok || (tip.detail || []).length > 0)) {
 		await settle({
 			wt: wtOf(line),
@@ -5720,12 +5748,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 			fb: u.id,
 			lane
 		}, false);
-		tip = await run("haiku", tipPrompt, {
-			label: `tip ${u.id} again`,
-			role: "runner",
-			phase: "Record",
-			schema: GIT_SCHEMA
-		});
+		tip = await readTip(`tip ${u.id} again`);
 	}
 	if (!tip || !tip.ok || (tip.detail || []).length > 0) {
 		const what = `the fold of the fixes failed: ${!tip ? "the head of the lane could not be read" : !tip.ok ? "a fixup commit is at the head of the lane" : `the worktree is not clean: ${(tip.detail || []).join(", ")}`}`;
@@ -5805,12 +5828,24 @@ const refusedRewinds = [];
 const unitSlot = limit(MAX_UNITS);
 const laneRuns = [];
 function makeWorktree(lane, base = BASE) {
-	return run("haiku", `Work in ${REPO}. When the directory ${wtOf(lane)} exists already as a worktree of the branch lane/${input.version}/${lane}, return ok true at once and run nothing. Otherwise run \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${input.version} ${lane} ${base}\` and return ok true when the last line it prints is "worktree ${wtOf(lane)}". It makes a worktree outside the project and runs the worktree setup of the project. Run no other command that changes the repository.`, {
-		label: `worktree ${lane}`,
-		role: "runner",
-		exec: true,
+	return runStep(`worktree ${lane}`, "worktree", {
+		repo: REPO,
+		wt: wtOf(lane),
+		branch: `lane/${input.version}/${lane}`,
+		command: [
+			"bash",
+			`${FLOW}/mkwt.sh`,
+			REPO,
+			ROOT,
+			TOOL.worktreeSetup,
+			input.version,
+			lane,
+			base
+		]
+	}, {
+		schema: GIT_SCHEMA,
 		phase: "Setup",
-		schema: GIT_SCHEMA
+		exec: true
 	});
 }
 async function sureWorktree(lane, line, base = BASE) {
@@ -6381,11 +6416,12 @@ async function round() {
 	};
 	if (lastPr && !ONE_LANE) {
 		const detached = await sure(`${STAGE_WT} could not be detached at ${lastPr.branch}`, `git switch --detach ${lastPr.branch} succeeds in this worktree.`, async (tag) => {
-			const d = await run("haiku", `Work in the worktree ${STAGE_WT}. Run git switch --detach ${lastPr.branch} and return ok true when it exits 0, otherwise ok false with its output as "note".`, {
-				label: `head whole${tag}`,
-				role: "runner",
-				phase: "Whole review",
-				schema: GIT_SCHEMA
+			const d = await runStep(`head whole${tag}`, "detach", {
+				wt: STAGE_WT,
+				branch: lastPr.branch
+			}, {
+				schema: GIT_SCHEMA,
+				phase: "Whole review"
 			});
 			return {
 				ok: !!d?.ok,
@@ -6547,11 +6583,13 @@ async function round() {
 		}
 		await removeMarks(integrated, lastPr.branch, reviewed);
 		try {
-			const log = await run("haiku", `Work in ${REPO}. Read only. For each branch of this chain, in order, run git log --reverse --format=%H%x09%B%x1e <below>..<branch> (<below> is main for the first branch, then the branch before it) and return the commits of every branch (sha, full message): ${JSON.stringify(integrated.map((p) => p.branch))}.`, {
-				label: "commit list",
-				role: "runner",
-				phase: "Whole review",
-				schema: LOG_SCHEMA
+			const log = await runStep("commit list", "log", {
+				repo: REPO,
+				base: BASE,
+				branches: integrated.map((p) => p.branch)
+			}, {
+				schema: LOG_SCHEMA,
+				phase: "Whole review"
 			});
 			if (log) report.finalCommits = log.prs;
 		} catch (e) {

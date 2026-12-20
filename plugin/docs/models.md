@@ -40,3 +40,10 @@ input can be chosen.
 | `runner` (commands, git reads, records) | Haiku |
 
 The watch of the usage limits runs on Haiku in both rounds.
+
+## Runners without a model
+
+The whole work of a runner is one command. The mod of the plugin answers it: it runs the command and returns the JSON that the
+command printed, so no model request is sent. Where the mod does not run, or cannot answer a step, the runner's Haiku
+follows the same prompt. `VERSION_ROUNDS_RUNNER=model` leaves every runner to Haiku.
+

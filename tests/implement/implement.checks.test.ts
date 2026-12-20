@@ -4,7 +4,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
 import type { Rule } from "../support/runtime.ts";
-import { cleanupCommands, expectEveryImplementCheck } from "./checks.ts";
+import { cleanupCommands, expectEveryImplementCheck, stepJson } from "./checks.ts";
 import { dead, expectRecoveredAfterTwoFailures, labels, reviewed } from "./facts.ts";
 import { REPO, removeTemps, runImplement } from "./support.ts";
 
@@ -133,9 +133,7 @@ test("a lane with uncommitted changes is kept by the cleanup", async () => {
       {
         on: /^cleanup evidence/,
         reply: (c) => ({
-          lanes: (
-            JSON.parse(/in (\[.*?\]) \(worktree/.exec(c.prompt)?.[1] ?? "[]") as string[]
-          ).map((name) => ({
+          lanes: (stepJson(c).lanes as string[]).map((name) => ({
             name,
             status: name === "WD" ? " M a.rs" : "",
             cherry: "- c1",
@@ -155,14 +153,12 @@ describe("the cleanup of a lane whose commits differ from the PR branch", () => 
   const evidence = (plus: { sha: string; unit: string }[]): Rule => ({
     on: /^cleanup evidence/,
     reply: (c) => ({
-      lanes: (JSON.parse(/in (\[.*?\]) \(worktree/.exec(c.prompt)?.[1] ?? "[]") as string[]).map(
-        (name) => ({
-          name,
-          status: "",
-          cherry: name === "WD" ? [...plus.map((x) => `+ ${x.sha}`), "- c2"].join("\n") : "- c1",
-          plus: name === "WD" ? plus : [],
-        }),
-      ),
+      lanes: (stepJson(c).lanes as string[]).map((name) => ({
+        name,
+        status: "",
+        cherry: name === "WD" ? [...plus.map((x) => `+ ${x.sha}`), "- c2"].join("\n") : "- c1",
+        plus: name === "WD" ? plus : [],
+      })),
     }),
   });
 
@@ -220,8 +216,8 @@ describe("the checks of a unit with unitCheckSteps in the project file", () => {
     const ofPr = prompts.filter((c) => /^checks PR\d+-c\d+$/.test(c.label));
     expect(ofUnit.length).toBeGreaterThan(0);
     expect(ofPr.length).toBeGreaterThan(0);
-    for (const c of ofUnit) expect(c.prompt).toContain(`ONLY="${unitSteps.join(" ")}"`);
-    for (const c of ofPr) expect(c.prompt).not.toContain("ONLY=");
+    for (const c of ofUnit) expect(stepJson(c).start).toContain(`ONLY="${unitSteps.join(" ")}"`);
+    for (const c of ofPr) expect(stepJson(c).start).not.toContain("ONLY=");
   });
 
   test("count a step of the unit that the summary lacks as failed, and no other", async () => {

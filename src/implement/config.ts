@@ -7,6 +7,7 @@ import {
   setExecRoles,
   setFeedback,
   setLedger,
+  setSteps,
   setLimits,
   setReadCheck,
   readUsageThreshold,
@@ -40,6 +41,7 @@ if (typeof args.nonce !== "string" || !args.nonce)
   );
 setReadCheck(REPO, `${TOOLS}/check-reads.mjs`, args.nonce);
 setLedger({ tool: `${TOOLS}/verify-basis.mjs`, root: REPO, file: LEDGER });
+setSteps(`${TOOLS}/step.mjs`);
 setFeedback(REPO, DIR);
 
 /**

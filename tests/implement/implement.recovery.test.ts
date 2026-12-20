@@ -4,7 +4,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
 import type { Reply, Rule } from "../support/runtime.ts";
-import { expectEveryImplementCheck } from "./checks.ts";
+import { expectEveryImplementCheck, stepJson } from "./checks.ts";
 import {
   built,
   callOf,
@@ -772,14 +772,14 @@ describe("the stages after the units go to the recovery role before they give up
     expect(all).toContain("keep PR1 stage");
     expect(all.indexOf("head PR1 back")).toBeGreaterThan(all.indexOf("keep PR1 stage"));
     // edits that the stage left are not carried into the lane by the switch
-    expect(promptOf(run, "head PR1 back")).toContain("git status --porcelain");
+    expect(promptOf(run, "head PR1 back")).toContain("step.mjs switch <<");
   });
 
   test("and keep the head of a stage that is built again by a new chain", async () => {
     const run = await runImplement({ rules: [throwsOnce(/^point PR3 after$/)] });
     const all = labels(run);
     const keep = callOf(run, "keep PR3 stage");
-    expect(keep?.prompt).toMatch(/git update-ref refs\/rounds\/vmock\/stage\/PR3-1 HEAD/);
+    expect(stepJson(keep).name).toBe("refs/rounds/vmock/stage/PR3-1");
     expect(all.indexOf("keep PR3 stage")).toBeGreaterThan(
       all.indexOf("recover PR3 pr-stage-error"),
     );

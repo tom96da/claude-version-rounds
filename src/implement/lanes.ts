@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { copyFor, limit, run, usageStop } from "#core";
+import { copyFor, limit, usageStop, runStep } from "#core";
 
 import { cleanStep } from "./cleanup.ts";
 import { BASE, DIR, MAX_LANES, MAX_UNITS, REPO, ROOT, FLOW, TOOL } from "./config.ts";
@@ -109,10 +109,25 @@ export const laneRuns: Promise<void>[] = [];
  * @returns the reply of the runner, or null when it gave none
  */
 export function makeWorktree(lane: string, base = BASE) {
-  return run(
-    "haiku",
-    `Work in ${REPO}. When the directory ${wtOf(lane)} exists already as a worktree of the branch lane/${args.version}/${lane}, return ok true at once and run nothing. Otherwise run \`bash ${FLOW}/mkwt.sh ${REPO} ${ROOT} ${TOOL.worktreeSetup} ${args.version} ${lane} ${base}\` and return ok true when the last line it prints is "worktree ${wtOf(lane)}". It makes a worktree outside the project and runs the worktree setup of the project. Run no other command that changes the repository.`,
-    { label: `worktree ${lane}`, role: "runner", exec: true, phase: "Setup", schema: GIT_SCHEMA },
+  return runStep(
+    `worktree ${lane}`,
+    "worktree",
+    {
+      repo: REPO,
+      wt: wtOf(lane),
+      branch: `lane/${args.version}/${lane}`,
+      command: [
+        "bash",
+        `${FLOW}/mkwt.sh`,
+        REPO,
+        ROOT,
+        TOOL.worktreeSetup,
+        args.version,
+        lane,
+        base,
+      ],
+    },
+    { schema: GIT_SCHEMA, phase: "Setup", exec: true },
   );
 }
 /**

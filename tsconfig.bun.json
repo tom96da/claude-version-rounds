@@ -9,10 +9,15 @@
   },
   "include": [
     "src/core/token.ts",
+    "src/core/runnerPrompt.ts",
     "tests/support",
     "tests/design/*.ts",
     "tests/implement/*.ts",
     "tests/view/*.ts",
-    "src/view/*.ts"
+    "src/view/demo.ts",
+    "src/view/draw.ts",
+    "src/view/journal.ts",
+    "src/view/model.ts",
+    "src/view/runner.ts"
   ]
 }

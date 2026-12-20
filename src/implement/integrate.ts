@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { appendLedger, call, copyFor, run, searchText, usageStop } from "#core";
+import { appendLedger, call, copyFor, searchText, usageStop, runStep } from "#core";
 import type { FromSchema } from "#core";
 
 import { checkLoop, nextCheckSeq } from "./checks.ts";
@@ -818,10 +818,11 @@ async function leaveStage(pr: Pr, why: string) {
  */
 async function keepStage(pr: Pr, what: string) {
   const name = `refs/rounds/${args.version}/stage/${pr.id}-${(kept[pr.id] = (kept[pr.id] || 0) + 1)}`;
-  const k = await run(
-    "haiku",
-    `Work in the worktree ${STAGE_WT}. Run git update-ref ${name} HEAD and return ok true when it exits 0, otherwise ok false with its output as "note".`,
-    { label: `keep ${pr.id} stage`, role: "runner", phase: "Integrate", schema: GIT_SCHEMA },
+  const k = await runStep(
+    `keep ${pr.id} stage`,
+    "ref",
+    { wt: STAGE_WT, name },
+    { schema: GIT_SCHEMA, phase: "Integrate" },
   );
   report.failures.push({
     stage: pr.id,
@@ -843,10 +844,11 @@ async function backToLane(pr: Pr) {
   const stage = stageOf();
   const branch = `lane/${args.version}/${stage.lane}`;
   const back = async (tag: string) => {
-    const b = await run(
-      "haiku",
-      `Work in the worktree ${stage.wt}. Run git status --porcelain: when it prints anything, change nothing and return ok false with its output as "note". Otherwise run git switch ${branch} and return ok true when it exits 0, otherwise ok false with its output as "note".`,
-      { label: `head ${pr.id} back${tag}`, role: "runner", phase: "Integrate", schema: GIT_SCHEMA },
+    const b = await runStep(
+      `head ${pr.id} back${tag}`,
+      "switch",
+      { wt: stage.wt, branch },
+      { schema: GIT_SCHEMA, phase: "Integrate" },
     );
     return { ok: !!b?.ok, errors: b?.ok ? [] : [b ? b.note : "no answer"] };
   };

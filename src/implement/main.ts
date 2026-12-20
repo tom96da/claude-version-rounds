@@ -9,11 +9,11 @@ import {
   feedbackFailures,
   readFailures,
   readUnconfirmed,
-  run,
   runTool,
   UsageStop,
   startUsageWatch,
   usageStop,
+  runStep,
 } from "#core";
 
 import { checkLoop, nextCheckSeq } from "./checks.ts";
@@ -258,10 +258,11 @@ async function round() {
       `${STAGE_WT} could not be detached at ${lastPr.branch}`,
       `git switch --detach ${lastPr.branch} succeeds in this worktree.`,
       async (tag) => {
-        const d = await run(
-          "haiku",
-          `Work in the worktree ${STAGE_WT}. Run git switch --detach ${lastPr.branch} and return ok true when it exits 0, otherwise ok false with its output as "note".`,
-          { label: `head whole${tag}`, role: "runner", phase: "Whole review", schema: GIT_SCHEMA },
+        const d = await runStep(
+          `head whole${tag}`,
+          "detach",
+          { wt: STAGE_WT, branch: lastPr.branch },
+          { schema: GIT_SCHEMA, phase: "Whole review" },
         );
         return { ok: !!d?.ok, errors: d?.ok ? [] : [d ? d.note : "no answer"] };
       },
@@ -442,10 +443,11 @@ async function round() {
     await removeMarks(integrated, lastPr.branch, reviewed);
     // the commits as they are on the PR branches now, after every fold
     try {
-      const log = await run(
-        "haiku",
-        `Work in ${REPO}. Read only. For each branch of this chain, in order, run git log --reverse --format=%H%x09%B%x1e <below>..<branch> (<below> is main for the first branch, then the branch before it) and return the commits of every branch (sha, full message): ${JSON.stringify(integrated.map((p) => p.branch))}.`,
-        { label: "commit list", role: "runner", phase: "Whole review", schema: LOG_SCHEMA },
+      const log = await runStep(
+        "commit list",
+        "log",
+        { repo: REPO, base: BASE, branches: integrated.map((p) => p.branch) },
+        { schema: LOG_SCHEMA, phase: "Whole review" },
       );
       if (log) report.finalCommits = log.prs;
     } catch (e) {

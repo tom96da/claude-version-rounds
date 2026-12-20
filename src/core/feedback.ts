@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { oneFile } from "./limit.ts";
-import { run } from "./run.ts";
+import { runStep } from "./step.ts";
 
 /** Where the feedback copies are made. */
 const place = { repo: "", dir: "" };
@@ -52,11 +52,11 @@ const COPY_SCHEMA = {
 export async function copyFor(key: string, phase: string) {
   const to = feedbackOf(key);
   const r = await oneFile(() =>
-    run(
-      "haiku",
-      `Work in ${place.repo}. Run this command exactly as written, run no other command, and return ok true when it exits 0, otherwise ok false with its output as "note":
-mkdir -p ${place.dir}/feedback && cp ${place.dir}/FEEDBACK.md ${to}`,
-      { label: `feedback ${key}`, role: "runner", phase, schema: COPY_SCHEMA },
+    runStep(
+      `feedback ${key}`,
+      "copy",
+      { from: `${place.dir}/FEEDBACK.md`, to },
+      { schema: COPY_SCHEMA, phase },
     ),
   );
   if (!r || !r.ok)

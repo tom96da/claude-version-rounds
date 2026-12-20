@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 
 import { mostAtOnce } from "../support/checks.ts";
 import type { Call, Rule } from "../support/runtime.ts";
-import { cleanupCommands, expectEveryImplementCheck } from "./checks.ts";
+import { cleanupCommands, expectEveryImplementCheck, stepJson } from "./checks.ts";
 import { built, callOf, isExec, isHeavy, labels, promptOf, unitJson } from "./facts.ts";
 import { REPO, removeTemps, runImplement } from "./support.ts";
 import type { ImplementRun } from "./support.ts";
@@ -187,9 +187,14 @@ describe("a fork branch", () => {
   function expectJoined(run: ImplementRun): void {
     const all = labels(run);
     const at = (x: string) => all.indexOf(x);
-    expect(promptOf(run, "worktree W+x")).toContain(
-      `mkwt.sh ${REPO} ${run.runDir} ${REPO}/tools/setup.sh vmockfork W+x sha-F-1\``,
-    );
+    expect((stepJson(callOf(run, "worktree W+x")).command as string[]).slice(2)).toEqual([
+      REPO,
+      run.runDir,
+      `${REPO}/tools/setup.sh`,
+      "vmockfork",
+      "W+x",
+      "sha-F-1",
+    ]);
     expect(at("worktree W+x")).toBeGreaterThan(at("record F-1"));
     for (const x of ["impl F-2", "impl F-3"])
       expect(promptOf(run, x)).toContain(`${run.runDir}/wt/W+x `);

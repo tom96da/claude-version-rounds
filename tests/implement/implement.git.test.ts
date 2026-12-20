@@ -8,7 +8,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import path from "node:path";
 
 import type { Reply, Rule } from "../support/runtime.ts";
-import { expectEveryImplementCheck } from "./checks.ts";
+import { expectEveryImplementCheck, stepJson } from "./checks.ts";
 import type { Options } from "./checks.ts";
 import { built, firstOfEach, labels, promptOf, reviewed } from "./facts.ts";
 import { consultAnswer, output, removeTemps, runImplement, sh, toolReply } from "./support.ts";
@@ -70,7 +70,7 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
       // the child worktree of a fork branch is a real worktree at the base the script names
       on: /^worktree L\+/,
       reply: async (c) => {
-        const [, name, base] = /mkwt\.sh \S+ \S+ \S+ \S+ (\S+) (\S+)`/.exec(c.prompt) ?? [];
+        const [name, base] = (stepJson(c).command as string[]).slice(-2);
         await lane.git(
           `git worktree add -q -b lane/${ctx.table.version}/${name} ${root}/wt/${name} ${base}`,
         );
@@ -170,28 +170,6 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
       },
     },
     {
-      // a unit that resumes reads the head, its parent and the paths of its commit
-      on: /^resume /,
-      reply: async (c) => {
-        const cwd = lane.wtFor(c.label.split(" ")[1] ?? "");
-        const files = await lane.git("git show --name-only --format= HEAD", cwd);
-        return {
-          ok: true,
-          sha: await lane.git("git rev-parse HEAD^", cwd),
-          note: "",
-          detail: files.split("\n").filter(Boolean),
-        };
-      },
-    },
-    {
-      on: /^tip /,
-      reply: async (c) => ({
-        ok: true,
-        note: await lane.git("git log -1 --format=%H", lane.wtFor(c.label.split(" ")[1] ?? "")),
-        detail: [],
-      }),
-    },
-    {
       // the runners run their tools for real, on the repository of the lane
       on: /^(record|point|clean|history|guard|remap|strip|verify|settle|fixup|batch|commit(?! list)) /,
       // the fallback of a settle or a fixup is an agent that the scenario answers
@@ -216,6 +194,19 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
             "echo s > stray.txt && git add stray.txt && git commit -qm 'chore: a stray commit'",
           );
         return toolReply(note);
+      },
+    },
+    {
+      // the git steps of step.mjs run for real too; the ones that write files of the run, and the
+      // removal whose targets the tests look at afterwards, do not
+      on: /./,
+      when: (c) => /\/step\.mjs (tip|resume|ref|switch|detach|log|gather) /.test(c.prompt),
+      reply: async (c) => {
+        const cmd = (/\n(node \S+\.mjs [\s\S]*)$/.exec(c.prompt)?.[1] ?? "").replace(
+          `"repo":"${args.root}"`,
+          `"repo":"${lane.wt}"`,
+        );
+        return toolReply(await output(cmd));
       },
     },
   ];

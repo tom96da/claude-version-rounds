@@ -29,3 +29,5 @@ export {
 } from "./usage.ts";
 export { STR, STRS, count, field, list } from "./schema.ts";
 export type { FromSchema } from "./schema.ts";
+export { runnerPrompt } from "./runnerPrompt.ts";
+export { runStep, setSteps } from "./step.ts";

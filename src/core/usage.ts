@@ -1,6 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { runnerPrompt } from "./runnerPrompt.ts";
 import { field, STR } from "./schema.ts";
 import type { FromSchema } from "./schema.ts";
 
@@ -95,11 +96,12 @@ export async function usageOpen() {
 
 /** Has a Haiku run one command of the tool, outside the limits of the round. */
 function ask(label: string, command: string): Promise<FromSchema<typeof USAGE_SCHEMA> | null> {
-  return agent(
-    `Run this command with a Bash timeout of 600000 ms, exactly as written, and run no other command. Its last line is one JSON object: reply with that object. When it prints none, reply with state "error" and its output as "note".
-${command}`,
-    { label, phase: PHASE, model: "haiku", schema: USAGE_SCHEMA },
-  );
+  return agent(runnerPrompt(command), {
+    label,
+    phase: PHASE,
+    model: "haiku",
+    schema: USAGE_SCHEMA,
+  });
 }
 
 /** Closes the gate until the session resets, with a Haiku that waits in turns. */

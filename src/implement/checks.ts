@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { call, run } from "#core";
+import { call, runStep } from "#core";
 
 import { advise } from "./advice.ts";
 import { CHECK_ROUNDS, EXPECTED_STEPS, OUT, P, PINNED, REPO, REST_CPUS, TOOL } from "./config.ts";
@@ -77,25 +77,29 @@ export async function checkSteps(label: string, only: string[] | null, site: Che
   const scope =
     only ?? (site.kind === "commit" && P.unitCheckSteps?.length ? P.unitCheckSteps : null);
   const env = `BASE_REF=${site.base} ` + (scope ? `ONLY="${scope.join(" ")}" ` : "");
-  const prompt = `Work in ${REPO}. First delete ${OUT}/${label}.out (rm -f), so that no old DONE line is left. Run the whole-repo checks of the worktree ${site.wt}${only ? " (only the steps " + only.join(", ") + ", a rerun; first wait 60 seconds with sleep 60, a failure may come from the machine)" : ""}: start \`${env}${PINNED ? `taskset -c ${REST_CPUS} ` : ""}bash ${TOOL.checks} ${site.wt} ${site.target} ${OUT} ${label}\` as a detached process that survives the end of your own turn (\`setsid nohup <the command> >/dev/null 2>&1 &\`). Then wait with \`for i in $(seq 1 27); do grep -q '^DONE' ${OUT}/${label}.out && break; sleep 20; done\`. When the line DONE has not come after the wait, return what the file holds. Return the whole text of ${OUT}/${label}.out, unchanged, as "summary". You judge nothing and edit nothing.`;
+  const file = `${OUT}/${label}.out`;
+  const start = `${env}${PINNED ? `taskset -c ${REST_CPUS} ` : ""}bash ${TOOL.checks} ${site.wt} ${site.target} ${OUT} ${label}`;
+  // a rerun waits first, since a failure may come from the machine; the wait and the delay stay
+  // within the time of one command
+  const delaySeconds = only ? 60 : 0;
   const r = await heavy(() =>
-    run("haiku", prompt, {
-      label: `checks ${label}`,
-      role: "runner",
-      exec: true,
-      phase: "Check",
-      schema: STEPS_SCHEMA,
-    }),
+    runStep(
+      `checks ${label}`,
+      "checks",
+      { repo: REPO, file, start, delaySeconds, waitSeconds: 540 - delaySeconds },
+      { schema: STEPS_SCHEMA, phase: "Check", exec: true },
+    ),
   );
   if (!r) return null;
   let text = String(r.summary || "");
   // a run that has no DONE line yet is waited for by another agent (a wait is about 9 minutes), at
   // most six times
   for (let i = 0; i < 6 && !/^DONE\s*$/m.test(text); i++) {
-    const w = await run(
-      "haiku",
-      `Work in ${REPO}. A check run writes ${OUT}/${label}.out and ends it with the line DONE. Wait for that line with \`for i in $(seq 1 27); do grep -q '^DONE' ${OUT}/${label}.out && break; sleep 20; done\` and return the whole text of the file, unchanged, as "summary". Edit nothing.`,
-      { label: `wait ${label} ${i + 1}`, role: "runner", phase: "Check", schema: STEPS_SCHEMA },
+    const w = await runStep(
+      `wait ${label} ${i + 1}`,
+      "wait",
+      { file, waitSeconds: 540 },
+      { schema: STEPS_SCHEMA, phase: "Check" },
     );
     if (w && w.summary) text = String(w.summary);
   }

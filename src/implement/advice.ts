@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { ADVICE_SCHEMA, advise as askAdviser, call, oneFile, run } from "#core";
+import { ADVICE_SCHEMA, advise as askAdviser, call, oneFile, runStep } from "#core";
 
 import { DIR, REPO } from "./config.ts";
 import { args } from "./input.ts";
@@ -39,17 +39,15 @@ export const adviceSeq: Record<string, number> = {};
  */
 export function appendAdvice(entry: AdviceEntry, n: number) {
   return oneFile(() =>
-    run(
-      "haiku",
-      `Work in ${REPO}. Read only, except the one file you append to. Append one entry to ${DIR}/ADVICE.md (create it when it does not exist): the next id (A1, A2, ... after the last one in the file), then these fields, each on its own line: unit, asker, kind, model, question, advice, basis. Edit nothing else and run no git command.
-Entry: ${JSON.stringify(entry)}
-Final reply: ok true.`,
+    runStep(
+      `advicelog ${entry.unit} ${n}`,
+      "advice",
       {
-        label: `advicelog ${entry.unit} ${n}`,
-        role: "runner",
-        phase: "Advise",
-        schema: GIT_SCHEMA,
+        file: `${DIR}/ADVICE.md`,
+        fields: ["unit", "asker", "kind", "model", "question", "advice", "basis"],
+        entry,
       },
+      { schema: GIT_SCHEMA, phase: "Advise" },
     ),
   );
 }

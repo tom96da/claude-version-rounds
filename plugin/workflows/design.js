@@ -195,6 +195,16 @@ function setLimits(l) {
 }
 const oneFile = limit(1);
 
+// src/core/runnerPrompt.ts
+const RUNNER_HEADER = "[version-rounds runner]";
+const RUNNER_COMMAND = "COMMAND:";
+function runnerPrompt(command) {
+	return `${RUNNER_HEADER}
+Run this command exactly as written with a Bash timeout of 600000 ms, run no other command and edit nothing else. Its last line of output is one JSON object: reply with that object, its fields unchanged, and with errors as [] when the object has none. When the command prints no JSON object, reply with notRun true, ok false and its output in errors.
+${RUNNER_COMMAND}
+${command}`;
+}
+
 // src/core/usage.ts
 const USAGE_SCHEMA = {
 	type: "object",
@@ -245,8 +255,7 @@ async function usageOpen() {
 	if (weekStop) throw new UsageStop(weekStop);
 }
 function ask(label, command) {
-	return agent(`Run this command with a Bash timeout of 600000 ms, exactly as written, and run no other command. Its last line is one JSON object: reply with that object. When it prints none, reply with state "error" and its output as "note".
-${command}`, {
+	return agent(runnerPrompt(command), {
 		label,
 		phase: PHASE,
 		model: "haiku",
@@ -369,8 +378,7 @@ function stdin(tag, input) {
 	return ` <<'${tag}'\n${JSON.stringify(input)}\n${tag}`;
 }
 function runTool(label, command, schema, phase) {
-	return run("haiku", `Run this command exactly as written, run no other command and edit nothing else. Its last line of output is one JSON object: reply with that object, its fields unchanged, and with errors as [] when the object has none. When the command prints no JSON object, reply with notRun true, ok false and its output in errors.
-${command}`, {
+	return run("haiku", runnerPrompt(command), {
 		label,
 		role: "runner",
 		phase,
@@ -474,15 +482,15 @@ function readToken(nonce, expected) {
 const readFailures = [];
 const readUnconfirmed = [];
 const READS = readsSchema("\"start-end\", or several joined by commas, for a file read in part");
-const place$2 = {
+const place$3 = {
 	repo: "",
 	checker: "",
 	nonce: ""
 };
 function setReadCheck(repo, checker, nonce) {
-	place$2.repo = repo;
-	place$2.checker = checker;
-	place$2.nonce = nonce;
+	place$3.repo = repo;
+	place$3.checker = checker;
+	place$3.nonce = nonce;
 }
 function asking(out) {
 	return count(out, "questions") > 0 || count(out, "adviceRequests") > 0 || count(out, "asks") > 0 || field(out, "outcome") === "advice";
@@ -502,8 +510,8 @@ async function call$1(model, prompt, opts, tail = "") {
 		schema
 	};
 	const owners = opts.owners || [opts.scope];
-	const nonce = callNonce(place$2.nonce, opts.label);
-	const full = prompt + readsText(reads) + selfCheckText(place$2.checker, place$2.repo, nonce, reads) + tail;
+	const nonce = callNonce(place$3.nonce, opts.label);
+	const full = prompt + readsText(reads) + selfCheckText(place$3.checker, place$3.repo, nonce, reads) + tail;
 	const out = await run(model, full, agentOpts);
 	if (out === null) return null;
 	if (asking(out)) return out;
@@ -546,13 +554,13 @@ const VERIFY_TOOL_SCHEMA = toolSchema({
 		}
 	}
 });
-const place$1 = {
+const place$2 = {
 	tool: "",
 	root: "",
 	file: ""
 };
 function setLedger(p) {
-	Object.assign(place$1, p);
+	Object.assign(place$2, p);
 }
 function ledgerResult(v) {
 	if (!v || !v.entry) return null;
@@ -565,13 +573,13 @@ function ledgerResult(v) {
 function appendText(from, question) {
 	return `
 When your outcome is "decided" or "impossible", your answer cites a passage or a measurement (or follows a decision of the record, see sameAs), it is not provisional and its form follows your role file, append it to the decision record as your last step: fill the JSON line below from your final reply (impossible is true for the outcome "impossible"), run the command, and return the JSON it prints, unchanged, as "ledger". Otherwise leave "ledger" out. When the case is the same as one decision of the record that you read whole (\`--show\`) and your answer follows it, put its id in "sameAs" and cite nothing: the record then gets a short entry that only refers to it. Leave "sameAs" empty otherwise.
-node ${place$1.tool} ${place$1.root} --append ${place$1.file} <<'BASIS_JSON'
+node ${place$2.tool} ${place$2.root} --append ${place$2.file} <<'BASIS_JSON'
 {"citations": [...], "measurements": [...], "entry": {"from": ${JSON.stringify(from)}, "question": ${JSON.stringify(question)}, "decision": "...", "basis": "...", "provisional": false, "importantKind": "...", "approval": "...", "designChange": "...", "options": [...], "proposedStandard": "...", "impossible": false, "sameAs": ""}}
 BASIS_JSON`;
 }
 function searchText(dir) {
 	return `
-Before you ask or decide, search the record for the same case: run \`node ${place$1.tool.replace(/[^/]*$/, "search-record.mjs")} ${dir} --record ${place$1.file} <the words of your question>\`. It prints the best matches among the decisions and the measure results (add \`--kind decisions\` or \`--kind measures\` to look at one of them), and \`--show <id>\` prints one entry whole. Hashes and decision ids in your words are ignored. A decision of the record is followed when the case is the same and its basis still holds: do not ask or decide it again, and name its id. A measure result that answers a request is cited, not measured again.`;
+Before you ask or decide, search the record for the same case: run \`node ${place$2.tool.replace(/[^/]*$/, "search-record.mjs")} ${dir} --record ${place$2.file} <the words of your question>\`. It prints the best matches among the decisions and the measure results (add \`--kind decisions\` or \`--kind measures\` to look at one of them), and \`--show <id>\` prints one entry whole. Hashes and decision ids in your words are ignored. A decision of the record is followed when the case is the same and its basis still holds: do not ask or decide it again, and name its id. A measure result that answers a request is cited, not measured again.`;
 }
 async function appendLedger(label, phase, from, question, d, reasons = []) {
 	const input = {
@@ -594,7 +602,7 @@ async function appendLedger(label, phase, from, question, d, reasons = []) {
 			...d.supersedes ? { supersedes: d.supersedes } : {}
 		}
 	};
-	return ledgerResult(await runTool(label, `node ${place$1.tool} ${place$1.root} --append ${place$1.file}${stdin("BASIS_JSON", input)}`, VERIFY_TOOL_SCHEMA, phase));
+	return ledgerResult(await runTool(label, `node ${place$2.tool} ${place$2.root} --append ${place$2.file}${stdin("BASIS_JSON", input)}`, VERIFY_TOOL_SCHEMA, phase));
 }
 function appendedText(out) {
 	const entry = field(field(out, "ledger"), "entry");
@@ -828,6 +836,20 @@ async function fan(thunks) {
 	return out;
 }
 
+// src/core/step.ts
+const place$1 = { tool: "" };
+function setSteps(tool) {
+	place$1.tool = tool;
+}
+function runStep(label, mode, input, opts) {
+	const command = `node ${place$1.tool} ${mode}${stdin("STEP_JSON", input)}`;
+	return run("haiku", runnerPrompt(command), {
+		label,
+		role: "runner",
+		...opts
+	});
+}
+
 // src/core/feedback.ts
 const place = {
 	repo: "",
@@ -852,12 +874,12 @@ const COPY_SCHEMA = {
 };
 async function copyFor(key, phase) {
 	const to = feedbackOf(key);
-	const r = await oneFile(() => run("haiku", `Work in ${place.repo}. Run this command exactly as written, run no other command, and return ok true when it exits 0, otherwise ok false with its output as "note":
-mkdir -p ${place.dir}/feedback && cp ${place.dir}/FEEDBACK.md ${to}`, {
-		label: `feedback ${key}`,
-		role: "runner",
-		phase,
-		schema: COPY_SCHEMA
+	const r = await oneFile(() => runStep(`feedback ${key}`, "copy", {
+		from: `${place.dir}/FEEDBACK.md`,
+		to
+	}, {
+		schema: COPY_SCHEMA,
+		phase
 	}));
 	if (!r || !r.ok) feedbackFailures.push({
 		key,
@@ -924,6 +946,7 @@ setLedger({
 	root: REPO,
 	file: LEDGER
 });
+setSteps(`${TOOLS}/step.mjs`);
 setFeedback(REPO, DIR);
 if (!input.project || !Array.isArray(input.project.askKinds?.design) || !input.project.askKinds.design.length) throw new Error("args.project.askKinds.design needs the kinds of fact a designer may ask the adviser for: designs.json names the project file in projectFile");
 const LIMITS = readLimits(input, input.project);
@@ -967,17 +990,25 @@ const RECONCILER_MODEL = [input.reconcilerModel, input.project.reconcilerModel].
 const adviceLog = [];
 const adviceSeq = {};
 function appendAdvice(entry) {
-	return oneFile(() => run("haiku", `Work in ${REPO}. Read only, except the one file you append to. Append one entry to ${DIR}/ADVICE.md (create it when it does not exist): the next id (A1, A2, ... after the last one in the file), then these fields, each on its own line: design, asker, kind, model, question, advice, basis. Edit nothing else and run no git command.
-Entry: ${JSON.stringify(entry)}
-Final reply: ok.`, {
-		label: `advicelog ${entry.design} ${entry.n}`,
-		role: "runner",
-		phase: "Advise",
+	return oneFile(() => runStep(`advicelog ${entry.design} ${entry.n}`, "advice", {
+		file: `${DIR}/ADVICE.md`,
+		fields: [
+			"design",
+			"asker",
+			"kind",
+			"model",
+			"question",
+			"advice",
+			"basis"
+		],
+		entry
+	}, {
 		schema: {
 			type: "object",
 			properties: { ok: { type: "boolean" } },
 			required: ["ok"]
-		}
+		},
+		phase: "Advise"
 	}));
 }
 function advise(letter, who, kind, question, context) {

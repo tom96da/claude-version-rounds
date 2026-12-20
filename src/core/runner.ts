@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { run } from "./run.ts";
+import { runnerPrompt } from "./runnerPrompt.ts";
 import { STRS } from "./schema.ts";
 import type { FromSchema } from "./schema.ts";
 
@@ -71,10 +72,5 @@ export function runTool<const S extends ToolSchema>(
   schema: S,
   phase?: string,
 ): Promise<FromSchema<S> | null> {
-  return run(
-    "haiku",
-    `Run this command exactly as written, run no other command and edit nothing else. Its last line of output is one JSON object: reply with that object, its fields unchanged, and with errors as [] when the object has none. When the command prints no JSON object, reply with notRun true, ok false and its output in errors.
-${command}`,
-    { label, role: "runner", phase, schema },
-  );
+  return run("haiku", runnerPrompt(command), { label, role: "runner", phase, schema });
 }

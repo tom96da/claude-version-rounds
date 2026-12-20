@@ -173,6 +173,9 @@ const LISTS = [
 const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 const unitJson = (c: Call) =>
   JSON.parse(/<<'UNIT_JSON'\n(.*)\nUNIT_JSON/s.exec(c.prompt)?.[1] ?? "{}");
+/** The input of a step of step.mjs, as the prompt of its runner carries it. */
+export const stepJson = (c: Call | undefined) =>
+  JSON.parse(/<<'STEP_JSON'\n(.*)\nSTEP_JSON/s.exec(c?.prompt ?? "")?.[1] ?? "{}");
 const sorted = (xs: string[]) => xs.every((x, i) => i === 0 || (xs[i - 1] ?? "") <= x);
 
 /**
@@ -184,14 +187,7 @@ const sorted = (xs: string[]) => xs.every((x, i) => i === 0 || (xs[i - 1] ?? "")
 export const cleanupCommands = (run: ImplementRun): string[] =>
   run.calls
     .filter((c) => c.label.startsWith("cleanup remove"))
-    .flatMap(
-      (c) =>
-        JSON.parse(
-          /as written, and go on after a command that fails: (\[.*?\])\. Run no/.exec(
-            c.prompt,
-          )?.[1] ?? "[]",
-        ) as string[],
-    );
+    .flatMap((c) => stepJson(c).commands as string[]);
 
 /** The report, the cleanup and the bench. */
 function expectReport(run: ImplementRun, none: None): void {
@@ -401,7 +397,8 @@ function expectReading(run: ImplementRun, none: None): void {
       if (
         cp < 0 ||
         cp > i ||
-        !calls[cp]?.prompt.includes(`cp ${dir}/FEEDBACK.md ${dir}/feedback/${key}.md`)
+        stepJson(calls[cp]).from !== `${dir}/FEEDBACK.md` ||
+        stepJson(calls[cp]).to !== `${dir}/feedback/${key}.md`
       )
         bad.push(`${c.label}: no feedback copy before it`);
     }
@@ -545,7 +542,8 @@ function expectRunners(run: ImplementRun, none: None): void {
       .filter(
         (c) =>
           c.label.startsWith("checks ") &&
-          (!c.prompt.includes(checks) || !/checks\.sh \S+ \S+ \S+ \S+`/.test(c.prompt)),
+          (!String(stepJson(c).start).includes(checks) ||
+            !/checks\.sh \S+ \S+ \S+ \S+$/.test(String(stepJson(c).start))),
       )
       .map((c) => c.label),
   );

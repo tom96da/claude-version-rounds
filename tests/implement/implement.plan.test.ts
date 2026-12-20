@@ -4,7 +4,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
 import type { Call, Reply, Rule } from "../support/runtime.ts";
-import { expectEveryImplementCheck } from "./checks.ts";
+import { expectEveryImplementCheck, stepJson } from "./checks.ts";
 import {
   asking,
   built,
@@ -107,10 +107,10 @@ describe("a skip whose edits other units need", () => {
     expect(all).toEqual(expect.arrayContaining(["impl B-2", "commit A-4"]));
     // the dependent that continues reads a notice of what is missing, written before it starts
     const notice = `${run.dir}/rescued/B-2-notice.md`;
-    const np = promptOf(run, "notice B-2");
-    expect(np).toContain(`cat >> ${notice}`);
-    expect(np).toMatch(/Where they are saved: \/tmp\/x\.patch/);
-    expect(np).toMatch(/How to go on: the helper of C-2/);
+    const written = stepJson(callOf(run, "notice B-2"));
+    expect(written.file).toBe(notice);
+    expect(written.text).toMatch(/Where they are saved: \/tmp\/x\.patch/);
+    expect(written.text).toMatch(/How to go on: the helper of C-2/);
     expect(all.indexOf("notice B-2")).toBeLessThan(all.indexOf("impl B-2"));
     expect(promptOf(run, "impl B-2")).toContain(notice);
     expect(promptOf(run, "impl C-1")).not.toContain("notice.md");

@@ -696,6 +696,116 @@ async function readTail(read, tail, size = CHUNK) {
 	}
 }
 
+// src/core/runnerPrompt.ts
+const RUNNER_HEADER = "[version-rounds runner]";
+const RUNNER_COMMAND = "COMMAND:";
+
+// src/view/runner.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const TIMEOUT_MS = 6e5;
+function commandOf(prompt) {
+	if (!prompt.startsWith(`${"[version-rounds runner]"}\n`)) return void 0;
+	const mark = `\n${RUNNER_COMMAND}\n`;
+	const at = prompt.indexOf(mark);
+	return at < 0 ? void 0 : prompt.slice(at + mark.length);
+}
+function outputOf(ran) {
+	const file = ran.result?.persistedOutputPath;
+	if (file) return { file };
+	const { text } = ran;
+	if (typeof text !== "string") return void 0;
+	return /^<persisted-output>|\[\d+ (lines|characters) truncated\]/m.test(text) ? void 0 : { text };
+}
+function jsonOf(output) {
+	for (const line of output.split("\n").reverse()) {
+		if (!line.startsWith("{")) continue;
+		try {
+			const value = JSON.parse(line);
+			return {
+				...value,
+				errors: value["errors"] ?? []
+			};
+		} catch {}
+	}
+}
+function nextUse(step, command, output) {
+	if (step === 0) return {
+		name: "Bash",
+		input: {
+			command,
+			timeout: TIMEOUT_MS
+		}
+	};
+	if (step !== 1 || !output) return void 0;
+	return {
+		name: "StructuredOutput",
+		input: jsonOf(output.text) ?? {
+			notRun: true,
+			ok: false,
+			errors: [output.text]
+		}
+	};
+}
+
+// src/view/runnerHooks.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const runners = /* @__PURE__ */ new Map();
+function registerRunners(on) {
+	on("agent.spawn", async ($, e, next) => {
+		const command = e.workflow ? commandOf(e.prompt) : void 0;
+		const isOff = command !== void 0 && await $.env.get("VERSION_ROUNDS_RUNNER") === "model";
+		const spawned = await next(e);
+		const agentId = spawned.agentId;
+		if (command !== void 0 && !isOff && agentId) runners.set(agentId, { command });
+		return spawned;
+	});
+	on("tool.call", { tool: "Bash" }, async ($, e, next) => {
+		const ran = await next(e);
+		const runner = e.agentId ? runners.get(e.agentId) : void 0;
+		if (runner && e.command === runner.command) {
+			const output = outputOf(ran);
+			if (output && "file" in output) runner.output = await $.fs.read(output.file).then((text) => ({ text }), () => void 0);
+			else runner.output = output;
+		}
+		return ran;
+	});
+	on("turn.step", async function* (_, e, next) {
+		const runner = e.agentId ? runners.get(e.agentId) : void 0;
+		const use = runner && nextUse(e.index, runner.command, runner.output);
+		if (!use) return yield* next(e);
+		yield {
+			kind: "tool",
+			index: 0,
+			id: `toolu_runner_${e.agentId}_${e.index}`,
+			name: use.name
+		};
+		yield {
+			kind: "input",
+			index: 0,
+			json: JSON.stringify(use.input)
+		};
+		yield {
+			kind: "stop",
+			stopReason: "tool_use",
+			usage: null
+		};
+		return {
+			turnId: e.turnId,
+			index: e.index,
+			answer: "",
+			toolUses: [use],
+			stopReason: "tool_use",
+			usage: null
+		};
+	});
+}
+
 // src/view/register.tsx
 /*!
 * Copyright (c) 2026 tom96da
@@ -953,6 +1063,7 @@ function sceneOf(source, view, cols, rows, frame) {
 	};
 }
 const register = (on) => {
+	registerRunners(on);
 	on("command.run", { command: COMMAND }, async ($, e) => {
 		const [first, second] = e.args.trim().split(/\s+/).filter(Boolean);
 		if (first === "anim") {

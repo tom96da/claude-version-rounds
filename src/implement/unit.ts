@@ -1,7 +1,7 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { appendLedger, askLoop, call, copyFor, oneFile, run, searchText } from "#core";
+import { appendLedger, askLoop, call, copyFor, oneFile, searchText, runStep } from "#core";
 import type { FromSchema } from "#core";
 
 import { baselineText, benchAfterFold, benchMeasure } from "./bench.ts";
@@ -221,13 +221,11 @@ export async function applyCascade(u: Unit, c: Consulted, saved: string) {
         "",
       ].join("\n");
       const w = await oneFile(() =>
-        run(
-          "haiku",
-          `Work in ${REPO}. Run this command exactly as written, run no other command, and return ok true when it exits 0, otherwise ok false with its output as "note":
-mkdir -p ${DIR}/rescued && cat >> ${file} <<'NOTICE_MD'
-${text}
-NOTICE_MD`,
-          { label: `notice ${x.unit}`, role: "runner", phase: "Implement", schema: GIT_SCHEMA },
+        runStep(
+          `notice ${x.unit}`,
+          "append",
+          { file, text },
+          { schema: GIT_SCHEMA, phase: "Implement" },
         ),
       );
       if (w && w.ok) notice = notices[x.unit] = file;
@@ -556,26 +554,15 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
   let head0: string;
   // a step that answers with one commit: the sha comes in its own field and is checked here, and an
   // answer that is not a full sha is asked for once more
-  const shaStep = async (label: string, prompt: string) => {
-    const first = await run("haiku", prompt, {
-      label,
-      role: "runner",
-      phase: "Prepare",
-      schema: SHA_SCHEMA,
-    });
+  const shaStep = async (label: string, mode: string, input: unknown) => {
+    const opts = { schema: SHA_SCHEMA, phase: "Prepare" };
+    const first = await runStep(label, mode, input, opts);
     if (!first || !first.ok || isSha(first.sha)) return first;
-    return run(
-      "haiku",
-      `${prompt}\nYour last answer gave "${first.sha}" as the sha. The "sha" field holds only the 40 hexadecimal digits of the commit; anything else goes to "note".`,
-      { label: `${label} again`, role: "runner", phase: "Prepare", schema: SHA_SCHEMA },
-    );
+    return runStep(`${label} again`, mode, input, opts);
   };
   if (resume) {
     // the commit of the unit is on the lane already: read what the steps below need from it
-    const r = await shaStep(
-      `resume ${u.id}`,
-      `Work in the worktree ${wtOf(line)}. Run git rev-parse HEAD, git rev-parse HEAD^ and git show --name-only --format= HEAD. Return ok true only when HEAD is ${resume.sha}; the sha of HEAD^ is "sha" (only the 40 hexadecimal digits) and the paths that the commit changes are "detail", one entry each.`,
-    );
+    const r = await shaStep(`resume ${u.id}`, "resume", { wt: wtOf(line), sha: resume.sha });
     if (!r || !r.ok || !isSha(r.sha)) {
       const what = `the commit ${resume.sha} of ${u.id}, where the run resumes at ${resume.at}, is not the head of the lane: ${r ? r.note || `the parent sha "${r.sha}" is not a commit sha` : "no answer"}`;
       return endUnit(await ask(what, "HEAD"), what, "");
@@ -645,10 +632,7 @@ export async function runUnit(u: Unit): Promise<UnitOutcome> {
         : `The measurement of the requests ${u.measureRequests.join(", ")} failed: decide by the design.`;
     }
     if (u.bench === "baseline") measureNote += baselineText(u, line);
-    const headBefore = await shaStep(
-      `head ${u.id}`,
-      `Work in the worktree ${wtOf(line)}. Run git rev-parse HEAD and return the sha as "sha" with ok true.`,
-    );
+    const headBefore = await shaStep(`head ${u.id}`, "head", { wt: wtOf(line) });
     if (!headBefore || !headBefore.ok || !isSha(headBefore.sha)) {
       const what = "the head of the lane could not be read before the implementer started";
       return endUnit(await ask(what, "HEAD"), what, "");
@@ -914,10 +898,13 @@ Final reply: the schema (the commands you ran with their exit codes).`,
           };
     }
     if (u.bench === "baseline") {
-      const bl = await run(
-        "haiku",
-        `Work in ${REPO}. Read only. Return ok true only when these files exist and are not empty: ${[...P.benchOutputs, "medians.json"].map((f) => `${ROOT}/bench/baseline/${f}`).join(", ")}. Otherwise return ok false and name the missing ones as "note".`,
-        { label: `baseline check ${u.id}`, role: "runner", phase: "Prepare", schema: GIT_SCHEMA },
+      const bl = await runStep(
+        `baseline check ${u.id}`,
+        "exists",
+        {
+          files: [...P.benchOutputs, "medians.json"].map((f) => `${ROOT}/bench/baseline/${f}`),
+        },
+        { schema: GIT_SCHEMA, phase: "Prepare" },
       );
       if (!bl || !bl.ok)
         report.unresolved.push({
@@ -1140,13 +1127,9 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
         note: lo ? lo.note : "the leave-out agent gave no answer",
       });
   }
-  const tipPrompt = `Work in the worktree ${wtOf(line)}. Run git log -1 --format=%H%n%s and return the sha as "note". Put one entry in "detail" for every path that git status --porcelain prints (no entry when it prints nothing). Return ok false when the subject starts with "fixup!" or "squash!", otherwise ok true.`;
-  let tip = await run("haiku", tipPrompt, {
-    label: `tip ${u.id}`,
-    role: "runner",
-    phase: "Record",
-    schema: GIT_SCHEMA,
-  });
+  const readTip = (label: string) =>
+    runStep(label, "tip", { wt: wtOf(line) }, { schema: GIT_SCHEMA, phase: "Record" });
+  let tip = await readTip(`tip ${u.id}`);
   if (tip && (!tip.ok || (tip.detail || []).length > 0)) {
     // the formatter or the fixer left changes, and each change goes into the commit that last
     // touched its path
@@ -1163,12 +1146,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
       },
       false,
     );
-    tip = await run("haiku", tipPrompt, {
-      label: `tip ${u.id} again`,
-      role: "runner",
-      phase: "Record",
-      schema: GIT_SCHEMA,
-    });
+    tip = await readTip(`tip ${u.id} again`);
   }
   if (!tip || !tip.ok || (tip.detail || []).length > 0) {
     const why = !tip
