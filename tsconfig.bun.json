@@ -7,5 +7,12 @@
     "noUncheckedIndexedAccess": true,
     "types": ["bun"]
   },
-  "include": ["src/core/token.ts", "tests/support", "tests/design/*.ts", "tests/implement/*.ts"]
+  "include": [
+    "src/core/token.ts",
+    "tests/support",
+    "tests/design/*.ts",
+    "tests/implement/*.ts",
+    "tests/view/*.ts",
+    "src/view/*.ts"
+  ]
 }

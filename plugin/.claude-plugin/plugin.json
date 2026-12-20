@@ -5,5 +5,6 @@
   "author": { "name": "tom96da" },
   "license": "MIT OR Apache-2.0",
   "repository": "https://github.com/tom96da/claude-version-rounds",
-  "homepage": "https://github.com/tom96da/claude-version-rounds"
+  "homepage": "https://github.com/tom96da/claude-version-rounds",
+  "types": "./types/index.d.ts"
 }

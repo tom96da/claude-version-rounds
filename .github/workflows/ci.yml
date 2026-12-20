@@ -45,6 +45,7 @@ jobs:
               - 'tests/**'
               - 'plugin/tools/**'
               - 'plugin/skills/**'
+              - 'plugin/hooks/**'
               - 'build/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
@@ -66,6 +67,8 @@ jobs:
               - 'build/**'
               - 'plugin/workflows/**'
               - 'plugin/tools/*.mjs'
+              - 'plugin/hooks/**'
+              - 'plugin/types/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'tsconfig*.json'
@@ -75,8 +78,11 @@ jobs:
               - 'plugin/workflows/**'
               - 'plugin/tools/**'
               - 'plugin/skills/**'
+              - 'plugin/hooks/**'
               - 'tests/design/**'
               - 'tests/implement/**'
+              - 'tests/view/**'
+              - 'src/view/**'
               - 'tests/support/**'
               - 'bunfig.toml'
               - '.github/workflows/ci.yml'
@@ -140,7 +146,7 @@ jobs:
         run: pnpm exec tsdown && node build/check.ts
 
       - name: Diff
-        run: git diff --exit-code -- plugin/workflows/ 'plugin/tools/*.mjs'
+        run: git diff --exit-code -- plugin/workflows/ 'plugin/tools/*.mjs' plugin/hooks/register.js plugin/types/
 
   # The tools run under Node when an agent runs them.
   tools:

@@ -9,6 +9,8 @@ project in rounds of agents, run by the Workflow tool.
 - **Implementation round** (`/version-rounds:implement <version>`): builds the units in parallel
   lanes with a review for each commit, chains the pull request branches with whole-repository
   checks, and reviews each pull request and the whole version. It pushes nothing.
+- **Round view** (`/version-rounds:view`): a live state diagram of an implementation round, above the prompt or in a pane
+  ([how to use it](plugin/docs/view.md)). It only reads the run's journal.
 
 ## Install
 

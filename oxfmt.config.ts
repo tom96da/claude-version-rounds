@@ -8,6 +8,7 @@ export default defineConfig({
     "**.md",
     "rounds/**",
     "plugin/workflows/**",
+    "plugin/hooks/register.js",
     "plugin/tools/*.mjs",
     "src/*/meta.ts",
   ],

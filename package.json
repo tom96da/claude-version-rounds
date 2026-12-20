@@ -15,7 +15,10 @@
     "test": "pnpm run '/^test:.*/'",
     "test:tools": "vitest run",
     "test:rounds": "bun test --concurrent --timeout 20000",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "typecheck:view": "pnpm types && tsc -p src/view",
+    "types": "mkdir -p src/view/engine-types && cp plugin/.claude-plugin/types/claude-code/index.d.ts src/view/engine-types/claude-code.d.ts",
+    "dev": "pnpm build && claude --plugin-dir ./plugin && pnpm types"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
