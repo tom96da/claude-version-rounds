@@ -190,6 +190,31 @@ describe("a fix that changes a commit message only", () => {
   });
 });
 
+describe("the progress group of the tools that commit", () => {
+  test("is Commit, as it is for the committer that they stand in for", async () => {
+    const run = await runImplement({
+      rules: [
+        {
+          on: /^review D-1 sonnet 1$/,
+          nth: 1,
+          reply: reviewed({
+            id: "F1",
+            kind: "finding",
+            content: "bug",
+            evidence: "e",
+            commit: "HEAD",
+            score: 3,
+            scoreReason: "r",
+          }),
+        },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    for (const label of ["commit D-1", "fixup D-1 sonnet1", "settle D-1"])
+      expect(`${label}: ${callOf(run, label)?.opts.phase}`).toBe(`${label}: Commit`);
+  });
+});
+
 describe("a suggestion of score 9", () => {
   const rules = (adopt: boolean): Rule[] => [
     {

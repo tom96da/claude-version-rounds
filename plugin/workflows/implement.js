@@ -3061,7 +3061,7 @@ const backupTagOf = (wt) => (wt || "").split("/").pop()?.replace(/[^A-Za-z0-9-]+
 async function settle(site, runFormat) {
 	const formatters = runFormat ? P.formatCommands.map((c) => `( ${c} )`).join(" && ") : "";
 	const before = formatters ? `( cd '${site.wt}' && ${formatters} ) > /dev/null 2>&1; export FORMAT_EXIT=$?; ` : "";
-	const done = await unitCommit(`settle ${site.label}`, site.phase, `settle ${site.wt}`, {
+	const done = await unitCommit(`settle ${site.label}`, "Commit", `settle ${site.wt}`, {
 		base: site.base,
 		backup: `refs/rounds/${input.version}/backup/${backupTagOf(site.wt)}`
 	}, before);
@@ -3308,7 +3308,7 @@ async function fixPass(ctx, findings) {
 			...ctx,
 			backupTag: backupTagOf(ctx.wt)
 		};
-		const done = await unitCommit(`fixup ${ctx.label} ${ctx.tag || ""}`, ctx.phase, `fixup ${ctx.wt}`, {
+		const done = await unitCommit(`fixup ${ctx.label} ${ctx.tag || ""}`, "Commit", `fixup ${ctx.wt}`, {
 			base: ctx.base,
 			backup: `refs/rounds/${input.version}/backup/${site.backupTag}`,
 			changes,
@@ -5493,7 +5493,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 		let why = "the implementer wrote no message";
 		let made = null;
 		if (batch) {
-			const built = await unitCommit(`batch ${u.id}`, "Implement", `batch ${wtOf(line)}`, batchInput());
+			const built = await unitCommit(`batch ${u.id}`, "Commit", `batch ${wtOf(line)}`, batchInput());
 			if (!built.ok || !built.sha) {
 				const what = `the commits of the batch ${u.batch} are not as the plan says: ${built.errors.join("; ")}`;
 				return endUnit(await ask(what, head0), what, head0);
@@ -5508,7 +5508,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
 			};
 		} else if (String(impl.message ?? "").trim()) {
 			const trailer = modelTrailer(u);
-			const t = await unitCommit(`commit ${u.id}`, "Implement", `commit ${wtOf(line)}`, {
+			const t = await unitCommit(`commit ${u.id}`, "Commit", `commit ${wtOf(line)}`, {
 				unit: u.id,
 				parent,
 				message: impl.message,

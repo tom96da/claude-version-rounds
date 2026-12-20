@@ -156,7 +156,7 @@ export async function settle(site: SettleSite, runFormat: boolean) {
     : "";
   const done = await unitCommit(
     `settle ${site.label}`,
-    site.phase,
+    "Commit",
     `settle ${site.wt}`,
     {
       base: site.base,
@@ -473,7 +473,7 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
     // the tool makes the fixups and folds them; a case that needs a decision goes to the committer
     const done = await unitCommit(
       `fixup ${ctx.label} ${ctx.tag || ""}`,
-      ctx.phase,
+      "Commit",
       `fixup ${ctx.wt}`,
       {
         base: ctx.base,

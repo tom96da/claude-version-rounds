@@ -985,7 +985,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
       // the implementer made the commits of the batch itself, with the tool: they are checked here
       const built = await unitCommit(
         `batch ${u.id}`,
-        "Implement",
+        "Commit",
         `batch ${wtOf(line)}`,
         batchInput(),
       );
@@ -1003,7 +1003,7 @@ Final reply: ok, and the sha of HEAD after your commits as "sha" (only the 40 he
       };
     } else if (String(impl.message ?? "").trim()) {
       const trailer = modelTrailer(u);
-      const t = await unitCommit(`commit ${u.id}`, "Implement", `commit ${wtOf(line)}`, {
+      const t = await unitCommit(`commit ${u.id}`, "Commit", `commit ${wtOf(line)}`, {
         unit: u.id,
         parent,
         message: impl.message,
