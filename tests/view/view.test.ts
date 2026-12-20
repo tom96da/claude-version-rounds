@@ -47,7 +47,7 @@ describe("what the view reads from a journal", () => {
     ];
     const view = derive(table, parseJournal(lines.join("\n")));
     expect(view.tokens).toEqual([
-      { lane: "WA", unit: "A-1", stage: "review", active: true, round: 2 },
+      { lane: "WA", unit: "A-1", stage: "review", state: "run", round: 2 },
     ]);
     expect(view.waiting).toEqual([{ lane: "WB", unit: "B-1", on: ["A-1"] }]);
   });
@@ -70,6 +70,61 @@ describe("what the view reads from a journal", () => {
     );
     expect(read.units[0]!.lane).toBe("WA+x");
     expect(read.done).toEqual(["A-1"]);
+  });
+});
+
+describe("a lane that no agent of a stage works for", () => {
+  const tokenOf = (...lines: string[]) => derive(table, parseJournal(lines.join("\n"))).tokens[0];
+
+  test("moves to the implementer while its lane is checked", () => {
+    const want = { state: "move", from: "queue", stage: "implement" };
+    expect(tokenOf(started("1", "history A-1"))).toMatchObject(want);
+    expect(tokenOf(started("1", "head A-1"), result("1"))).toMatchObject(want);
+  });
+
+  test("moves on to the next stage once its stage has one only", () => {
+    const built = [started("1", "impl A-1"), result("1")];
+    expect(tokenOf(...built)).toMatchObject({ state: "move", from: "implement", stage: "commit" });
+    const committed = [...built, started("2", "commit A-1"), result("2")];
+    expect(tokenOf(...committed)).toMatchObject({ state: "move", from: "commit", stage: "review" });
+  });
+
+  test("waits where it is for a decision, or where the next stage is open", () => {
+    const built = [started("1", "impl A-1"), result("1"), started("2", "decide A-1 0")];
+    expect(tokenOf(...built)).toMatchObject({ state: "wait", stage: "implement", wait: "decide" });
+    const reviewed = [started("1", "review A-1 sonnet 1"), result("1")];
+    expect(tokenOf(...reviewed)).toMatchObject({ state: "wait", stage: "review" });
+  });
+
+  test("is drawn on the arrow, and a box counts the agents that run in it", () => {
+    const moving = derive(table, parseJournal(started("1", "history A-1")));
+    const arrow = textOf(draw(scene(moving, 147, 40)));
+    // the dot alone: a name would not fit on the arrow
+    expect(arrow.join("\n")).toContain("●");
+    expect(arrow.join("\n")).not.toContain("●WA");
+    expect(arrow.join("\n")).not.toContain("running");
+    const running = derive(table, parseJournal(started("1", "impl A-1")));
+    expect(textOf(draw(scene(running, 147, 40))).join("\n")).toContain("IMPLEMENT · 1 running");
+  });
+});
+
+describe("many lanes on one arrow", () => {
+  test("keep their distance and pass one after another", () => {
+    const ids = [1, 2, 3, 4, 5, 6];
+    const many: Table = {
+      ...table,
+      units: ids.map((n) => ({ id: `U-${n}`, lane: `W${n}`, needs: [], title: "" })),
+      prs: [],
+    };
+    const view = derive(
+      many,
+      parseJournal(ids.map((n) => started(`${n}`, `history U-${n}`)).join("\n")),
+    );
+    for (const frame of [0, 4, 9]) {
+      const text = textOf(draw({ ...scene(view, 147, 40), frame })).join("\n");
+      expect(text).toContain("●");
+      expect(text).not.toContain("●●");
+    }
   });
 });
 

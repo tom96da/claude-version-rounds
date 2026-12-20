@@ -21,6 +21,7 @@ export function demoJournal(table: Table, steps: number): Row[] {
     return key;
   };
   const planOf = (id: string, i: number) => [
+    `history ${id}`,
     `impl ${id}`,
     `commit ${id}`,
     `review ${id} sonnet 1`,
@@ -40,6 +41,12 @@ export function demoJournal(table: Table, steps: number): Row[] {
     }
     for (const [lane, job] of lanes) {
       if (--job.left > 0) continue;
+      // a few steps pass between two calls of a lane, in which it moves to its next stage
+      if (job.key === "") {
+        job.key = start(job.plan[0]!);
+        job.left = 2 + ((step + job.unit.length) % 6);
+        continue;
+      }
       rows.push({ type: "result", key: job.key });
       rows.push({ type: "result", key: `d${job.unit}` });
       job.plan.shift();
@@ -48,8 +55,8 @@ export function demoJournal(table: Table, steps: number): Row[] {
         lanes.delete(lane);
         continue;
       }
-      job.key = start(job.plan[0]!);
-      job.left = 2 + ((step + job.unit.length) % 6);
+      job.key = "";
+      job.left = 3;
     }
     for (const p of table.prs) {
       if (built.has(p.id) || !p.units.every((u) => done.has(u))) continue;

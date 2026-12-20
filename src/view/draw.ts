@@ -47,6 +47,8 @@ const EDGE = "#737aa2";
 const HOT = "#ffffff";
 const WARN = "#f7768e";
 const OK = "#9ece6a";
+/** The cells from one moving dot to the next on an arrow. */
+const DOT_GAP = 3;
 export const PULSE_FRAMES = 12;
 export const FRESH_FRAMES = 40;
 
@@ -221,7 +223,7 @@ function list(s: Scene, colorOf: (lane: string) => string): Run[][] {
       y++,
       `${mark(s, t)} ${t.lane} ${t.unit}  ${t.stage.toUpperCase()}`,
       colorOf(t.lane),
-      t.active,
+      t.state === "run",
     );
   for (const w of view.waiting)
     c.put(1, y++, `⏸ ${w.lane} ${w.unit} waits for ${w.on.join(" ")}`, MUTED);
@@ -231,7 +233,7 @@ function list(s: Scene, colorOf: (lane: string) => string): Run[][] {
 }
 
 const mark = (s: Scene, t: Token) =>
-  !t.active ? "○" : s.isAnimated ? SPIN[(s.frame + t.lane.length) % SPIN.length]! : "●";
+  t.state !== "run" ? "○" : s.isAnimated ? SPIN[(s.frame + t.lane.length) % SPIN.length]! : "●";
 
 function diagram(s: Scene, colorOf: (lane: string) => string): Run[][] {
   const { view, frame } = s;
@@ -335,15 +337,18 @@ function diagram(s: Scene, colorOf: (lane: string) => string): Run[][] {
 
   for (const stage of Object.keys(at) as Stage[]) {
     const [x, y] = at[stage];
-    const here = view.tokens.filter((t) => t.stage === stage);
-    const busy = here.some((t) => t.active);
-    const color = here.length ? colorOf(here.find((t) => t.active)?.lane ?? here[0]!.lane) : MUTED;
+    const here = view.tokens.filter((t) => t.stage === stage && t.state !== "move");
+    const running = here.filter((t) => t.state === "run").length;
+    const busy = running > 0;
+    const color = here.length
+      ? colorOf(here.find((t) => t.state === "run")?.lane ?? here[0]!.lane)
+      : MUTED;
     c.box(
       x,
       y,
       mid,
       bh,
-      stage.toUpperCase(),
+      running ? `${stage.toUpperCase()} · ${running} running` : stage.toUpperCase(),
       flashing.has(stage) ? HOT : color,
       busy || flashing.has(stage),
     );
@@ -353,10 +358,16 @@ function diagram(s: Scene, colorOf: (lane: string) => string): Run[][] {
     here.slice(0, Math.max(1, Math.floor(inner / each))).forEach((t, i) => {
       const row = y + 1 + i * each + (each > 1 && inner > here.length * each ? 1 : 0);
       const looping = t.round >= 3;
-      const tone = looping && s.isAnimated && Math.floor(frame / 4) % 2 ? WARN : colorOf(t.lane);
-      let tx = c.put(x + 3, row, `${mark(s, t)} ${t.lane}  ${t.unit}`, tone, t.active);
+      const isWaiting = t.state === "wait";
+      const tone = isWaiting
+        ? MUTED
+        : looping && s.isAnimated && Math.floor(frame / 4) % 2
+          ? WARN
+          : colorOf(t.lane);
+      let tx = c.put(x + 3, row, `${mark(s, t)} ${t.lane}  ${t.unit}`, tone, !isWaiting);
       if (t.round > 1) tx = c.put(tx + 2, row, `↻${t.round}`, looping ? WARN : "#e0af68", true);
-      c.put(tx + 2, row, s.age.get(t.lane) ?? "", MUTED);
+      const waits = t.wait ? `waits: ${t.wait}` : "waiting";
+      c.put(tx + 2, row, isWaiting ? waits : (s.age.get(t.lane) ?? ""), MUTED);
       if (each > 1 && row + 1 <= y + bh - 2)
         c.put(x + 5, row + 1, (s.titles.get(t.unit) ?? "").slice(0, mid - 7), MUTED);
     });
@@ -402,6 +413,25 @@ function diagram(s: Scene, colorOf: (lane: string) => string): Run[][] {
       dx = c.put(dx, dy, u, isNew && Math.floor(frame / 3) % 2 ? HOT : OK, isNew) + 1;
     }
     dy++;
+  }
+
+  // the lanes between two stages go along the arrow, again and again
+  const edges = new Map<string, Token[]>();
+  for (const t of view.tokens.filter((x) => x.state === "move")) {
+    const edge = `${t.from}>${t.stage}`;
+    edges.set(edge, [...(edges.get(edge) ?? []), t]);
+  }
+  for (const [edge, lanes] of edges) {
+    const cells = drawn.get(edge);
+    if (!cells) continue;
+    // a dot in the colour of the lane alone: the arrows are too short for names. The dots keep
+    // their distance, so a loop longer than the arrow takes the lanes past one after another
+    const loop = Math.max(cells.length, lanes.length * DOT_GAP);
+    lanes.forEach((t, k) => {
+      const step = s.isAnimated ? Math.floor(frame / 2) : Math.floor(cells.length / 2);
+      const cell = cells[(step + k * DOT_GAP) % loop];
+      if (cell) c.put(cell[0], cell[1], "●", colorOf(t.lane), true);
+    });
   }
 
   // tokens travelling to their next state

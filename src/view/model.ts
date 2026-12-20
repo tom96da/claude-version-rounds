@@ -16,7 +16,22 @@ export type Table = {
 };
 
 export type Stage = "implement" | "commit" | "review" | "fix" | "checks" | "record";
-export type Token = { lane: string; unit: string; stage: Stage; active: boolean; round: number };
+/**
+ * Where a lane is. It runs in a stage while an agent of that stage works for it. It moves to a
+ * stage while the next step is certain and not yet started. It waits in a stage for an answer, or
+ * while the next step is open.
+ */
+export type Token = {
+  lane: string;
+  unit: string;
+  stage: Stage;
+  state: "run" | "move" | "wait";
+  round: number;
+  /** A moving lane: where it comes from. */
+  from?: Stage | "queue";
+  /** A waiting lane: what it waits for, when a call says so. */
+  wait?: string;
+};
 export type Side = { who: string; kind: "decide" | "recover"; label: string };
 export type PrState = { id: string; state: "done" | "active" | "todo"; step: number };
 
@@ -64,9 +79,6 @@ export function parseJournal(text: string): Row[] {
 }
 
 const UNIT_STAGE: Record<string, Stage> = {
-  history: "implement",
-  head: "implement",
-  worktree: "implement",
   impl: "implement",
   commit: "commit",
   batch: "commit",
@@ -81,6 +93,10 @@ const UNIT_STAGE: Record<string, Stage> = {
   record: "record",
   clean: "record",
 };
+/** The calls that make a lane ready for its implementer. */
+const PREPARE = new Set(["history", "head", "worktree"]);
+/** The stages whose end leaves one next stage only. */
+const NEXT: Partial<Record<Stage, Stage>> = { implement: "commit", commit: "review" };
 const SIDE: Record<string, Side["kind"]> = {
   decide: "decide",
   consult: "decide",
@@ -106,7 +122,15 @@ export function derive(table: Table, rows: Row[]): View {
   const prIds = new Set(table.prs.map((p) => p.id));
   const open = new Map<string, string>();
   const done = new Set(table.done);
-  const latest = new Map<string, Token & { at: number }>();
+  type Last = {
+    lane: string;
+    unit: string;
+    stage?: Stage;
+    isEnded: boolean;
+    round: number;
+    at: number;
+  };
+  const latest = new Map<string, Last>();
   const prStep = new Map<string, number>();
   const prDone = new Set(table.donePrs);
   const labels = new Map<string, string>();
@@ -136,9 +160,16 @@ export function derive(table: Table, rows: Row[]): View {
       return;
     }
     const stage = recorded ? "record" : UNIT_STAGE[verb];
-    if (!stage || row.type !== "started") return;
-    const round = verb === "review" ? Number(words.at(-1)) || 1 : (latest.get(id)?.round ?? 1);
-    latest.set(id, { lane: units.get(id)!.lane, unit: id, stage, active: false, round, at });
+    const before = latest.get(id);
+    const lane = units.get(id)!.lane;
+    if (stage && row.type === "started") {
+      const round = verb === "review" ? Number(words.at(-1)) || 1 : (before?.round ?? 1);
+      latest.set(id, { lane, unit: id, stage, isEnded: false, round, at });
+    } else if (stage && row.type === "result" && before?.stage === stage) {
+      before.isEnded = true;
+      before.at = at;
+    } else if (PREPARE.has(verb) && !before?.stage)
+      latest.set(id, { lane, unit: id, isEnded: false, round: 1, at });
   });
 
   const running = [...open.values()];
@@ -155,12 +186,27 @@ export function derive(table: Table, rows: Row[]): View {
     return [{ who: id ? (units.get(id)?.lane ?? id) : "?", kind, label }];
   });
 
+  const sideOf = (unit: string) =>
+    running.find((l) => SIDE[l.split(" ")[0]!] && names(l).includes(unit))?.split(" ")[0];
+  const tokenOf = ({ lane, unit, stage, isEnded, round }: Last): Token => {
+    const own = { lane, unit, round };
+    if (stage && activeUnits.has(unit)) return { ...own, stage, state: "run" };
+    const wait = sideOf(unit);
+    if (wait) return { ...own, stage: stage ?? "implement", state: "wait", wait };
+    if (!stage) return { ...own, stage: "implement", state: "move", from: "queue" };
+    const next = isEnded ? NEXT[stage] : undefined;
+
+    return next
+      ? { ...own, stage: next, state: "move", from: stage }
+      : { ...own, stage, state: "wait" };
+  };
+
   // one token per lane: its latest unit that is not finished
-  const byLane = new Map<string, Token & { at: number }>();
+  const byLane = new Map<string, Last>();
   for (const t of latest.values()) {
     if (done.has(t.unit) && !activeUnits.has(t.unit)) continue;
     const other = byLane.get(t.lane);
-    if (!other || other.at < t.at) byLane.set(t.lane, { ...t, active: activeUnits.has(t.unit) });
+    if (!other || other.at < t.at) byLane.set(t.lane, t);
   }
 
   const queue: View["queue"] = [];
@@ -194,13 +240,7 @@ export function derive(table: Table, rows: Row[]): View {
     version: table.version,
     total: table.units.length,
     done: table.units.filter((u) => done.has(u.id)).map((u) => u.id),
-    tokens: Array.from(byLane.values(), ({ lane, unit, stage, active, round }) => ({
-      lane,
-      unit,
-      stage,
-      active,
-      round,
-    })),
+    tokens: Array.from(byLane.values(), tokenOf),
     queue,
     waiting,
     doneByLane,

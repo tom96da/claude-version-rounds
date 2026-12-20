@@ -22,6 +22,7 @@ function demoJournal(table, steps) {
 		return key;
 	};
 	const planOf = (id, i) => [
+		`history ${id}`,
 		`impl ${id}`,
 		`commit ${id}`,
 		`review ${id} sonnet 1`,
@@ -49,6 +50,11 @@ function demoJournal(table, steps) {
 		}
 		for (const [lane, job] of lanes) {
 			if (--job.left > 0) continue;
+			if (job.key === "") {
+				job.key = start(job.plan[0]);
+				job.left = 2 + (step + job.unit.length) % 6;
+				continue;
+			}
 			rows.push({
 				type: "result",
 				key: job.key
@@ -63,8 +69,8 @@ function demoJournal(table, steps) {
 				lanes.delete(lane);
 				continue;
 			}
-			job.key = start(job.plan[0]);
-			job.left = 2 + (step + job.unit.length) % 6;
+			job.key = "";
+			job.left = 3;
 		}
 		for (const p of table.prs) {
 			if (built.has(p.id) || !p.units.every((u) => done.has(u))) continue;
@@ -138,9 +144,6 @@ function parseJournal(text) {
 	});
 }
 const UNIT_STAGE = {
-	history: "implement",
-	head: "implement",
-	worktree: "implement",
 	impl: "implement",
 	commit: "commit",
 	batch: "commit",
@@ -154,6 +157,15 @@ const UNIT_STAGE = {
 	tip: "record",
 	record: "record",
 	clean: "record"
+};
+const PREPARE = /* @__PURE__ */ new Set([
+	"history",
+	"head",
+	"worktree"
+]);
+const NEXT = {
+	implement: "commit",
+	commit: "review"
 };
 const SIDE = {
 	decide: "decide",
@@ -209,14 +221,26 @@ function derive(table, rows) {
 			return;
 		}
 		const stage = recorded ? "record" : UNIT_STAGE[verb];
-		if (!stage || row.type !== "started") return;
-		const round = verb === "review" ? Number(words.at(-1)) || 1 : latest.get(id)?.round ?? 1;
-		latest.set(id, {
-			lane: units.get(id).lane,
+		const before = latest.get(id);
+		const lane = units.get(id).lane;
+		if (stage && row.type === "started") {
+			const round = verb === "review" ? Number(words.at(-1)) || 1 : before?.round ?? 1;
+			latest.set(id, {
+				lane,
+				unit: id,
+				stage,
+				isEnded: false,
+				round,
+				at
+			});
+		} else if (stage && row.type === "result" && before?.stage === stage) {
+			before.isEnded = true;
+			before.at = at;
+		} else if (PREPARE.has(verb) && !before?.stage) latest.set(id, {
+			lane,
 			unit: id,
-			stage,
-			active: false,
-			round,
+			isEnded: false,
+			round: 1,
 			at
 		});
 	});
@@ -232,14 +256,48 @@ function derive(table, rows) {
 			label
 		}];
 	});
+	const sideOf = (unit) => running.find((l) => SIDE[l.split(" ")[0]] && names(l).includes(unit))?.split(" ")[0];
+	const tokenOf = ({ lane, unit, stage, isEnded, round }) => {
+		const own = {
+			lane,
+			unit,
+			round
+		};
+		if (stage && activeUnits.has(unit)) return {
+			...own,
+			stage,
+			state: "run"
+		};
+		const wait = sideOf(unit);
+		if (wait) return {
+			...own,
+			stage: stage ?? "implement",
+			state: "wait",
+			wait
+		};
+		if (!stage) return {
+			...own,
+			stage: "implement",
+			state: "move",
+			from: "queue"
+		};
+		const next = isEnded ? NEXT[stage] : void 0;
+		return next ? {
+			...own,
+			stage: next,
+			state: "move",
+			from: stage
+		} : {
+			...own,
+			stage,
+			state: "wait"
+		};
+	};
 	const byLane = /* @__PURE__ */ new Map();
 	for (const t of latest.values()) {
 		if (done.has(t.unit) && !activeUnits.has(t.unit)) continue;
 		const other = byLane.get(t.lane);
-		if (!other || other.at < t.at) byLane.set(t.lane, {
-			...t,
-			active: activeUnits.has(t.unit)
-		});
+		if (!other || other.at < t.at) byLane.set(t.lane, t);
 	}
 	const queue = [];
 	const waiting = [];
@@ -275,13 +333,7 @@ function derive(table, rows) {
 		version: table.version,
 		total: table.units.length,
 		done: table.units.filter((u) => done.has(u.id)).map((u) => u.id),
-		tokens: Array.from(byLane.values(), ({ lane, unit, stage, active, round }) => ({
-			lane,
-			unit,
-			stage,
-			active,
-			round
-		})),
+		tokens: Array.from(byLane.values(), tokenOf),
 		queue,
 		waiting,
 		doneByLane,
@@ -312,6 +364,7 @@ const EDGE = "#737aa2";
 const HOT = "#ffffff";
 const WARN = "#f7768e";
 const OK = "#9ece6a";
+const DOT_GAP = 3;
 const PULSE_FRAMES = 12;
 const FRESH_FRAMES = 40;
 var Canvas = class {
@@ -448,12 +501,12 @@ function list(s, colorOf) {
 	const c = new Canvas(Math.max(40, s.cols), 4 + view.tokens.length + view.waiting.length + view.queue.length);
 	header(c, s);
 	let y = 3;
-	for (const t of view.tokens) c.put(1, y++, `${mark(s, t)} ${t.lane} ${t.unit}  ${t.stage.toUpperCase()}`, colorOf(t.lane), t.active);
+	for (const t of view.tokens) c.put(1, y++, `${mark(s, t)} ${t.lane} ${t.unit}  ${t.stage.toUpperCase()}`, colorOf(t.lane), t.state === "run");
 	for (const w of view.waiting) c.put(1, y++, `⏸ ${w.lane} ${w.unit} waits for ${w.on.join(" ")}`, MUTED);
 	for (const q of view.queue) c.put(1, y++, `· ${q.lane} ${q.unit} queued`, MUTED);
 	return c.runs();
 }
-const mark = (s, t) => !t.active ? "○" : s.isAnimated ? SPIN[(s.frame + t.lane.length) % 10] : "●";
+const mark = (s, t) => t.state !== "run" ? "○" : s.isAnimated ? SPIN[(s.frame + t.lane.length) % 10] : "●";
 function diagram(s, colorOf) {
 	const { view, frame } = s;
 	const c = new Canvas(s.cols, s.rows);
@@ -516,19 +569,22 @@ function diagram(s, colorOf) {
 	const flashing = new Set(s.isAnimated ? s.pulses.filter((p) => frame - p.at >= 12 && frame - p.at < 20).map((p) => p.to) : []);
 	for (const stage of Object.keys(at)) {
 		const [x, y] = at[stage];
-		const here = view.tokens.filter((t) => t.stage === stage);
-		const busy = here.some((t) => t.active);
-		const color = here.length ? colorOf(here.find((t) => t.active)?.lane ?? here[0].lane) : MUTED;
-		c.box(x, y, mid, bh, stage.toUpperCase(), flashing.has(stage) ? HOT : color, busy || flashing.has(stage));
+		const here = view.tokens.filter((t) => t.stage === stage && t.state !== "move");
+		const running = here.filter((t) => t.state === "run").length;
+		const busy = running > 0;
+		const color = here.length ? colorOf(here.find((t) => t.state === "run")?.lane ?? here[0].lane) : MUTED;
+		c.box(x, y, mid, bh, running ? `${stage.toUpperCase()} · ${running} running` : stage.toUpperCase(), flashing.has(stage) ? HOT : color, busy || flashing.has(stage));
 		const inner = bh - 2;
 		const each = here.length * 3 <= inner + 1 ? 3 : here.length * 2 <= inner || here.length === 1 ? 2 : 1;
 		here.slice(0, Math.max(1, Math.floor(inner / each))).forEach((t, i) => {
 			const row = y + 1 + i * each + (each > 1 && inner > here.length * each ? 1 : 0);
 			const looping = t.round >= 3;
-			const tone = looping && s.isAnimated && Math.floor(frame / 4) % 2 ? WARN : colorOf(t.lane);
-			let tx = c.put(x + 3, row, `${mark(s, t)} ${t.lane}  ${t.unit}`, tone, t.active);
+			const isWaiting = t.state === "wait";
+			const tone = isWaiting ? MUTED : looping && s.isAnimated && Math.floor(frame / 4) % 2 ? WARN : colorOf(t.lane);
+			let tx = c.put(x + 3, row, `${mark(s, t)} ${t.lane}  ${t.unit}`, tone, !isWaiting);
 			if (t.round > 1) tx = c.put(tx + 2, row, `↻${t.round}`, looping ? WARN : "#e0af68", true);
-			c.put(tx + 2, row, s.age.get(t.lane) ?? "", MUTED);
+			const waits = t.wait ? `waits: ${t.wait}` : "waiting";
+			c.put(tx + 2, row, isWaiting ? waits : s.age.get(t.lane) ?? "", MUTED);
 			if (each > 1 && row + 1 <= y + bh - 2) c.put(x + 5, row + 1, (s.titles.get(t.unit) ?? "").slice(0, mid - 7), MUTED);
 		});
 	}
@@ -561,6 +617,21 @@ function diagram(s, colorOf) {
 			dx = c.put(dx, dy, u, isNew && Math.floor(frame / 3) % 2 ? HOT : OK, isNew) + 1;
 		}
 		dy++;
+	}
+	const edges = /* @__PURE__ */ new Map();
+	for (const t of view.tokens.filter((x) => x.state === "move")) {
+		const edge = `${t.from}>${t.stage}`;
+		edges.set(edge, [...edges.get(edge) ?? [], t]);
+	}
+	for (const [edge, lanes] of edges) {
+		const cells = drawn.get(edge);
+		if (!cells) continue;
+		const loop = Math.max(cells.length, lanes.length * DOT_GAP);
+		lanes.forEach((t, k) => {
+			const step = s.isAnimated ? Math.floor(frame / 2) : Math.floor(cells.length / 2);
+			const cell = cells[(step + k * DOT_GAP) % loop];
+			if (cell) c.put(cell[0], cell[1], "●", colorOf(t.lane), true);
+		});
 	}
 	if (s.isAnimated) for (const p of s.pulses) {
 		const cells = drawn.get(`${p.from}>${p.to}`);
