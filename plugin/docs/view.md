@@ -29,6 +29,19 @@ round, with a units table when one is given.
 The buttons at the right of the first line are `compact` (`c`), `anim` (`a`) and `close` (`x`). Their keys work while the band
 or the pane has the keyboard (`ctrl+x tab`).
 
+## Screens
+
+The button `view` (`v`), or `/version-rounds:view screen flow|pr|lane`, changes the screen.
+
+| Screen | What it shows |
+| --- | --- |
+| `flow` | the loop of the stages of a unit, with the lanes moving through it |
+| `pr` | a box for each PR: the bar of its units, the stage it is at, its units and what it waits for |
+| `lane` | a row for each lane and a column for each step of the links, with the links of the selected unit in colour |
+
+On the lane screen `prev` (`k`) and `next` (`j`) select a unit: the line under the graph says what it needs and what it
+unblocks. On the lane screen `<` (`h`) and `>` (`l`) move the graph where it is wider than the view.
+
 ## Where it is drawn
 
 - The band above the prompt is as wide as the terminal. In the fullscreen layout it takes half of the terminal's rows at most.

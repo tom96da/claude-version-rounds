@@ -20,7 +20,7 @@ export function parseTable(text: string): Table {
   return {
     version: d.version ?? "?",
     units,
-    prs: (d.prs ?? []).map((p: any) => ({ id: p.id, units: p.units ?? [] })),
+    prs: (d.prs ?? []).map((p: any) => ({ id: p.id, units: p.units ?? [], branch: p.branch })),
     done: Object.keys(d.done ?? {}),
     donePrs: Object.keys(d.donePrs ?? {}),
   };

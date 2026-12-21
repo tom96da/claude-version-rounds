@@ -8,7 +8,8 @@
 import { update } from "claude-code";
 import type { EngineInterface, On } from "claude-code";
 
-import { closeView, redraw, showCompact } from "./actions";
+import { SCREENS } from "../draw/scene";
+import { closeView, redraw, showCompact, showScreen } from "./actions";
 import { refresh, startTicker } from "./refresh";
 import { demoSource, runSource } from "./source";
 import { frameAtom, PANE, panel, reset } from "./state";
@@ -17,7 +18,7 @@ import { frameAtom, PANE, panel, reset } from "./state";
 const COMMAND = "version-rounds:view";
 
 export const USAGE =
-  "Usage: /version-rounds:view <units.json or impl-args.json> [journal.jsonl] | /version-rounds:view demo [units.json] | /version-rounds:view anim on|off | /version-rounds:view shape square|full | /version-rounds:view height <rows>|full | /version-rounds:view place band|pane | /version-rounds:view compact [off] | /version-rounds:view off";
+  "Usage: /version-rounds:view <units.json or impl-args.json> [journal.jsonl] | /version-rounds:view demo [units.json] | /version-rounds:view anim on|off | /version-rounds:view shape square|full | /version-rounds:view height <rows>|full | /version-rounds:view place band|pane | /version-rounds:view compact [off] | /version-rounds:view screen [flow|pr|lane] | /version-rounds:view off";
 
 async function animate(value: string | undefined) {
   panel.isAnimated = value !== "off";
@@ -66,6 +67,14 @@ async function reshape($: EngineInterface, value: string | undefined) {
   await redraw($);
 
   return `The view is ${panel.isSquare ? "square" : "as large as the pane"}.`;
+}
+
+async function switchTo($: EngineInterface, value: string | undefined) {
+  const screen = SCREENS.find((x) => x === value);
+  if (value && !screen) return `The screens are ${SCREENS.join(", ")}.`;
+  await showScreen($, screen);
+
+  return `The view shows the ${panel.screen} screen.`;
 }
 
 async function off($: EngineInterface) {
@@ -127,6 +136,8 @@ export function registerCommand(on: On) {
         return { text: await moveTo($, second) };
       case "height":
         return { text: await resize($, second) };
+      case "screen":
+        return { text: await switchTo($, second) };
       case "shape":
         return { text: await reshape($, second) };
       case "off":

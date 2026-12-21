@@ -4,7 +4,19 @@
  */
 import { atom, read, update } from "claude-code";
 
+// src/view/draw/scene.ts
+const SCREENS = [
+	"flow",
+	"pr",
+	"lane"
+];
+const [MARK_WIDTH, WORD_WIDTH] = [4, 8];
+
 // src/view/round/demo.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
 function demoJournal(table, steps) {
 	const rows = [];
 	const done = /* @__PURE__ */ new Set();
@@ -139,7 +151,7 @@ const NEXT = {
 	implement: "commit",
 	commit: "review"
 };
-const SIDE = {
+const SIDE$1 = {
 	decide: "decide",
 	consult: "decide",
 	advise: "decide",
@@ -261,7 +273,7 @@ function tokenOf(last, active, running) {
 		stage,
 		state: "run"
 	};
-	const side = running.find((l) => SIDE[verbOf(l)] && namesOf(l).includes(unit));
+	const side = running.find((l) => SIDE$1[verbOf(l)] && namesOf(l).includes(unit));
 	if (side) return {
 		...own,
 		stage: stage ?? "implement",
@@ -331,7 +343,7 @@ function sideTracks$1(table, running) {
 	const lanes = new Map(table.units.map((u) => [u.id, u.lane]));
 	const prIds = new Set(table.prs.map((p) => p.id));
 	return running.flatMap((label) => {
-		const kind = SIDE[verbOf(label)];
+		const kind = SIDE$1[verbOf(label)];
 		if (!kind) return [];
 		const id = namesOf(label).find((w) => lanes.has(w) || prIds.has(w));
 		return [{
@@ -428,6 +440,9 @@ const panel = {
 	isCompact: false,
 	height: null,
 	pulses: [],
+	screen: "flow",
+	selected: 0,
+	pan: 0,
 	fresh: /* @__PURE__ */ new Map(),
 	since: /* @__PURE__ */ new Map()
 };
@@ -439,6 +454,8 @@ function reset() {
 	};
 	panel.ticks = 0;
 	panel.pulses = [];
+	panel.selected = 0;
+	panel.pan = 0;
 	panel.fresh.clear();
 	panel.since.clear();
 }
@@ -551,6 +568,19 @@ async function toggleAnimation($) {
 	panel.isAnimated = !panel.isAnimated;
 	await redraw($);
 }
+async function showScreen($, screen) {
+	const next = SCREENS[(SCREENS.indexOf(panel.screen) + 1) % SCREENS.length];
+	panel.screen = screen ?? next;
+	await redraw($);
+}
+async function select($, step) {
+	panel.selected += step;
+	await redraw($);
+}
+async function scroll($, columns) {
+	panel.pan = Math.max(0, panel.pan + columns);
+	await redraw($);
+}
 
 // src/view/round/table.ts
 /*!
@@ -570,7 +600,8 @@ function parseTable(text) {
 		units,
 		prs: (d.prs ?? []).map((p) => ({
 			id: p.id,
-			units: p.units ?? []
+			units: p.units ?? [],
+			branch: p.branch
 		})),
 		done: Object.keys(d.done ?? {}),
 		donePrs: Object.keys(d.donePrs ?? {})
@@ -694,7 +725,7 @@ async function runSource($, tablePath, named) {
 * SPDX-License-Identifier: MIT OR Apache-2.0
 */
 const COMMAND = "version-rounds:view";
-const USAGE = "Usage: /version-rounds:view <units.json or impl-args.json> [journal.jsonl] | /version-rounds:view demo [units.json] | /version-rounds:view anim on|off | /version-rounds:view shape square|full | /version-rounds:view height <rows>|full | /version-rounds:view place band|pane | /version-rounds:view compact [off] | /version-rounds:view off";
+const USAGE = "Usage: /version-rounds:view <units.json or impl-args.json> [journal.jsonl] | /version-rounds:view demo [units.json] | /version-rounds:view anim on|off | /version-rounds:view shape square|full | /version-rounds:view height <rows>|full | /version-rounds:view place band|pane | /version-rounds:view compact [off] | /version-rounds:view screen [flow|pr|lane] | /version-rounds:view off";
 async function animate(value) {
 	panel.isAnimated = value !== "off";
 	return `Animation ${panel.isAnimated ? "on" : "off"}.`;
@@ -724,6 +755,12 @@ async function reshape($, value) {
 	panel.isSquare = value !== "full";
 	await redraw($);
 	return `The view is ${panel.isSquare ? "square" : "as large as the pane"}.`;
+}
+async function switchTo($, value) {
+	const screen = SCREENS.find((x) => x === value);
+	if (value && !screen) return `The screens are ${SCREENS.join(", ")}.`;
+	await showScreen($, screen);
+	return `The view shows the ${panel.screen} screen.`;
 }
 async function off($) {
 	await closeView($);
@@ -769,6 +806,7 @@ function registerCommand(on) {
 			case "compact": return { text: await compact($, second) };
 			case "place": return { text: await moveTo($, second) };
 			case "height": return { text: await resize($, second) };
+			case "screen": return { text: await switchTo($, second) };
 			case "shape": return { text: await reshape($, second) };
 			case "off": return { text: await off($) };
 			default: return { text: await watch($, first, second) };
@@ -820,6 +858,7 @@ var Canvas = class {
 	w;
 	h;
 	cells;
+	clip = 1e400;
 	constructor(w, h) {
 		this.w = w;
 		this.h = h;
@@ -829,7 +868,7 @@ var Canvas = class {
 		const row = this.cells[y];
 		if (!row) return x;
 		for (const ch of text) {
-			if (x >= 0 && x < this.w) row[x] = {
+			if (x >= 0 && x < Math.min(this.w, this.clip)) row[x] = {
 				ch,
 				color,
 				bold
@@ -845,7 +884,7 @@ var Canvas = class {
 			this.put(x + w - 1, y + i, "│", color, bold);
 		}
 		this.put(x, y + h - 1, `╰${"─".repeat(w - 2)}╯`, color, bold);
-		this.put(x + Math.max(2, Math.floor((w - title.length - 2) / 2)), y, ` ${title} `, bold ? HOT : color, true);
+		if (title) this.put(x + Math.max(2, Math.floor((w - title.length - 2) / 2)), y, ` ${title} `, bold ? HOT : color, true);
 	}
 	path(points, color) {
 		const out = [];
@@ -1210,6 +1249,343 @@ function diagram(s, colorOf) {
 	return c.runs().slice(0, last + 1);
 }
 
+// src/view/draw/graph/wires.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const [UP, RIGHT, DOWN, LEFT] = [
+	1,
+	2,
+	4,
+	8
+];
+const GLYPHS = " │─╰││╭├─╯─┴╮┤┬┼";
+const toward = ([x, y], [nx, ny]) => nx > x ? RIGHT : nx < x ? LEFT : ny > y ? DOWN : UP;
+function cellsOf(points) {
+	const cells = [points[0]];
+	for (const [tx, ty] of points.slice(1)) {
+		let [x, y] = cells.at(-1);
+		while (x !== tx || y !== ty) {
+			x += Math.sign(tx - x);
+			y += Math.sign(ty - y);
+			cells.push([x, y]);
+		}
+	}
+	return cells;
+}
+var Wires = class {
+	cells = /* @__PURE__ */ new Map();
+	add(points, color, rank) {
+		const cells = cellsOf(points);
+		cells.forEach((point, i) => {
+			const before = cells[i - 1];
+			const after = cells[i + 1];
+			const mask = (before ? toward(point, before) : LEFT) | (after ? toward(point, after) : 0);
+			const key = point.join();
+			const wire = this.cells.get(key) ?? {
+				mask: 0,
+				color,
+				rank,
+				isHead: false,
+				point
+			};
+			wire.mask |= mask;
+			wire.isHead ||= !after;
+			if (rank >= wire.rank) Object.assign(wire, {
+				color,
+				rank
+			});
+			this.cells.set(key, wire);
+		});
+	}
+	drawOn(c) {
+		for (const { mask, color, isHead, point } of this.cells.values()) c.put(point[0], point[1], isHead ? "▶" : GLYPHS[mask], color);
+	}
+};
+
+// src/view/draw/graph/grid.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const MIN_GAP = 4;
+const MAX_GAP = 14;
+function gridOf(units, columns, { isBoxed, pan = 0, room = 0 }) {
+	const label = Math.max(...units.map((u) => u.id.length + 1));
+	const width = isBoxed ? label + 4 : label;
+	const count = Math.max(0, ...columns.values()) + 1;
+	const spread = count > 1 ? Math.floor((room - count * width) / (count - 1)) : 4;
+	return {
+		lines: [...new Set(units.map((u) => u.lane))],
+		columns,
+		isBoxed,
+		width,
+		height: isBoxed ? 3 : 1,
+		pan,
+		gap: Math.max(4, Math.min(MAX_GAP, spread))
+	};
+}
+function sizeOf(g) {
+	const count = Math.max(0, ...g.columns.values()) + 1 - g.pan;
+	return {
+		w: Math.max(0, count * (g.width + g.gap) - g.gap),
+		h: g.lines.length * g.height
+	};
+}
+function placeOf(g, u, x, y) {
+	const column = g.columns.get(u.id) - g.pan;
+	if (column < 0) return null;
+	const top = y + g.lines.indexOf(u.lane) * g.height;
+	return {
+		x: x + column * (g.width + g.gap),
+		top,
+		mid: top + Math.floor(g.height / 2)
+	};
+}
+function route(g, from, to) {
+	const start = from.x + g.width;
+	const turns = Math.max(1, Math.floor((g.gap - 2) / 2));
+	const turn = to.x - 2 - Math.floor(from.mid / g.height) % turns * 2;
+	return from.mid === to.mid ? [[start, from.mid], [to.x - 1, to.mid]] : [
+		[start, from.mid],
+		[turn, from.mid],
+		[turn, to.mid],
+		[to.x - 1, to.mid]
+	];
+}
+function drawGrid(c, g, units, links, strokeOf, looks, x, y) {
+	const byId = new Map(units.map((u) => [u.id, u]));
+	const wires = new Wires();
+	for (const u of units) {
+		const to = placeOf(g, u, x, y);
+		if (!to) continue;
+		for (const id of links.get(u.id) ?? []) {
+			const need = byId.get(id);
+			const from = need && placeOf(g, need, x, y);
+			if (!from) continue;
+			const { color, rank } = strokeOf(need, u);
+			wires.add(route(g, from, to), color, rank);
+		}
+	}
+	wires.drawOn(c);
+	for (const u of units) {
+		const at = placeOf(g, u, x, y);
+		if (!at) continue;
+		const look = looks(u.id);
+		if (g.isBoxed) {
+			c.put(at.x, at.top, `╭${"─".repeat(g.width - 2)}╮`, look.color, look.bold);
+			c.put(at.x, at.mid, "│", look.color, look.bold);
+			c.put(at.x + 1, at.mid, ` ${look.text}`.padEnd(g.width - 2), look.color, look.bold);
+			c.put(at.x + g.width - 1, at.mid, "│", look.color, look.bold);
+			c.put(at.x, at.top + 2, `╰${"─".repeat(g.width - 2)}╯`, look.color, look.bold);
+		} else c.put(at.x, at.mid, look.text, look.color, look.bold);
+	}
+}
+
+// src/view/draw/graph/links.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+function follows(units) {
+	const last = /* @__PURE__ */ new Map();
+	return new Map(units.map((u) => {
+		const before = last.get(u.lane);
+		last.set(u.lane, u.id);
+		return [u.id, [.../* @__PURE__ */ new Set([...before ? [before] : [], ...u.needs])]];
+	}));
+}
+function directNeeds(units) {
+	const all = follows(units);
+	const known = /* @__PURE__ */ new Map();
+	const before = (id) => {
+		let found = known.get(id);
+		if (!found) {
+			found = /* @__PURE__ */ new Set();
+			known.set(id, found);
+			for (const n of all.get(id) ?? []) for (const x of [n, ...before(n)]) found.add(x);
+		}
+		return found;
+	};
+	return new Map(units.map((u) => {
+		const own = all.get(u.id);
+		return [u.id, own.filter((n) => !own.some((other) => other !== n && before(other).has(n)))];
+	}));
+}
+function columnsOf$1(units, needs) {
+	const among = new Set(units.map((u) => u.id));
+	const columns = /* @__PURE__ */ new Map();
+	const of = (id) => {
+		let found = columns.get(id);
+		if (found === void 0) {
+			columns.set(id, 0);
+			const before = (needs.get(id) ?? []).filter((n) => among.has(n));
+			found = before.length ? 1 + Math.max(...before.map(of)) : 0;
+			columns.set(id, found);
+		}
+		return found;
+	};
+	for (const u of units) of(u.id);
+	return columns;
+}
+function unitOrder(table) {
+	const columns = columnsOf$1(table.units, directNeeds(table.units));
+	const lines = [...new Set(table.units.map((u) => u.lane))];
+	const place = (u) => columns.get(u.id) * lines.length + lines.indexOf(u.lane);
+	return [...table.units].sort((a, b) => place(a) - place(b)).map((u) => u.id);
+}
+function selection(table, selected) {
+	const order = unitOrder(table);
+	const id = order[(selected % order.length + order.length) % order.length];
+	const needs = directNeeds(table.units);
+	return {
+		id,
+		needs: id ? needs.get(id) ?? [] : [],
+		unblocks: table.units.filter((u) => needs.get(u.id)?.includes(id)).map((u) => u.id)
+	};
+}
+
+// src/view/draw/graph/marks.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+function lookOf(s, id, chosen, colorOf) {
+	const token = s.view.tokens.find((t) => t.unit === id);
+	const isDone = s.view.done.includes(id);
+	const sign = isDone ? "✔" : token ? mark(s, token) : "·";
+	const plain = isDone ? OK : token ? colorOf(token.lane) : MUTED;
+	const marked = id === chosen.id ? HOT : chosen.needs.includes(id) ? WARN : chosen.unblocks.includes(id) ? BUSY : null;
+	return {
+		text: `${sign}${id}`,
+		color: marked ?? plain,
+		bold: marked !== null || token?.state === "run"
+	};
+}
+const [WITHIN, ACROSS] = [EDGE, "#414868"];
+function strokeOf(chosen) {
+	return (need, unit) => {
+		if (unit.id === chosen.id) return {
+			color: WARN,
+			rank: 2
+		};
+		if (need.id === chosen.id) return {
+			color: BUSY,
+			rank: 2
+		};
+		return need.lane === unit.lane ? {
+			color: WITHIN,
+			rank: 1
+		} : {
+			color: ACROSS,
+			rank: 0
+		};
+	};
+}
+
+// src/view/draw/graph/laneBoard.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const AROUND = 10;
+const SIDE = MARK_WIDTH + 2;
+const span = (cols, label) => ({
+	from: label + 3 + SIDE,
+	to: cols - SIDE - 1
+});
+function laneLayout(s, needs) {
+	const { units } = s.table;
+	const columns = columnsOf$1(units, needs);
+	const lines = [...new Set(units.map((u) => u.lane))];
+	const label = Math.max(...lines.map((l) => l.length));
+	const grid = gridOf(units, columns, {
+		isBoxed: lines.length * 3 + AROUND <= s.rows,
+		pan: s.pan ?? 0,
+		room: span(s.cols, label).to - span(s.cols, label).from
+	});
+	return {
+		grid,
+		label,
+		h: sizeOf(grid).h + 2
+	};
+}
+function laneBoard(c, s, layout, looks, needs, top, colorOf) {
+	const { grid, label, h } = layout;
+	const { units } = s.table;
+	const chosen = selection(s.table, s.selected ?? 0);
+	c.box(0, top, c.w, h, grid.pan ? `LANES  ◀ ${grid.pan}` : "LANES", MUTED, false);
+	grid.lines.forEach((line, i) => c.put(2, top + 1 + i * grid.height + Math.floor(grid.height / 2), line, colorOf(line)));
+	const { from, to } = span(c.w, label);
+	c.clip = to;
+	drawGrid(c, grid, units, needs, strokeOf(chosen), looks, from, top + 1);
+	c.clip = 1e400;
+}
+function laneSlots(s, needs, top) {
+	const { grid, label, h } = laneLayout(s, needs);
+	const { from, to } = span(s.cols, label);
+	const row = top + Math.floor(h / 2);
+	const slots = [];
+	if (grid.pan > 0) slots.push({
+		row,
+		col: from - SIDE,
+		width: MARK_WIDTH,
+		key: "left"
+	});
+	if (from + sizeOf(grid).w > to) slots.push({
+		row,
+		col: to + 1,
+		width: MARK_WIDTH,
+		key: "right"
+	});
+	const end = s.cols - 2 - 2 * WORD_WIDTH;
+	slots.push({
+		row: top - 1,
+		col: end,
+		width: WORD_WIDTH,
+		key: "prev"
+	});
+	slots.push({
+		row: top - 1,
+		col: end + WORD_WIDTH,
+		width: WORD_WIDTH,
+		key: "next"
+	});
+	return slots;
+}
+
+// src/view/draw/graph/index.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const TOP$1 = 3;
+const BELOW$1 = 4;
+function chosenLine(c, s, y) {
+	const chosen = selection(s.table, s.selected ?? 0);
+	const state = (id) => (s.view.done.includes(id) ? "✔" : "·") + id;
+	let x = c.put(1, y, `selected ${chosen.id}`, HOT, true);
+	x = c.put(x + 2, y, `needs ${chosen.needs.map(state).join(" ") || "nothing"}`, WARN);
+	x = c.put(x + 3, y, `unblocks ${chosen.unblocks.map(state).join(" ") || "nothing"}`, BUSY);
+	const pr = s.table.prs.find((p) => p.units.includes(chosen.id));
+	if (pr) c.put(x + 3, y, pr.id, MUTED);
+}
+function graph(s, colorOf) {
+	const needs = directNeeds(s.table.units);
+	const chosen = selection(s.table, s.selected ?? 0);
+	const looks = (id) => lookOf(s, id, chosen, colorOf);
+	const lanes = laneLayout(s, needs);
+	const bottom = TOP$1 + lanes.h;
+	const c = new Canvas(s.cols, bottom + BELOW$1);
+	header(c, s);
+	laneBoard(c, s, lanes, looks, needs, TOP$1, colorOf);
+	chosenLine(c, s, bottom);
+	const last = footer(c, s, bottom + 1, colorOf);
+	return c.runs().slice(0, last + 1);
+}
+const graphSlots = (s) => laneSlots(s, directNeeds(s.table.units), TOP$1);
+
 // src/view/draw/list.ts
 /*!
 * Copyright (c) 2026 tom96da
@@ -1226,6 +1602,141 @@ function list(s, colorOf) {
 	return c.runs();
 }
 
+// src/view/draw/prs.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const STAGES = [
+	"units",
+	...PR_STEPS.slice(0, -1),
+	"ready"
+];
+const [TOP, BOX] = [3, 5];
+const BELOW = 3;
+function waitsFor(s, pr, units, before) {
+	const done = new Set(s.view.done);
+	const own = new Set(pr.units);
+	const open = units.every((u) => done.has(u.id)) ? void 0 : units.flatMap((u) => u.needs).find((n) => !own.has(n) && !done.has(n));
+	if (open) return `waits for ${open} (${s.table.prs.find((p) => p.units.includes(open))?.id})`;
+	return before && before.state !== "done" ? `waits for ${before.pr.id}` : "";
+}
+function progressOf(s) {
+	const out = [];
+	for (const pr of s.table.prs) {
+		const units = s.table.units.filter((u) => pr.units.includes(u.id));
+		const known = s.view.prs.find((p) => p.id === pr.id);
+		const state = known?.state ?? "todo";
+		const done = units.filter((u) => s.view.done.includes(u.id)).length;
+		const at = state === "done" ? STAGES.length : state === "active" ? 1 + known.step : 0;
+		const waits = state !== "todo" || s.view.tokens.some((t) => pr.units.includes(t.unit)) ? "" : waitsFor(s, pr, units, out.at(-1));
+		out.push({
+			pr,
+			units,
+			state,
+			done,
+			at,
+			waits
+		});
+	}
+	return out;
+}
+const signOf = (p) => p.state === "done" ? "✔" : p.state === "active" ? "◐" : "·";
+const colorOfPr = (p) => p.state === "done" ? OK : p.state === "active" ? BUSY : p.done ? HOT : MUTED;
+function bar(c, p, x, y, width) {
+	const filled = Math.round(p.done / Math.max(1, p.units.length) * width);
+	let at = c.put(x, y, "█".repeat(filled), OK);
+	at = c.put(at, y, "░".repeat(width - filled), MUTED);
+	return c.put(at, y, `  ${p.done}/${p.units.length} units`, HOT);
+}
+function pipeline(c, s, p, y, x, step, isNamed) {
+	STAGES.forEach((name, i) => {
+		const left = x + i * step;
+		const isPast = i < p.at;
+		const isHere = i === p.at && (p.state === "active" || i === 0 && !p.waits);
+		const spin = s.isAnimated ? SPIN[s.frame % SPIN.length] : "●";
+		const label = isNamed ? ` ${name}` : "";
+		const text = isHere ? `${spin} ${name.toUpperCase()}` : `${isPast ? "✔" : "·"}${label}`;
+		const color = isPast ? OK : isHere ? BUSY : MUTED;
+		const end = c.put(left, y, text, color, isHere);
+		if (i < STAGES.length - 1) c.put(end + 1, y, (isPast ? "━" : "┄").repeat(Math.max(0, left + step - end - 2)), color);
+	});
+}
+function units(c, s, p, y, x, colorOf) {
+	let at = x;
+	for (const u of p.units) {
+		const token = s.view.tokens.find((t) => t.unit === u.id);
+		const isDone = s.view.done.includes(u.id);
+		const sign = isDone ? "✔" : token ? mark(s, token) : "·";
+		const stage = token?.state === "run" ? ` ${token.stage}` : "";
+		const color = isDone ? OK : token ? colorOf(token.lane) : MUTED;
+		at = c.put(at, y, `${sign}${u.id}${stage}`, color, stage !== "") + 2;
+	}
+	if (p.waits) c.put(at + 2, y, p.waits, WARN);
+}
+function box(c, s, p, y, colorOf) {
+	const name = `${p.pr.id} ${signOf(p)}${p.pr.branch ? `  ${p.pr.branch}` : ""}`;
+	c.box(0, y, c.w, BOX, "", colorOfPr(p), p.state === "active");
+	c.put(3, y, ` ${name} `, p.state === "todo" ? EDGE : colorOfPr(p), true);
+	bar(c, p, 4, y + 1, Math.max(10, Math.min(60, Math.floor(c.w / 3))));
+	pipeline(c, s, p, y + 2, 4, stepFor(c.w - 8), true);
+	units(c, s, p, y + 3, 4, colorOf);
+}
+const LAST = 8;
+const LEAST = 11;
+const COUNT = 8;
+const stepFor = (width) => Math.floor((width - LAST) / (STAGES.length - 1));
+function columnsOf(s, width) {
+	const longest = Math.max(6, ...s.table.prs.map((p) => p.branch?.length ?? 0));
+	const branch = 10;
+	const bar = branch + Math.min(longest, 32, Math.floor(width * .18)) + 3;
+	const stages = width - 2 - (STAGES.length - 1) * LEAST - LAST;
+	const barWidth = Math.max(10, Math.min(100, stages - bar - COUNT));
+	return {
+		branch,
+		bar,
+		barWidth,
+		stages: bar + barWidth + COUNT,
+		step: 0
+	};
+}
+function row(c, s, p, at, y) {
+	c.put(2, y, `${p.pr.id} ${signOf(p)}`, colorOfPr(p), true);
+	c.put(at.branch, y, (p.pr.branch ?? "").slice(0, at.bar - at.branch - 3), EDGE);
+	const filled = Math.round(p.done / Math.max(1, p.units.length) * at.barWidth);
+	const x = c.put(at.bar, y, "█".repeat(filled), OK);
+	c.put(x, y, "░".repeat(at.barWidth - filled), MUTED);
+	c.put(at.bar + at.barWidth + 1, y, `${p.done}/${p.units.length}`, HOT);
+	pipeline(c, s, p, y, at.stages, at.step, false);
+}
+function table(c, s, all, per, colorOf) {
+	const at = columnsOf(s, c.w);
+	at.step = stepFor(c.w - 2 - at.stages);
+	c.box(0, TOP, c.w, all.length * per + 3, "PULL REQUESTS", MUTED, false);
+	c.put(at.branch, TOP + 1, "branch", MUTED);
+	c.put(at.bar, TOP + 1, "done", MUTED);
+	STAGES.forEach((name, i) => c.put(at.stages + i * at.step, TOP + 1, name, MUTED));
+	all.forEach((p, i) => {
+		const y = TOP + 2 + i * per;
+		row(c, s, p, at, y);
+		if (per > 1) units(c, s, p, y + 1, at.branch, colorOf);
+		else if (p.waits) c.put(at.stages + at.step, y, ` ${p.waits} `, WARN);
+	});
+}
+function prScreen(s, colorOf) {
+	const all = progressOf(s);
+	const isBoxed = TOP + all.length * BOX + BELOW <= s.rows;
+	const room = Math.floor((s.rows - TOP - 3 - BELOW) / Math.max(1, all.length));
+	const per = Math.max(1, Math.min(3, room));
+	const bottom = TOP + (isBoxed ? all.length * BOX : all.length * per + 3);
+	const c = new Canvas(s.cols, bottom + BELOW + 1);
+	header(c, s);
+	if (isBoxed) all.forEach((p, i) => box(c, s, p, TOP + i * BOX, colorOf));
+	else table(c, s, all, per, colorOf);
+	const last = footer(c, s, bottom, colorOf);
+	return c.runs().slice(0, last + 1);
+}
+
 // src/view/draw/index.ts
 /*!
 * Copyright (c) 2026 tom96da
@@ -1238,6 +1749,10 @@ function headline(s) {
 }
 function draw(s) {
 	const colorOf = laneColors(s);
+	if (s.table && s.cols >= 90) {
+		if (s.screen === "pr") return prScreen(s, colorOf);
+		if (s.screen === "lane") return graph(s, colorOf);
+	}
 	return s.cols < 90 || s.rows < 26 ? list(s, colorOf) : diagram(s, colorOf);
 }
 function frameOf(cols, rows, isSquare) {
@@ -1251,13 +1766,28 @@ function frameOf(cols, rows, isSquare) {
 		rows: high
 	};
 }
+function slotsOf(s) {
+	return s.screen === "lane" && s.table && s.cols >= 90 ? graphSlots(s) : [];
+}
 
 // src/view/panel/lines.tsx
 /*!
 * Copyright (c) 2026 tom96da
 * SPDX-License-Identifier: MIT OR Apache-2.0
 */
-const BUTTON_ROOM = 34;
+const BUTTON_ROOM = 44;
+function between(runs, from, to) {
+	let at = 0;
+	return runs.flatMap((run) => {
+		const chars = Array.from(run.text);
+		const text = chars.slice(Math.max(0, from - at), Math.max(0, to - at)).join("");
+		at += chars.length;
+		return text ? [{
+			...run,
+			text
+		}] : [];
+	});
+}
 function line({ Box, Text }, runs) {
 	return /* @__PURE__ */ h(Box, null, runs.map((run) => /* @__PURE__ */ h(Text, {
 		color: run.color,
@@ -1265,9 +1795,55 @@ function line({ Box, Text }, runs) {
 		wrap: "clip"
 	}, run.text)));
 }
+const SLOT_BUTTONS = {
+	left: {
+		hotkey: "h",
+		label: "◀",
+		step: -1
+	},
+	right: {
+		hotkey: "l",
+		label: "▶",
+		step: 1
+	},
+	prev: {
+		hotkey: "k",
+		label: "prev",
+		step: -1
+	},
+	next: {
+		hotkey: "j",
+		label: "next",
+		step: 1
+	}
+};
+function withButtons($, ui, runs, slots) {
+	const { Box, Text, Button } = ui;
+	const parts = [];
+	let from = 0;
+	const text = (to) => between(runs, from, to).map((run) => /* @__PURE__ */ h(Text, {
+		color: run.color,
+		bold: run.bold,
+		wrap: "clip"
+	}, run.text));
+	for (const slot of [...slots].sort((a, b) => a.col - b.col)) {
+		const { hotkey, label, step } = SLOT_BUTTONS[slot.key];
+		const isSelect = slot.key === "prev" || slot.key === "next";
+		parts.push(text(slot.col), /* @__PURE__ */ h(Box, { width: slot.width }, /* @__PURE__ */ h(Button, {
+			plain: true,
+			key: slot.key,
+			hotkey,
+			label,
+			onPress: () => isSelect ? select($, step) : scroll($, step)
+		})));
+		from = slot.col + slot.width;
+	}
+	parts.push(text(1e400));
+	return /* @__PURE__ */ h(Box, null, parts);
+}
 function topRow($, ui, runs, cols) {
 	const { Box, Button } = ui;
-	let room = cols - 34;
+	let room = cols - 44;
 	const shown = runs.flatMap((run) => {
 		const text = Array.from(run.text).slice(0, Math.max(0, room)).join("");
 		room -= text.length;
@@ -1276,7 +1852,12 @@ function topRow($, ui, runs, cols) {
 			text
 		}] : [];
 	});
-	return /* @__PURE__ */ h(Box, { gap: 1 }, line(ui, shown), /* @__PURE__ */ h(Button, {
+	return /* @__PURE__ */ h(Box, { gap: 1 }, line(ui, shown), !panel.isCompact && /* @__PURE__ */ h(Button, {
+		key: "view",
+		hotkey: "v",
+		label: panel.screen,
+		onPress: () => showScreen($)
+	}), /* @__PURE__ */ h(Button, {
 		key: "compact",
 		hotkey: "c",
 		label: panel.isCompact ? "expand" : "compact",
@@ -1293,9 +1874,12 @@ function topRow($, ui, runs, cols) {
 		onPress: () => closeView($)
 	}));
 }
-function drawing($, ui, lines, cols) {
+function drawing($, ui, lines, cols, slots) {
 	const [first, ...others] = lines;
-	return [topRow($, ui, first, cols), ...others.map((runs) => line(ui, runs))];
+	return [topRow($, ui, first, cols), ...others.map((runs, i) => {
+		const here = slots.filter((slot) => slot.row === i + 1);
+		return here.length ? withButtons($, ui, runs, here) : line(ui, runs);
+	})];
 }
 
 // src/view/panel/scene.ts
@@ -1313,6 +1897,10 @@ function sceneOf(source, view, cols, rows, frame) {
 	const { now, isAnimated, pulses, fresh, since } = panel;
 	return {
 		view,
+		table: source.table,
+		screen: panel.screen,
+		selected: panel.selected,
+		pan: panel.pan,
 		cols,
 		rows,
 		frame,
@@ -1346,11 +1934,11 @@ function registerDrawing(on) {
 		if (!source || !view) return /* @__PURE__ */ h(Text, { dimColor: true }, USAGE);
 		const room = height !== null && height !== 1e400 ? height : e.props.scroll.bodyRows;
 		const size = frameOf(e.props.bodyColumns, Math.max(20, room), panel.isSquare);
-		const lines = draw({
+		const scene = {
 			...sceneOf(source, view, size.cols, size.rows, frame),
-			reserved: 34,
+			reserved: 44,
 			note: `${e.props.bodyColumns}x${e.props.scroll.bodyRows}`
-		});
+		};
 		return /* @__PURE__ */ h(Box, {
 			flexDirection: "column",
 			paddingLeft: Math.floor((e.props.bodyColumns - size.cols) / 2)
@@ -1358,7 +1946,7 @@ function registerDrawing(on) {
 			Box,
 			Text,
 			Button
-		}, lines, size.cols));
+		}, draw(scene), size.cols, slotsOf(scene)));
 	});
 	on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
 		const frame = await read($, frameAtom);
@@ -1369,7 +1957,7 @@ function registerDrawing(on) {
 		if (panel.isCompact) {
 			const scene = {
 				...sceneOf(source, view, cols, 1, frame),
-				reserved: 34
+				reserved: 44
 			};
 			return topRow($, {
 				Box,
@@ -1378,16 +1966,16 @@ function registerDrawing(on) {
 			}, headline(scene), cols);
 		}
 		const rows = Math.max(8, Math.min(panel.height ?? BAND_ROWS, e.props.maxRows - 3));
-		const lines = draw({
+		const scene = {
 			...sceneOf(source, view, cols, rows, frame),
-			reserved: 34,
+			reserved: 44,
 			note: `${cols}x${e.props.maxRows}`
-		});
+		};
 		return /* @__PURE__ */ h(Box, { flexDirection: "column" }, drawing($, {
 			Box,
 			Text,
 			Button
-		}, lines, cols));
+		}, draw(scene), cols, slotsOf(scene)));
 	});
 }
 

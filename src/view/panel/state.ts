@@ -7,7 +7,7 @@
 
 import { atom } from "claude-code";
 
-import type { Pulse } from "../draw/scene";
+import type { Pulse, Screen } from "../draw/scene";
 import type { Tail } from "../round/journal";
 import type { Table, View } from "../round/types";
 import type { Frame } from "../types/index.d.ts";
@@ -38,6 +38,11 @@ type Panel = {
   /** The rows asked for: null when not set, Infinity for all there are. */
   height: number | null;
   pulses: Pulse[];
+  screen: Screen;
+  /** The place of the selected unit in the order of the units. */
+  selected: number;
+  /** The columns of the graph left of the view. */
+  pan: number;
   /** The frame at which each unit was seen to finish. */
   fresh: Map<string, number>;
   /** Since when each lane has been where it is. */
@@ -57,6 +62,9 @@ export const panel: Panel = {
   isCompact: false,
   height: null,
   pulses: [],
+  screen: "flow",
+  selected: 0,
+  pan: 0,
   fresh: new Map(),
   since: new Map(),
 };
@@ -67,6 +75,8 @@ export function reset() {
   panel.tail = { offset: 0, rows: [] };
   panel.ticks = 0;
   panel.pulses = [];
+  panel.selected = 0;
+  panel.pan = 0;
   panel.fresh.clear();
   panel.since.clear();
 }

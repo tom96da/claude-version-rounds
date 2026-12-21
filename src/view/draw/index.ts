@@ -7,9 +7,11 @@
 
 import { Canvas } from "./canvas";
 import { diagram } from "./diagram";
+import { graph, graphSlots } from "./graph/index";
 import { header } from "./header";
 import { list } from "./list";
-import type { Run, Scene } from "./scene";
+import { prScreen } from "./prs";
+import type { Run, Scene, Slot } from "./scene";
 import { laneColors } from "./theme";
 
 /** The first line alone: the version, the progress and the time. */
@@ -24,6 +26,12 @@ export function headline(s: Scene): Run[] {
 export function draw(s: Scene): Run[][] {
   const colorOf = laneColors(s);
 
+  // these screens scroll where they are higher than the view, so they need the width only
+  if (s.table && s.cols >= 90) {
+    if (s.screen === "pr") return prScreen(s, colorOf);
+    if (s.screen === "lane") return graph(s, colorOf);
+  }
+
   return s.cols < 90 || s.rows < 26 ? list(s, colorOf) : diagram(s, colorOf);
 }
 
@@ -37,4 +45,9 @@ export function frameOf(cols: number, rows: number, isSquare: boolean) {
   const high = Math.min(rows, Math.floor(cols / 2));
 
   return { cols: Math.min(cols, Math.max(high * 2, 100)), rows: high };
+}
+
+/** The cells that the drawing of a scene leaves blank for buttons. */
+export function slotsOf(s: Scene): Slot[] {
+  return s.screen === "lane" && s.table && s.cols >= 90 ? graphSlots(s) : [];
 }

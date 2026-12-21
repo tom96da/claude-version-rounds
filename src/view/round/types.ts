@@ -5,8 +5,13 @@
 
 /** The units table of a round and what the view shows of the round. */
 
-export type Unit = { id: string; lane: string; needs: string[]; title: string };
-export type Pr = { id: string; units: string[] };
+export type Unit = {
+  id: string;
+  lane: string;
+  needs: string[];
+  title: string;
+};
+export type Pr = { id: string; units: string[]; branch?: string };
 export type Table = {
   version: string;
   units: Unit[];

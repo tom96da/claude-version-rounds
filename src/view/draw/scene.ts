@@ -5,12 +5,34 @@
 
 /** What a drawing is made from, and what it gives. */
 
-import type { Stage, View } from "../round/types";
+import type { Stage, Table, View } from "../round/types";
 
 export type Run = { text: string; color?: string; bold?: boolean };
 export type Node = Stage | "queue" | "done";
 export type Pulse = { lane: string; from: Node; to: Node; at: number };
+/** The screens of the view: the loop of the stages, the way of each PR, the lanes as rows. */
+export const SCREENS = ["flow", "pr", "lane"] as const;
+export type Screen = (typeof SCREENS)[number];
+
+/** Cells that a drawing leaves blank for a button, by the line and the column. */
+export type Slot = {
+  row: number;
+  col: number;
+  width: number;
+  key: "left" | "right" | "prev" | "next";
+};
+/** The cells of a button of one mark, as `h: ◀`, and of one with a word, as `k: prev`. */
+export const [MARK_WIDTH, WORD_WIDTH] = [4, 8];
+
 export type Scene = {
+  /** The units and PRs, which the graph screens are drawn from. */
+  table?: Table;
+  /** The screen to draw, the loop of the stages when none is named. */
+  screen?: Screen;
+  /** The place of the selected unit in the order of the units. */
+  selected?: number;
+  /** The columns of the graph that lie left of the view. */
+  pan?: number;
   view: View;
   cols: number;
   rows: number;

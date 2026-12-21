@@ -32,6 +32,10 @@ export function sceneOf(
 
   return {
     view,
+    table: source.table,
+    screen: panel.screen,
+    selected: panel.selected,
+    pan: panel.pan,
     cols,
     rows,
     frame,

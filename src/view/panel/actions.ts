@@ -8,6 +8,8 @@
 import { update } from "claude-code";
 import type { EngineInterface } from "claude-code";
 
+import { SCREENS } from "../draw/scene";
+import type { Screen } from "../draw/scene";
 import { startTicker, stop } from "./refresh";
 import { frameAtom, PANE, panel } from "./state";
 
@@ -37,5 +39,24 @@ export async function closeView($: EngineInterface) {
 
 export async function toggleAnimation($: EngineInterface) {
   panel.isAnimated = !panel.isAnimated;
+  await redraw($);
+}
+
+/** Shows the next screen: the loop, the PRs, the lanes. */
+export async function showScreen($: EngineInterface, screen?: Screen) {
+  const next = SCREENS[(SCREENS.indexOf(panel.screen) + 1) % SCREENS.length]!;
+  panel.screen = screen ?? next;
+  await redraw($);
+}
+
+/** Selects the unit a number of steps along the order of the units. */
+export async function select($: EngineInterface, step: number) {
+  panel.selected += step;
+  await redraw($);
+}
+
+/** Moves the lane graph a number of columns, not left of its first one. */
+export async function scroll($: EngineInterface, columns: number) {
+  panel.pan = Math.max(0, panel.pan + columns);
   await redraw($);
 }

@@ -8,7 +8,7 @@
 import { read } from "claude-code";
 import type { On } from "claude-code";
 
-import { draw, frameOf, headline } from "../draw/index";
+import { draw, frameOf, headline, slotsOf } from "../draw/index";
 import { USAGE } from "./commands";
 import { BUTTON_ROOM, drawing, topRow } from "./lines";
 import { stop } from "./refresh";
@@ -33,15 +33,15 @@ export function registerDrawing(on: On) {
 
     const room = height !== null && height !== Infinity ? height : e.props.scroll.bodyRows;
     const size = frameOf(e.props.bodyColumns, Math.max(20, room), panel.isSquare);
-    const lines = draw({
+    const scene = {
       ...sceneOf(source, view, size.cols, size.rows, frame),
       reserved: BUTTON_ROOM,
       note: `${e.props.bodyColumns}x${e.props.scroll.bodyRows}`,
-    });
+    };
 
     return (
       <Box flexDirection="column" paddingLeft={Math.floor((e.props.bodyColumns - size.cols) / 2)}>
-        {drawing($, { Box, Text, Button }, lines, size.cols)}
+        {drawing($, { Box, Text, Button }, draw(scene), size.cols, slotsOf(scene))}
       </Box>
     );
   });
@@ -60,12 +60,16 @@ export function registerDrawing(on: On) {
     }
     // the band is shared: leave rows for the other plugins and for the info line
     const rows = Math.max(8, Math.min(panel.height ?? BAND_ROWS, e.props.maxRows - 3));
-    const lines = draw({
+    const scene = {
       ...sceneOf(source, view, cols, rows, frame),
       reserved: BUTTON_ROOM,
       note: `${cols}x${e.props.maxRows}`,
-    });
+    };
 
-    return <Box flexDirection="column">{drawing($, { Box, Text, Button }, lines, cols)}</Box>;
+    return (
+      <Box flexDirection="column">
+        {drawing($, { Box, Text, Button }, draw(scene), cols, slotsOf(scene))}
+      </Box>
+    );
   });
 }

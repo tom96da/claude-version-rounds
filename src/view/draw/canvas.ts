@@ -13,6 +13,8 @@ export type Point = [number, number];
 
 export class Canvas {
   cells: Cell[][];
+  /** Nothing is put at or right of this column, to keep what stands there. */
+  clip = Infinity;
   constructor(
     readonly w: number,
     readonly h: number,
@@ -23,7 +25,7 @@ export class Canvas {
     const row = this.cells[y];
     if (!row) return x;
     for (const ch of text) {
-      if (x >= 0 && x < this.w) row[x] = { ch, color, bold };
+      if (x >= 0 && x < Math.min(this.w, this.clip)) row[x] = { ch, color, bold };
       x++;
     }
 
@@ -36,13 +38,14 @@ export class Canvas {
       this.put(x + w - 1, y + i, "│", color, bold);
     }
     this.put(x, y + h - 1, `╰${"─".repeat(w - 2)}╯`, color, bold);
-    this.put(
-      x + Math.max(2, Math.floor((w - title.length - 2) / 2)),
-      y,
-      ` ${title} `,
-      bold ? HOT : color,
-      true,
-    );
+    if (title)
+      this.put(
+        x + Math.max(2, Math.floor((w - title.length - 2) / 2)),
+        y,
+        ` ${title} `,
+        bold ? HOT : color,
+        true,
+      );
   }
   /** Draws a path of straight legs with an arrow head, and returns its cells in order. */
   path(points: Point[], color: string): Point[] {
