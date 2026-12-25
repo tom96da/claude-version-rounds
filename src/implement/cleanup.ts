@@ -75,6 +75,7 @@ export function removeCommands(names: string[], final: boolean) {
  * @param into - the branch git cherry compares with
  * @param final - whether this is the cleanup at the end of the run
  * @param held - the units that the PR branches hold
+ * @returns the lanes whose worktrees were removed; the others are looked at again by a later cleanup
  */
 export async function cleanupLanes(
   names: string[],
@@ -83,6 +84,11 @@ export async function cleanupLanes(
   held: ReadonlySet<string>,
 ) {
   const removable: string[] = [];
+  // a lane that is looked at again has the verdict of this look only
+  for (const l of names) {
+    const at = report.kept.findIndex((k) => (k as { name?: string }).name === l);
+    if (at >= 0) report.kept.splice(at, 1);
+  }
   if (names.length) {
     const g = await runStep(
       "cleanup evidence",
@@ -119,7 +125,7 @@ export async function cleanupLanes(
       else removable.push(l);
     }
   }
-  if (!removable.length && !final) return;
+  if (!removable.length && !final) return removable;
   const c = await runStep(
     "cleanup remove",
     "remove",
@@ -127,6 +133,8 @@ export async function cleanupLanes(
     { schema: CLEAN_SCHEMA, phase: "Cleanup" },
   );
   if (c) for (const k of c.kept) report.kept.push(k);
+
+  return removable;
 }
 /**
  * After each unit of every lane (failed and stopped ones too) and each PR stage of one lane,

@@ -3850,6 +3850,10 @@ function removeCommands(names, final) {
 }
 async function cleanupLanes(names, into, final, held) {
 	const removable = [];
+	for (const l of names) {
+		const at = report.kept.findIndex((k) => k.name === l);
+		if (at >= 0) report.kept.splice(at, 1);
+	}
 	if (names.length) {
 		const g = await runStep("cleanup evidence", "gather", {
 			repo: REPO,
@@ -3886,7 +3890,7 @@ async function cleanupLanes(names, into, final, held) {
 			else removable.push(l);
 		}
 	}
-	if (!removable.length && !final) return;
+	if (!removable.length && !final) return removable;
 	const c = await runStep("cleanup remove", "remove", {
 		repo: REPO,
 		commands: removeCommands(removable, final)
@@ -3895,6 +3899,7 @@ async function cleanupLanes(names, into, final, held) {
 		phase: "Cleanup"
 	});
 	if (c) for (const k of c.kept) report.kept.push(k);
+	return removable;
 }
 async function cleanStep(tag, unitId, lane, mode) {
 	const own = [...audits].filter((n) => unitId && n.startsWith(`audit-${unitId}-`));
@@ -4596,8 +4601,8 @@ async function integrate(pr, index) {
 	const idx = index;
 	const doneLanes = lanes.filter((l) => !ONE_LANE && l !== stageLane && !cleaned.has(l) && laneState[l] === "ended" && unitsOf(l).every((u) => records[u.id]) && !plan.units.some((v) => !records[v.id] && [...needClosure(v)].some((id) => unitById[id].lane === l)) && unitsOf(l).filter((u) => u.kind === "commit").every((u) => plan.prs.findIndex((p) => p.units.includes(u.id)) <= idx));
 	if (doneLanes.length) {
-		for (const l of doneLanes) cleaned.add(l);
-		await cleanupLanes(doneLanes, pr.branch, false, new Set(plan.prs.slice(0, idx + 1).flatMap((p) => p.units)));
+		const removed = await cleanupLanes(doneLanes, pr.branch, false, new Set(plan.prs.slice(0, idx + 1).flatMap((p) => p.units)));
+		for (const l of removed) cleaned.add(l);
 	}
 	prevBranch = pr.branch;
 	report.prs.push({

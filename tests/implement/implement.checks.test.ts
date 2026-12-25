@@ -191,6 +191,35 @@ describe("the cleanup of a lane whose commits differ from the PR branch", () => 
   });
 });
 
+describe("a lane that a PR stage kept", () => {
+  // the lane has uncommitted changes the first time it is looked at, and none after
+  const evidence = (): Rule => {
+    let seen = 0;
+    return {
+      on: /^cleanup evidence/,
+      reply: (c) => {
+        const lanes = stepJson(c).lanes as string[];
+        const first = lanes.includes("WD") && ++seen === 1;
+        return {
+          lanes: lanes.map((name) => ({
+            name,
+            status: first && name === "WD" ? " M a.rs" : "",
+            cherry: "- c1",
+            plus: [],
+          })),
+        };
+      },
+    };
+  };
+
+  test("is looked at again by the last cleanup, and goes when it is clean then", async () => {
+    const run = await runImplement({ rules: [evidence()] });
+    expectEveryImplementCheck(run);
+    expect(cleanupCommands(run).some((c) => c.endsWith("/wt/WD"))).toBe(true);
+    expect(run.out?.kept.some((k) => k.name === "WD")).toBe(false);
+  });
+});
+
 describe("a slower bench result", () => {
   test("before the change is measured and fixes nothing", async () => {
     const run = await runImplement({ rules: [bench((l) => (l.endsWith(" pre") ? 12 : 10))] });

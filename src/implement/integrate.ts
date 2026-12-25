@@ -1120,13 +1120,14 @@ export async function integrate(pr: Pr, index: number) {
         .every((u) => plan.prs.findIndex((p) => p.units.includes(u.id)) <= idx),
   );
   if (doneLanes.length) {
-    for (const l of doneLanes) cleaned.add(l);
-    await cleanupLanes(
+    // a lane that was kept is not cleaned: a later stage and the last cleanup look at it again
+    const removed = await cleanupLanes(
       doneLanes,
       pr.branch,
       false,
       new Set(plan.prs.slice(0, idx + 1).flatMap((p) => p.units)),
     );
+    for (const l of removed) cleaned.add(l);
   }
   prevBranch = pr.branch;
   report.prs.push({
