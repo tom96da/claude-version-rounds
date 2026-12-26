@@ -583,7 +583,13 @@ describe("a lane that would stop goes to the recovery role first", () => {
 
   test("makes a worktree again after it repaired what was in the way", async () => {
     const run = await runImplement({
-      rules: [{ on: /^worktree WA$/, nth: [1], reply: { ok: false, note: "the path is taken" } }],
+      rules: [
+        {
+          on: /^worktree WA( again)?$/,
+          nth: [1, 2],
+          reply: { ok: false, note: "the path is taken" },
+        },
+      ],
     });
     expectEveryImplementCheck(run);
     // a lane has no feedback copy of its own: the call is made for its first unit
@@ -591,10 +597,26 @@ describe("a lane that would stop goes to the recovery role first", () => {
     expect(stopped(run)).toEqual([]);
   });
 
+  test("makes a worktree a second time before it calls the recovery role", async () => {
+    const run = await runImplement({
+      rules: [
+        {
+          on: /^worktree WA( again)?$/,
+          nth: [1],
+          reply: { ok: false, note: "the network failed" },
+        },
+      ],
+    });
+    expectEveryImplementCheck(run);
+    expect(labels(run)).toContain("worktree WA again");
+    expect(callsOf(run, /^recover A-2 worktree-not-made$/)).toHaveLength(0);
+    expect(stopped(run)).toEqual([]);
+  });
+
   test("stops only that lane when the recovery of its worktree is stopped or refused", async () => {
     const run = await runImplement({
       rules: [
-        { on: /^worktree WA$/, reply: { ok: false, note: "the path is taken" } },
+        { on: /^worktree WA( again)?$/, reply: { ok: false, note: "the path is taken" } },
         { on: /^recover A-2 worktree-not-made$/, reply: recovered("A-2 is not needed") },
         { on: /^consult A-2/, reply: (c) => consultAnswer(c, { choice: "stop" }) },
       ],
@@ -602,7 +624,7 @@ describe("a lane that would stop goes to the recovery role first", () => {
     expect(run.out?.stoppedLanes.map((l) => l.lane)).toContain("WA");
     const refused = await runImplement({
       rules: [
-        { on: /^worktree WA$/, reply: { ok: false, note: "the path is taken" } },
+        { on: /^worktree WA( again)?$/, reply: { ok: false, note: "the path is taken" } },
         {
           on: /^guard recover A-2 worktree-not-made$/,
           reply: { ok: false, errors: ["main moved"] },
@@ -618,7 +640,7 @@ describe("a lane that would stop goes to the recovery role first", () => {
     const run = await runImplement({
       table: twoForkTable(),
       rules: [
-        { on: /^worktree L\+y$/, reply: { ok: false, note: "the path is taken" } },
+        { on: /^worktree L\+y( again)?$/, reply: { ok: false, note: "the path is taken" } },
         {
           on: /^guard recover L-3 worktree-not-made$/,
           reply: { ok: false, errors: ["the branch feature/y was made outside the run"] },
@@ -635,7 +657,13 @@ describe("a lane that would stop goes to the recovery role first", () => {
 
   test("works outside the checkout of the owner when it clears the way for a worktree", async () => {
     const run = await runImplement({
-      rules: [{ on: /^worktree WA$/, nth: [1], reply: { ok: false, note: "the path is taken" } }],
+      rules: [
+        {
+          on: /^worktree WA( again)?$/,
+          nth: [1, 2],
+          reply: { ok: false, note: "the path is taken" },
+        },
+      ],
     });
     const prompt = promptOf(run, "recover A-2 worktree-not-made");
     expect(prompt).toMatch(/^Work in the worktree \/tmp\//);

@@ -106,11 +106,12 @@ export const laneRuns: Promise<void>[] = [];
  *
  * @param lane - the lane or line
  * @param base - the commit the worktree starts at
+ * @param again - the word that a second try puts after the name
  * @returns the reply of the runner, or null when it gave none
  */
-export function makeWorktree(lane: string, base = BASE) {
+export function makeWorktree(lane: string, base = BASE, again = "") {
   return runStep(
-    `worktree ${lane}`,
+    `worktree ${lane}${again}`,
     "worktree",
     {
       repo: REPO,
@@ -131,7 +132,7 @@ export function makeWorktree(lane: string, base = BASE) {
   );
 }
 /**
- * Makes a worktree, with the recovery role clearing what is in the way when it fails.
+ * Makes a worktree, a second time when it fails, and then with the recovery role clearing what is in the way.
  *
  * @param lane - the lane
  * @param line - the lane or line the worktree is for
@@ -139,12 +140,15 @@ export function makeWorktree(lane: string, base = BASE) {
  * @returns the reply of the last try
  */
 export async function sureWorktree(lane: string, line: string, base = BASE) {
-  const make = async () => {
-    const w = await makeWorktree(line, base);
+  const make = async (again = "") => {
+    const w = await makeWorktree(line, base, again);
     return { ok: !!w?.ok, errors: w?.ok ? [] : [w?.note || "no answer"] };
   };
   const first = await make();
   if (first.ok) return first;
+  // the tool takes back what a failed setup left, so a second try starts clean: a network that failed may be back
+  const second = await make(" again");
+  if (second.ok) return second;
   // a lane has no feedback copy of its own: the first unit of the line stands for it
   const unit = unitsOf(lane).find((x) => lineOf(x) === line)?.id ?? line;
   await copyFor(unit, "Setup");
@@ -160,7 +164,7 @@ export async function sureWorktree(lane: string, line: string, base = BASE) {
       accepts: `the script makes the worktree and the branch again, so neither may be in the way (a worktree of that branch at that path is taken as it is).`,
     }),
     make,
-    first,
+    second,
   );
 }
 /**
