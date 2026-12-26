@@ -115,7 +115,7 @@ the default. Limits are whole numbers of at least 1.
 | `benchFrom` | | | ✓ | none | the bench app of an earlier version, copied when `<outDir>/bench` is missing |
 | `sharedFiles` | | | ✓ | none | paths that two units that can run at once both edit |
 
-Whatever `maxAskRounds` is, an implementer that asks three times in a row without a new change, or
+Whatever `maxAskRounds` is, an implementer or a fixer that asks three times in a row without a new change (a fixer: the same question), or
 reports that it is blocked or built nothing, goes to the decision agent.
 
 ## Resuming
@@ -130,7 +130,7 @@ journals and the lane branches (the skill describes the steps). The keys go into
 | `covered` | `{line: [unit]}` | units of other lanes that a line holds already, so they are not integrated again |
 | `joined` | `[line]` | fork lines whose commits are on their lane already, so they are not joined again |
 | `madeLines` | `[line]` | fork lines that exist, so the last cleanup removes them |
-| `baseOf` | `{lane: sha}` | the commit a rebased lane sits on, which its history is checked from |
+| `baseOf` | `{line: sha}` | the commit a rebased lane sits on, which its history is checked from; a fork line with no commit of its own sits on its head, which holds what it picked |
 
 A line is a lane, or `<lane>+<branch>` for a fork branch. `sha` and `subject` are those of the lane
 now. The commit of a unit is found by its `Round-Unit` trailer; one without it by its subject, or,

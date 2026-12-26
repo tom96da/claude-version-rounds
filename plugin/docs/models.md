@@ -39,7 +39,7 @@ input can be chosen.
 | `recovery` | Sonnet; Opus when it is called again for the same unit or stage, and for a second try to save edits. Putting saved edits back, leaving out a part and taking out a red test stay on Sonnet |
 | `runner` (commands, git reads, records) | Haiku |
 
-The watch of the usage limits runs on Haiku in both rounds.
+The watch of the usage limits is a runner in both rounds, answered like the others.
 
 ## Runners without a model
 

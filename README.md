@@ -11,6 +11,8 @@ project in rounds of agents, run by the Workflow tool.
   checks, and reviews each pull request and the whole version. It pushes nothing.
 - **Round view** (`/version-rounds:view`): a live state diagram of an implementation round, above the prompt or in a pane
   ([how to use it](plugin/docs/view.md)). It only reads the run's journal.
+- **Tools** ([what each does](plugin/docs/tools.md)): the commands of a round run in runners, which a mod of the plugin answers
+  without a model; it needs a Claude Code version that runs mods.
 
 ## Install
 
