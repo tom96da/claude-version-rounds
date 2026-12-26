@@ -858,6 +858,7 @@ function feedbackOf(key) {
 	if (!key) throw new Error("no feedback copy is named for this agent");
 	return `${place.dir}/feedback/${key}.md`;
 }
+const COPY_TRIES = 3;
 const COPY_SCHEMA = {
 	type: "object",
 	properties: {
@@ -868,7 +869,8 @@ const COPY_SCHEMA = {
 };
 async function copyFor(key, phase) {
 	const to = feedbackOf(key);
-	const r = await oneFile(() => runStep(`feedback ${key}`, "copy", {
+	let r = null;
+	for (let attempt = 0; attempt < COPY_TRIES && !r?.ok; attempt++) r = await oneFile(() => runStep(`feedback ${key}${attempt ? ` again ${attempt}` : ""}`, "copy", {
 		from: `${place.dir}/FEEDBACK.md`,
 		to
 	}, {

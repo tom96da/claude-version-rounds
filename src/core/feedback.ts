@@ -33,6 +33,9 @@ export function feedbackOf(key: string | undefined) {
   return `${place.dir}/feedback/${key}.md`;
 }
 
+/** How many times a copy is tried. */
+const COPY_TRIES = 3;
+
 /** The reply of the runner that makes a feedback copy. */
 const COPY_SCHEMA = {
   type: "object",
@@ -51,14 +54,17 @@ const COPY_SCHEMA = {
  */
 export async function copyFor(key: string, phase: string) {
   const to = feedbackOf(key);
-  const r = await oneFile(() =>
-    runStep(
-      `feedback ${key}`,
-      "copy",
-      { from: `${place.dir}/FEEDBACK.md`, to },
-      { schema: COPY_SCHEMA, phase },
-    ),
-  );
+  let r: { ok: boolean; note: string } | null = null;
+  // a copy that did not run, as a refusal of the auto mode classifier, is made again
+  for (let attempt = 0; attempt < COPY_TRIES && !r?.ok; attempt++)
+    r = await oneFile(() =>
+      runStep(
+        `feedback ${key}${attempt ? ` again ${attempt}` : ""}`,
+        "copy",
+        { from: `${place.dir}/FEEDBACK.md`, to },
+        { schema: COPY_SCHEMA, phase },
+      ),
+    );
   if (!r || !r.ok)
     feedbackFailures.push({
       key,

@@ -68,7 +68,7 @@ describe("the reading check of the implementer of A-1", () => {
 
 test("a feedback copy that cannot be made is reported in feedbackFailures only", async () => {
   const run = await runImplement({
-    rules: [{ on: /^feedback A-1$/, reply: { ok: false, note: "No space left on device" } }],
+    rules: [{ on: /^feedback A-1\b/, reply: { ok: false, note: "No space left on device" } }],
   });
   expectEveryImplementCheck(run);
   expect(run.out?.feedbackFailures?.some((f) => f.key === "A-1" && /No space/.test(f.reason))).toBe(

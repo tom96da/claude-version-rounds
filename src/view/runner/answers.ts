@@ -32,12 +32,16 @@ export function commandOf(prompt: string) {
  * saved whole in a file.
  *
  * @param ran - the result of the tool call
- * @returns the text, or the file that holds it, or undefined when a part is cut off for good
+ * @returns the text, or the file that holds it, or undefined when a part is cut off for good or the call was refused
  */
 export function outputOf(ran: {
   text?: unknown;
   result?: unknown;
+  isError?: unknown;
+  deny?: unknown;
 }): { text: string } | { file: string } | undefined {
+  // a refused call has the refusal for its text: the model, which sees it, may ask again
+  if (ran.isError || ran.deny) return undefined;
   const file = (ran.result as { persistedOutputPath?: string } | undefined)?.persistedOutputPath;
   if (file) return { file };
   const { text } = ran;

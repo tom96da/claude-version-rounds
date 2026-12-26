@@ -69,4 +69,10 @@ describe("what a command printed, from the result of the Bash tool", () => {
     expect(outputOf({ text: "a\n... [1234 lines truncated] ...\nb" })).toBeUndefined();
     expect(outputOf({})).toBeUndefined();
   });
+
+  test("nothing when the call was refused, whose text is the refusal and no output", () => {
+    const refusal = "The server-side auto mode classifier gave no verdict for Bash";
+    expect(outputOf({ text: refusal, isError: true })).toBeUndefined();
+    expect(outputOf({ deny: refusal } as never)).toBeUndefined();
+  });
 });

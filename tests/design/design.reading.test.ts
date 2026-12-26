@@ -72,9 +72,25 @@ test("a failed reading check of the decision agent is recorded for its design", 
   expect(design(run, "B")?.readFailures?.map((f) => f.label)).toEqual(["decide B 1"]);
 });
 
+test("a feedback copy that failed is made again, and is no failure once it is made", async () => {
+  let tries = 0;
+  const run = await runDesign({
+    rules: [
+      {
+        on: /^feedback A\b/,
+        reply: () => (++tries < 3 ? { ok: false, note: "notRun" } : { ok: true, note: "" }),
+      },
+    ],
+  });
+  expectEveryDesignCheck(run);
+  // the copy is made at each round too, so the third try is the least that happened
+  expect(tries).toBeGreaterThanOrEqual(3);
+  expect(run.out?.feedbackFailures?.some((f) => f.key === "A")).toBe(false);
+});
+
 test("a feedback copy that cannot be made is reported", async () => {
   const run = await runDesign({
-    rules: [{ on: /^feedback A$/, reply: { ok: false, note: "No space left on device" } }],
+    rules: [{ on: /^feedback A\b/, reply: { ok: false, note: "No space left on device" } }],
   });
   expectEveryDesignCheck(run);
   expect(run.out?.feedbackFailures?.some((f) => f.key === "A" && /No space/.test(f.reason))).toBe(
