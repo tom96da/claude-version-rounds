@@ -21,6 +21,10 @@ with a units table when one is given.
 `/version-rounds:view auto on` opens the view by itself when a round of the plugin starts; `auto off` ends that. The setting stays
 across sessions, and the command works without a file whichever it is.
 
+A round is found by the copy of its script that the engine keeps beside its journal, so a workflow that was started from a script
+file (`scriptPath`) is not found. The skills of the plugin start a round by its name, which keeps the copy. The view opens after the
+first agents have their records, a little after the round starts.
+
 ## Commands
 
 | Command | Effect |
@@ -52,6 +56,12 @@ what it needs and what it unblocks. Where the graph is wider than the view, `◀
 on the side that has columns out of the view.
 
 The `pr` screen takes more rows as the view has them: one row for each PR, a second one with its units, a blank one, or a box.
+
+## Runners and the permission modes
+
+The mod runs the command of a runner itself, with no model request. In auto mode the call is let through when it is the command of the
+runner's own prompt, as it is; any other call goes to the classifier. A call that is refused is left to the model of the runner, which
+asks again.
 
 ## Where it is drawn
 
