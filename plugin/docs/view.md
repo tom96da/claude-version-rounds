@@ -51,6 +51,8 @@ The button `view`, or `/version-rounds:view screen flow|pr|lane`, changes the sc
 | `pr` | a table or a box for each PR: the bar of its units, the stages it has passed, its units and what it waits for |
 | `lane` | a row for each lane and a column for each step of the links; every link is drawn, and those of the selected unit in colour |
 
+A fork line (`<lane>+<branch>`) stands to the right of the unit before the fork in its lane, with a link from it, since the round starts the line there.
+
 On the lane screen `prev` (`k`) and `next` (`j`) stand on the row under the PRs and select a unit: the line under the graph says
 what it needs and what it unblocks. Where the graph is wider than the view, `◀` (`h`) and `▶` (`l`) stand at the sides of its frame,
 on the side that has columns out of the view.

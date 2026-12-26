@@ -7,13 +7,17 @@
 
 import type { Table, Unit } from "../../round/types";
 
-/** The units that each unit follows: the one before it in its line and those it needs. */
+/**
+ * The units that each unit follows: the one before it in its line and those it needs. A fork line
+ * (`<lane>+<branch>`) starts at the unit before the fork in its lane, as the round starts it.
+ */
 function follows(units: Unit[]) {
   const last = new Map<string, string>();
 
   return new Map(
     units.map((u) => {
-      const before = last.get(u.lane);
+      const parent = u.lane.includes("+") ? u.lane.slice(0, u.lane.indexOf("+")) : undefined;
+      const before = last.get(u.lane) ?? (parent ? last.get(parent) : undefined);
       last.set(u.lane, u.id);
 
       return [u.id, [...new Set([...(before ? [before] : []), ...u.needs])]];

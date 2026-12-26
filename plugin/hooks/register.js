@@ -1845,7 +1845,8 @@ function drawGrid(c, g, units, links, strokeOf, looks, x, y) {
 function follows(units) {
 	const last = /* @__PURE__ */ new Map();
 	return new Map(units.map((u) => {
-		const before = last.get(u.lane);
+		const parent = u.lane.includes("+") ? u.lane.slice(0, u.lane.indexOf("+")) : void 0;
+		const before = last.get(u.lane) ?? (parent ? last.get(parent) : void 0);
 		last.set(u.lane, u.id);
 		return [u.id, [.../* @__PURE__ */ new Set([...before ? [before] : [], ...u.needs])]];
 	}));

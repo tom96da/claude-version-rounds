@@ -10,7 +10,7 @@ import { draw, slotsOf } from "../../src/view/draw/index.ts";
 import type { Scene } from "../../src/view/draw/scene.ts";
 import { derive } from "../../src/view/round/derive.ts";
 import { parseJournal } from "../../src/view/round/journal.ts";
-import type { Table } from "../../src/view/round/types.ts";
+import type { Table, Unit } from "../../src/view/round/types.ts";
 
 const unit = (id: string, lane: string, needs: string[] = []) => ({ id, lane, needs, title: id });
 const table: Table = {
@@ -319,5 +319,28 @@ describe("the buttons that move the lane graph", () => {
     for (const slot of at({ pan: 3 }))
       expect(rows[slot.row]!.slice(slot.col, slot.col + slot.width).trim()).toBe("");
     for (const line of rows.filter((l) => l.startsWith("│"))) expect(line[99]).toBe("│");
+  });
+});
+
+describe("a fork line of a lane", () => {
+  const fork: Unit[] = [
+    unit("A-1", "WA"),
+    unit("A-2", "WA", ["A-1"]),
+    unit("A-3", "WA", ["A-2"]),
+    unit("A-6", "WA+keys"),
+    unit("A-7", "WA+keys", ["A-6"]),
+    unit("A-8", "WA", ["A-3", "A-7"]),
+  ];
+
+  test("starts after the unit before the fork in its lane, as the round starts it", () => {
+    const needs = directNeeds(fork);
+    expect(needs.get("A-6")).toEqual(["A-3"]);
+    const columns = columnsOf(fork, needs);
+    expect(columns.get("A-6")).toBe(columns.get("A-3")! + 1);
+    expect(columns.get("A-7")).toBe(columns.get("A-6")! + 1);
+  });
+
+  test("is joined through its last unit, which brings the unit before the fork", () => {
+    expect(directNeeds(fork).get("A-8")).toEqual(["A-7"]);
   });
 });

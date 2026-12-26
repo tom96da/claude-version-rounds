@@ -1009,11 +1009,15 @@ const BENCH_CPUS = P.benchCpus;
 const REST_CPUS = P.restCpus;
 const PINNED = ![input.benchAlone, P.benchAlone].find((v) => typeof v === "boolean");
 const sharedFiles = input.sharedFiles || [];
-const TRAILER = {
-	sonnet: "Claude Sonnet 5.5",
+const MODEL_NAMES = {
+	sonnet: "Claude Sonnet 5.6",
 	haiku: "Claude Haiku 5.5",
-	opus: "Claude Opus 5.5",
+	opus: "Claude Opus 5.6",
 	fable: "Claude Fable 5.2"
+};
+const TRAILER = {
+	...MODEL_NAMES,
+	...Object.fromEntries(Object.entries(P.modelNames ?? {}).filter((entry) => typeof entry[1] === "string" && entry[1] !== ""))
 };
 const EXPECTED_STEPS = P.checkSteps;
 function ENV(target) {
@@ -5834,8 +5838,8 @@ const rewinds = {};
 const refusedRewinds = [];
 const unitSlot = limit(MAX_UNITS);
 const laneRuns = [];
-function makeWorktree(lane, base = BASE) {
-	return runStep(`worktree ${lane}`, "worktree", {
+function makeWorktree(lane, base = BASE, again = "") {
+	return runStep(`worktree ${lane}${again}`, "worktree", {
 		repo: REPO,
 		wt: wtOf(lane),
 		branch: `lane/${input.version}/${lane}`,
@@ -5856,8 +5860,8 @@ function makeWorktree(lane, base = BASE) {
 	});
 }
 async function sureWorktree(lane, line, base = BASE) {
-	const make = async () => {
-		const w = await makeWorktree(line, base);
+	const make = async (again = "") => {
+		const w = await makeWorktree(line, base, again);
 		return {
 			ok: !!w?.ok,
 			errors: w?.ok ? [] : [w?.note || "no answer"]
@@ -5865,6 +5869,8 @@ async function sureWorktree(lane, line, base = BASE) {
 	};
 	const first = await make();
 	if (first.ok) return first;
+	const second = await make(" again");
+	if (second.ok) return second;
 	const unit = unitsOf(lane).find((x) => lineOf(x) === line)?.id ?? line;
 	await copyFor(unit, "Setup");
 	return repairStage((errors) => ({
@@ -5875,7 +5881,7 @@ async function sureWorktree(lane, line, base = BASE) {
 		phase: "Setup",
 		what: `the worktree ${wtOf(line)} of the branch lane/${input.version}/${line} at ${base} could not be made: ${errors.join("; ")}. The repository is ${REPO}: run git there as git -C ${REPO} worktree ..., and change nothing in its checkout (its files, its HEAD, its branches). Remove what is in the way`,
 		accepts: `the script makes the worktree and the branch again, so neither may be in the way (a worktree of that branch at that path is taken as it is).`
-	}), make, first);
+	}), make, second);
 }
 function nextUnit(lane) {
 	return unitsOf(lane).find((x) => !taken.has(x.id));
