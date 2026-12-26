@@ -126,6 +126,8 @@ export interface ImplementProject {
   base?: string;
   /** The trailer that names the model of a commit, `{model}` for its name; Co-Authored-By when absent. */
   trailer?: string;
+  /** The names that the trailer gives to the models, by `sonnet`, `opus`, `haiku` and `fable`; the plugin's when absent. */
+  modelNames?: Partial<Record<"sonnet" | "opus" | "haiku" | "fable", string>>;
   /** The names (with `*`) of the branches that no agent may move; main, release/* and develop when absent. */
   protectedBranches?: string[];
   /** The free disk below which a lane stops, in GB, unless the input sets it. */

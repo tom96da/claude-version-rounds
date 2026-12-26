@@ -374,7 +374,17 @@ describe("a batch of units that one implementer builds in a row", () => {
     expect(prompt).toContain("a batch of 3 commits that you build one after the other");
     expect(prompt.indexOf('"unit":"L-1"')).toBeLessThan(prompt.indexOf('"unit":"L-2"'));
     expect(prompt).toMatch(/unit-commit\.mjs commit \S+ <<'UNIT_JSON'/);
-    expect(prompt).toContain("Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>");
+    expect(prompt).toContain("Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>");
+  });
+
+  test("names the model of the trailer as the project file says, and as the plugin does for the rest", async () => {
+    const run = await runImplement({
+      table: batchTable(),
+      project: { modelNames: { sonnet: "Claude Sonnet 6.0", opus: 7 } },
+    });
+    const prompt = promptOf(run, "impl L-1");
+    expect(prompt).toContain("Co-Authored-By: Claude Sonnet 6.0 <noreply@anthropic.com>");
+    expect(prompt).not.toContain("Sonnet 5.6");
   });
 
   test("goes to the decision agent, without a plan change among the choices, when the commits are not as planned", async () => {
@@ -425,7 +435,7 @@ describe("the commit of a unit", () => {
       message: "feat(a): the first thing\n\n- one",
       changed: ["p/a.rs"],
       outside: ["docs/n.md"],
-      trailers: ["Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"],
+      trailers: ["Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>"],
     });
     expect(labels(run)).not.toContain("commit A-1 by agent");
     // the paths declared outside the files of the unit are reported as deviations

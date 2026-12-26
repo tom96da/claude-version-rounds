@@ -200,12 +200,21 @@ export const REST_CPUS = P.restCpus;
 export const PINNED = ![args.benchAlone, P.benchAlone].find((v) => typeof v === "boolean");
 /** The files that two units that can run at the same time edit. */
 export const sharedFiles = args.sharedFiles || [];
-/** The model that wrote a commit is named in its trailer. */
-export const TRAILER: Record<string, string> = {
-  sonnet: "Claude Sonnet 5.5",
+/** The names that the plugin gives to the models, by the word that a role names its model with. */
+const MODEL_NAMES: Record<string, string> = {
+  sonnet: "Claude Sonnet 5.6",
   haiku: "Claude Haiku 5.5",
-  opus: "Claude Opus 5.5",
+  opus: "Claude Opus 5.6",
   fable: "Claude Fable 5.2",
+};
+/** The model that wrote a commit is named in its trailer: the project's `modelNames` over the plugin's. */
+export const TRAILER: Record<string, string> = {
+  ...MODEL_NAMES,
+  ...Object.fromEntries(
+    Object.entries(P.modelNames ?? {}).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "",
+    ),
+  ),
 };
 /** The steps of the project's checks. A step that the summary lacks counts as failed. */
 export const EXPECTED_STEPS = P.checkSteps;

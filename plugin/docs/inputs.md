@@ -98,7 +98,8 @@ the default. Limits are whole numbers of at least 1.
 | `usageWeekThreshold` | ✓ | ✓ | ✓ | 95 | % of the week at which the round ends as `stopped`; 0 for none |
 | `maxLanes`, `maxUnits`, `maxHeavy` | ✓ | | ✓ | 4 | lanes in progress, units running, heavy jobs at once |
 | `base` | ✓ | | ✓ | `main` | the branch the lanes start from |
-| `trailer` | ✓ | | | `Co-Authored-By: {model} <noreply@anthropic.com>` | the trailer that names the model of a commit; `{model}` is its name (for example Claude Sonnet 5.5) |
+| `trailer` | ✓ | | | `Co-Authored-By: {model} <noreply@anthropic.com>` | the trailer that names the model of a commit; `{model}` is its name (for example Claude Sonnet 5.6) |
+| `modelNames` | ✓ | | | `sonnet` Claude Sonnet 5.6, `opus` Claude Opus 5.6, `haiku` Claude Haiku 5.5, `fable` Claude Fable 5.2 | the names that `{model}` takes, by the word `sonnet`, `opus`, `haiku` or `fable`; a word that is left out keeps the plugin's name, so a new version of a model is a line in the project file |
 | `protectedBranches` | ✓ | | | `main`, `release/*`, `develop` | branches that no agent may move (`*` matches any text); the base of the run is always protected. The guard stops a lane that moves one of them, or the branches of the run, locally or on `origin`. Other branches are the user's own work and are not watched |
 | `minFreeGB` | ✓ | | ✓ | none | free disk below which a lane stops after a clean; unset, it is only logged |
 | `cleanTarget` | ✓ | | ✓ | `regenerable` | what a clean removes: `regenerable`, `all` or `none` |

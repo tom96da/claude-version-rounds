@@ -123,7 +123,7 @@ function gitRules(ctx: ImplementContext, opts: GitOptions = {}): Rule[] {
               unit: m.id,
               parent: await lane.git("git rev-parse HEAD", cwd),
               message: `${m.title}\n\n- builds ${m.id}`,
-              trailers: ["Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"],
+              trailers: ["Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>"],
               changed: m.files,
               outside: [],
             };
@@ -628,7 +628,7 @@ test("the commit of a unit is made by the tool from the message of the implement
   const messages = await lane.git("git log --format=%B main..feature/m-p3");
   expect(messages).toContain("refactor(node): step 1");
   expect(
-    messages.match(/Co-Authored-By: Claude Sonnet 5\.5 <noreply@anthropic\.com>/g),
+    messages.match(/Co-Authored-By: Claude Sonnet 5\.6 <noreply@anthropic\.com>/g),
   ).toHaveLength(Number(await lane.git("git rev-list --count main..feature/m-p3")));
 });
 
@@ -655,7 +655,7 @@ test("a batch is built by one implementer that makes each commit with the tool, 
     "refactor(node): step 3",
   ]);
   const bodies = await lane.git("git log --format=%B main..feature/m-p2");
-  expect(bodies.match(/Co-Authored-By: Claude Sonnet 5\.5/g)).toHaveLength(5);
+  expect(bodies.match(/Co-Authored-By: Claude Sonnet 5\.6/g)).toHaveLength(5);
   // the units after the batch start on its last commit
   expect(await lane.anc("feature/m-p1", "feature/m-p2")).toBe(true);
 });
