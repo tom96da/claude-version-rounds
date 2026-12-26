@@ -38,6 +38,31 @@ those of the plan.
 a unit or a stage), a status (active or applied) and the instruction; a later entry wins. It is
 copied at the start of each design round, unit and PR stage, so an entry applies from the next one.
 
+### The form of an entry
+
+An entry is a heading with a date and the matter, then a list of fields, each a name and a colon:
+
+```
+## 2026-12-11: a failed check is run again once
+
+- Owner's words: 「失敗したチェックは1回だけやり直して」
+- Scope: all units
+- Status: active
+- Remark: a failed check is run again once, and only then goes to the decision agent;
+  do not run it a third time.
+```
+
+| Field | Holds |
+| --- | --- |
+| heading | the date, a colon and the matter, so that a later entry can name it |
+| `Owner's words` | optional: what the user said, in the user's language, when the words are the instruction; a short note says what a name or a number in them stands for |
+| `Scope` | `all`, a design, a unit, a stage, or what the entry applies to in words |
+| `Status` | `active` while it applies, `applied` once it is done |
+| `Remark` | the instruction, clear alone |
+
+An entry in one paragraph that holds the same things (the date, the scope, the instruction and
+`Status: active`) is read the same way; the form above is the one to write.
+
 ### Writing an entry
 
 An agent that never saw the conversation reads the entry, so the entry must be clear alone.
