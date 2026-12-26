@@ -15,11 +15,12 @@ const spinner = (s: Scene) => (s.isAnimated ? SPIN[s.frame % SPIN.length]! : "â—
 
 /** The decisions and recoveries under way, one line each. */
 function sideTracks(c: Canvas, s: Scene, from: number, colorOf: ColorOf) {
-  const { view } = s;
+  const sides = s.designs ? s.designs.sides : s.view.sides;
   const spin = spinner(s);
   let sy = from;
-  for (const kind of ["decide", "recover"] as const) {
-    const items = view.sides.filter((x) => x.kind === kind);
+  // a design round has no recovery role
+  for (const kind of s.designs ? (["decide"] as const) : (["decide", "recover"] as const)) {
+    const items = sides.filter((x) => x.kind === kind);
     const name = kind === "decide" ? "DECIDE  " : "RECOVERY";
     let x = c.put(
       1,
@@ -60,6 +61,7 @@ function prStage(c: Canvas, s: Scene, sy: number) {
 /** Draws the lines from a row on, and returns the row of the last one. */
 export function footer(c: Canvas, s: Scene, from: number, colorOf: ColorOf) {
   const sy = sideTracks(c, s, from, colorOf);
+  if (s.designs) return sy - 1;
   prStage(c, s, sy);
 
   return sy;

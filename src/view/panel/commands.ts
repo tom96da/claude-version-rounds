@@ -5,20 +5,20 @@
 
 /** The command of the view: its words, and what each does. */
 
-import { update } from "claude-code";
 import type { EngineInterface, On } from "claude-code";
 
 import { SCREENS } from "../draw/scene";
 import { closeView, redraw, showCompact, showScreen } from "./actions";
-import { refresh, startTicker } from "./refresh";
-import { demoSource, runSource } from "./source";
-import { frameAtom, PANE, panel, reset } from "./state";
+import { setAuto } from "./auto";
+import { openView } from "./open";
+import { demoSource, detectSource, runSource } from "./source";
+import { PANE, panel } from "./state";
 
 /** The skill of the plugin whose run the mod answers, so the command has the name of its others. */
 const COMMAND = "version-rounds:view";
 
 export const USAGE =
-  "Usage: /version-rounds:view <units.json or impl-args.json> [journal.jsonl] | /version-rounds:view demo [units.json] | /version-rounds:view anim on|off | /version-rounds:view shape square|full | /version-rounds:view height <rows>|full | /version-rounds:view place band|pane | /version-rounds:view compact [off] | /version-rounds:view screen [flow|pr|lane] | /version-rounds:view off";
+  "Usage: /version-rounds:view [units.json or impl-args.json or wf_id] [journal.jsonl] | /version-rounds:view demo [units.json] | /version-rounds:view anim on|off | /version-rounds:view shape square|full | /version-rounds:view height <rows>|full | /version-rounds:view place band|pane | /version-rounds:view compact [off] | /version-rounds:view screen [flow|pr|lane] | /version-rounds:view auto on|off | /version-rounds:view off";
 
 async function animate(value: string | undefined) {
   panel.isAnimated = value !== "off";
@@ -83,20 +83,6 @@ async function off($: EngineInterface) {
   return "The view is closed.";
 }
 
-/** Opens the pane of the view, as high as was asked for. */
-async function openPane($: EngineInterface) {
-  const { height } = panel;
-  await $.ui.open({
-    id: PANE,
-    title: "Round",
-    focus: true,
-    closeOnEscape: true,
-    ...(height !== null && height !== Infinity
-      ? { rows: height, columns: height * 2 }
-      : { placement: "full" as const }),
-  });
-}
-
 /**
  * Watches a round, a made-up one for the word demo, or shows the one watched again.
  *
@@ -105,22 +91,23 @@ async function openPane($: EngineInterface) {
 async function watch($: EngineInterface, first?: string, second?: string) {
   try {
     if (first === "demo") panel.source = await demoSource($, second);
-    else if (first) {
+    else if (!first && !panel.source) {
+      const found = await detectSource($);
+      if ("error" in found) return `${found.error} ${USAGE}`;
+      panel.source = found.source;
+    } else if (first?.startsWith("wf_")) {
+      const found = await detectSource($, first);
+      if ("error" in found) return found.error;
+      panel.source = found.source;
+    } else if (first) {
       const source = await runSource($, first, second);
       if (!source) return `No workflow journal was found for this directory. ${USAGE}`;
       panel.source = source;
-    } else if (!panel.source) return USAGE;
+    }
   } catch (error) {
     return `Could not read the round: ${error instanceof Error ? error.message : String(error)}`;
   }
-  reset();
-  await refresh($, 0);
-  await update($, frameAtom, () => 0);
-  if (panel.place === "pane" && !panel.isCompact) await openPane($);
-  startTicker($);
-  const { journal } = panel.source!;
-
-  return journal ? `Watching ${journal}` : "Demo of a made-up round.";
+  return await openView($);
 }
 
 export function registerCommand(on: On) {
@@ -130,6 +117,8 @@ export function registerCommand(on: On) {
     switch (first) {
       case "anim":
         return { text: await animate(second) };
+      case "auto":
+        return { text: await setAuto($, second) };
       case "compact":
         return { text: await compact($, second) };
       case "place":

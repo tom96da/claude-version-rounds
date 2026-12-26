@@ -4,12 +4,14 @@
  */
 
 import { Canvas } from "./canvas";
+import { designHeader } from "./design/header";
 import { FRESH_FRAMES } from "./scene";
 import type { Scene } from "./scene";
 import { BUSY, EDGE, HALF, HOT, MUTED, OK } from "./theme";
 
 /** The first two lines: the version, the progress and the time, then the PRs. */
 export function header(c: Canvas, s: Scene) {
+  if (s.designs) return designHeader(c, s);
   let x = c.put(1, 0, `${s.view.version}  IMPLEMENT  `, HOT, true);
   x = progressBar(c, s, x);
   x = c.put(x, 0, `  ${s.view.done.length}/${s.view.total} units`, HOT, true);

@@ -11,6 +11,7 @@
 
 import type { On } from "claude-code";
 
+import { tryOpen } from "../panel/auto";
 import { commandOf, nextUse, outputOf } from "./answers";
 
 type Runner = { command: string; output?: { text: string } };
@@ -25,6 +26,9 @@ export function registerRunners(on: On) {
     const spawned = await next(e);
     const agentId = (spawned as { agentId?: string }).agentId;
     if (command !== undefined && !isOff && agentId) runners.set(agentId, { command });
+
+    // each agent of a workflow is a chance to find the round: its first files come a little late
+    if (e.workflow) await tryOpen($);
 
     return spawned;
   });

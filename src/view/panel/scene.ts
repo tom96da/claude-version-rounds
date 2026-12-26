@@ -30,6 +30,22 @@ export function sceneOf(
 ): Scene {
   const { now, isAnimated, pulses, fresh, since } = panel;
 
+  if (source.kind === "design")
+    return {
+      view,
+      designs: panel.designView ?? undefined,
+      screen: panel.screen,
+      cols,
+      rows,
+      frame,
+      isAnimated,
+      elapsed: clockText(now - source.startedAt),
+      pulses,
+      fresh,
+      age: new Map(),
+      titles: new Map(),
+    };
+
   return {
     view,
     table: source.table,

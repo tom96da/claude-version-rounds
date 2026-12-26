@@ -8,6 +8,7 @@
 import { atom } from "claude-code";
 
 import type { Pulse, Screen } from "../draw/scene";
+import type { DesignTable, DesignView } from "../round/design";
 import type { Tail } from "../round/journal";
 import type { Table, View } from "../round/types";
 import type { Frame } from "../types/index.d.ts";
@@ -19,13 +20,38 @@ export const PANE = "round";
 export const frameAtom = atom({ plugin: "version-rounds", key: "frame" } as const, 0 as Frame);
 
 /** What is watched: a round with its journal, or a made-up one when it has none. */
-export type Source = { table: Table; journal: string | null; startedAt: number };
+export type Source = (
+  | { kind: "implement"; table: Table }
+  | { kind: "design"; designs: DesignTable }
+) & {
+  /** The journal of the run, or null for a made-up round. */
+  journal: string | null;
+  startedAt: number;
+  runId?: string;
+};
+
+/** What a view shows before the first reading, and for a design round, which has no units. */
+export const EMPTY_VIEW: View = {
+  version: "",
+  total: 0,
+  done: [],
+  tokens: [],
+  queue: [],
+  waiting: [],
+  doneByLane: [],
+  sides: [],
+  prs: [],
+};
 
 type Panel = {
   source: Source | null;
   /** What was read of the journal of the source. */
   tail: Tail;
   view: View | null;
+  /** What a design round does; its `view` is the empty one. */
+  designView: DesignView | null;
+  /** Whether a round of the plugin is opened as it starts. */
+  auto: boolean;
   ticker: { cancel: () => void } | null;
   ticks: number;
   now: number;
@@ -53,6 +79,8 @@ export const panel: Panel = {
   source: null,
   tail: { offset: 0, rows: [] },
   view: null,
+  designView: null,
+  auto: false,
   ticker: null,
   ticks: 0,
   now: 0,
@@ -72,6 +100,8 @@ export const panel: Panel = {
 /** Forgets what was seen of the source before. */
 export function reset() {
   panel.view = null;
+  panel.designView = null;
+  panel.screen = "flow";
   panel.tail = { offset: 0, rows: [] };
   panel.ticks = 0;
   panel.pulses = [];

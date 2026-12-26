@@ -6,6 +6,9 @@
 /** Draws the round: the diagram, a list where it has no room, or its first line alone. */
 
 import { Canvas } from "./canvas";
+import { designColors } from "./design/colors";
+import { designFlow } from "./design/flow";
+import { designTable } from "./design/table";
 import { diagram } from "./diagram";
 import { graph, graphSlots } from "./graph/index";
 import { header } from "./header";
@@ -24,6 +27,11 @@ export function headline(s: Scene): Run[] {
 
 /** A terminal too small for the diagram gets one line for each lane. */
 export function draw(s: Scene): Run[][] {
+  if (s.designs && s.cols >= 90) {
+    const designColor = designColors(s);
+
+    return s.screen === "designs" ? designTable(s, designColor) : designFlow(s, designColor);
+  }
   const colorOf = laneColors(s);
 
   // these screens scroll where they are higher than the view, so they need the width only

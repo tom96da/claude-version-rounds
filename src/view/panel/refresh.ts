@@ -12,9 +12,10 @@ import { FRESH_FRAMES, PULSE_FRAMES } from "../draw/scene";
 import type { Node } from "../draw/scene";
 import { demoJournal } from "../round/demo";
 import { derive } from "../round/derive";
+import { deriveDesign } from "../round/design";
 import { readTail } from "../round/journal";
-import type { View } from "../round/types";
-import { frameAtom, panel } from "./state";
+import type { Table, View } from "../round/types";
+import { EMPTY_VIEW, frameAtom, panel } from "./state";
 import type { Source } from "./state";
 
 const TICK_MS = 150;
@@ -28,7 +29,10 @@ export function stop() {
 /** The rows of the journal as it stands, or null when it cannot be read. */
 async function rowsOf($: EngineInterface, source: Source) {
   const path = source.journal;
-  if (!path) return demoJournal(source.table, Math.floor(panel.ticks / 4) + 3);
+  if (!path)
+    return source.kind === "implement"
+      ? demoJournal(source.table, Math.floor(panel.ticks / 4) + 3)
+      : [];
   try {
     await readTail((offset, length) => $.fs.read(path, { offset, length }), panel.tail);
   } catch {
@@ -39,7 +43,7 @@ async function rowsOf($: EngineInterface, source: Source) {
 }
 
 /** Starts the movements of the lanes that changed their state and of the units just finished. */
-function noteMoves(source: Source, before: View, next: View, frame: number) {
+function noteMoves(table: Table, before: View, next: View, frame: number) {
   const was = new Map(before.tokens.map((t) => [t.lane, t]));
   for (const t of next.tokens) {
     const old = was.get(t.lane);
@@ -49,7 +53,7 @@ function noteMoves(source: Source, before: View, next: View, frame: number) {
   for (const id of next.done)
     if (!before.done.includes(id)) {
       panel.fresh.set(id, frame);
-      const lane = source.table.units.find((u) => u.id === id)!.lane;
+      const lane = table.units.find((u) => u.id === id)!.lane;
       panel.pulses.push({ lane, from: "record", to: "done", at: frame });
     }
 }
@@ -69,9 +73,15 @@ export async function refresh($: EngineInterface, frame: number) {
   if (!source) return;
   const rows = await rowsOf($, source);
   if (!rows) return;
-  const next = derive(source.table, rows);
   panel.now = await $.clock.now();
-  if (panel.view) noteMoves(source, panel.view, next, frame);
+  if (source.kind === "design") {
+    panel.designView = deriveDesign(source.designs, rows);
+    panel.view = EMPTY_VIEW;
+
+    return;
+  }
+  const next = derive(source.table, rows);
+  if (panel.view) noteMoves(source.table, panel.view, next, frame);
   age(next, frame);
   panel.view = next;
 }

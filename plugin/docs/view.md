@@ -6,19 +6,26 @@ recoveries under way, and the pull requests.
 
 ## Start it
 
-Run it in the directory of the round, with the input object that the skill wrote for the workflow:
+Run it in the directory of the round while a workflow of the plugin runs:
 
 ```
-/version-rounds:view <outDir>/impl-args.json
+/version-rounds:view
 ```
 
-It reads the newest workflow journal of the directory. A second argument names another journal. `/version-rounds:view demo` runs a made-up
-round, with a units table when one is given.
+It finds the round of this directory that goes on, an implementation round or a design round, and reads its table from the place
+its first agents were told. When none goes on it says so. `/version-rounds:view wf_<id>` opens a run that has ended. To name the
+table, give the input object that the skill wrote: `/version-rounds:view <outDir>/impl-args.json` (or `designs.json`); the newest
+journal of the same kind is read, and a second argument names another journal. `/version-rounds:view demo` runs a made-up round,
+with a units table when one is given.
+
+`/version-rounds:view auto on` opens the view by itself when a round of the plugin starts; `auto off` ends that. The setting stays
+across sessions, and the command works without a file whichever it is.
 
 ## Commands
 
 | Command | Effect |
 | --- | --- |
+| `/version-rounds:view auto on\|off` | opens the view when a round starts, or not |
 | `/version-rounds:view off` | closes the view |
 | `/version-rounds:view screen [flow\|pr\|lane]` | the next screen, or the one named |
 | `/version-rounds:view compact`, `/version-rounds:view compact off` | only the first line above the prompt, or the whole view |
@@ -32,7 +39,7 @@ keys work while the band or the pane has the keyboard (`ctrl+x tab`).
 
 ## Screens
 
-The button `view`, or `/version-rounds:view screen flow|pr|lane`, changes the screen.
+The button `view`, or `/version-rounds:view screen flow|pr|lane`, changes the screen. A design round has two: `flow` and `designs`.
 
 | Screen | What it shows |
 | --- | --- |
@@ -58,3 +65,9 @@ The `pr` screen takes more rows as the view has them: one row for each PR, a sec
   saw it in its state.
 - The journal is a file of Claude Code, so its form may change with a release of Claude Code.
 - It needs a Claude Code version that runs mods.
+
+## A design round
+
+The `flow` screen has a box for each stage: WRITE, MEASURE, REVIEW and FIX hold the designs (a letter and what its latest call says: the
+model, the pass of the measurement, the round of the review), and RECONCILE, UNITS and WHOLE REVIEW stand for all the designs
+together. The `designs` screen has a row for each design with a mark in each stage. DECIDE shows the decisions and the advice under way.

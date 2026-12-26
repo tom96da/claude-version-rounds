@@ -10,6 +10,7 @@ const SCREENS = [
 	"pr",
 	"lane"
 ];
+const DESIGN_SCREENS = ["flow", "designs"];
 const [MARK_WIDTH, WORD_WIDTH] = [4, 8];
 
 // src/view/round/demo.ts
@@ -378,6 +379,138 @@ function derive(table, rows) {
 	};
 }
 
+// src/view/round/design.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const DESIGN_STAGES = [
+	"write",
+	"measure",
+	"reconcile",
+	"review",
+	"fix",
+	"units",
+	"whole"
+];
+function isDesignTable(text) {
+	try {
+		const d = JSON.parse(text);
+		return Array.isArray(d.designs) && d.designs.some((x) => typeof x.letter === "string");
+	} catch {
+		return false;
+	}
+}
+function parseDesignTable(text) {
+	const d = JSON.parse(text);
+	return {
+		version: d.version ?? "?",
+		designs: (d.designs ?? []).map((x) => ({
+			letter: String(x.letter),
+			file: x.file ?? "",
+			model: x.model
+		}))
+	};
+}
+const PHASE_STAGE = {
+	Write: "write",
+	Measure: "measure",
+	Review: "review",
+	Fix: "fix"
+};
+const PHASE_ORDER = {
+	Write: 0,
+	Measure: 1,
+	Reconcile: 2,
+	Review: 3,
+	Fix: 4,
+	Units: 5,
+	"Whole review": 6
+};
+function stepOf(calls, isLater) {
+	if (!calls.length) return "todo";
+	if (calls.some((c) => c.isOpen)) return "run";
+	return isLater || calls.length ? "done" : "todo";
+}
+function deriveDesign(table, rows) {
+	const letters = new Set(table.designs.map((d) => d.letter));
+	const open = /* @__PURE__ */ new Map();
+	const calls = [];
+	const written = /* @__PURE__ */ new Set();
+	const latest = /* @__PURE__ */ new Map();
+	const passes = /* @__PURE__ */ new Map();
+	const rounds = /* @__PURE__ */ new Map();
+	const seen = /* @__PURE__ */ new Map();
+	let now = 0;
+	for (const row of rows) if (row.type === "started" && row.key && row.label) {
+		const call = {
+			phase: row.phase ?? "",
+			label: row.label,
+			isOpen: true
+		};
+		seen.set(row.key, call);
+		open.set(row.key, call);
+		calls.push(call);
+		now = Math.max(now, PHASE_ORDER[call.phase] ?? 0);
+		const words = call.label.split(" ");
+		const letter = words.slice(1).find((w) => letters.has(w));
+		if (letter && call.phase in PHASE_STAGE) {
+			latest.set(letter, call);
+			if (call.phase === "Measure" && !/ (decide|classify)\b/.test(call.label) && words[0] === "measure") passes.set(letter, (passes.get(letter) ?? 0) + 1);
+			const round = /^r(\d+)$/.exec(words[2] ?? "")?.[1];
+			if (round) rounds.set(letter, Math.max(rounds.get(letter) ?? 0, Number(round)));
+		}
+	} else if (row.key) {
+		const call = seen.get(row.key);
+		if (call) {
+			call.isOpen = false;
+			const words = call.label.split(" ");
+			if (call.phase === "Write" && words[0] === "write" && letters.has(words[1] ?? "")) written.add(words[1]);
+		}
+		open.delete(row.key);
+	}
+	const inPhase = (name) => calls.filter((c) => c.phase === name);
+	const detailOf = (call, passesOf, model) => {
+		if (!call) return "";
+		const words = call.label.split(" ");
+		if (call.phase === "Review") return words.slice(2).join(" ");
+		if (call.phase === "Fix") return `fix ${words[2] ?? ""}`.trim();
+		if (call.phase === "Measure") return `pass ${passesOf}`;
+		return model ?? words[2] ?? "";
+	};
+	return {
+		version: table.version,
+		designs: table.designs.map((d) => {
+			const call = latest.get(d.letter);
+			const stage = PHASE_STAGE[call?.phase ?? "Write"];
+			return {
+				letter: d.letter,
+				file: d.file,
+				stage,
+				state: call?.isOpen ? "run" : "wait",
+				detail: detailOf(call, passes.get(d.letter) ?? 0, d.model),
+				passes: passes.get(d.letter) ?? 0,
+				round: rounds.get(d.letter) ?? 0,
+				written: written.has(d.letter)
+			};
+		}),
+		steps: {
+			reconcile: stepOf(inPhase("Reconcile"), now > 2),
+			units: stepOf(inPhase("Units"), now > 5),
+			whole: stepOf(inPhase("Whole review"), false)
+		},
+		now,
+		sides: [...open.values()].flatMap((c) => {
+			if (c.phase !== "Advise" && c.phase !== "Decide") return [];
+			return [{
+				who: c.label.split(" ").slice(1).find((w) => letters.has(w)) ?? "?",
+				kind: "decide",
+				label: c.label
+			}];
+		})
+	};
+}
+
 // src/view/round/journal.ts
 /*!
 * Copyright (c) 2026 tom96da
@@ -424,6 +557,17 @@ const frameAtom = atom({
 	plugin: "version-rounds",
 	key: "frame"
 }, 0);
+const EMPTY_VIEW = {
+	version: "",
+	total: 0,
+	done: [],
+	tokens: [],
+	queue: [],
+	waiting: [],
+	doneByLane: [],
+	sides: [],
+	prs: []
+};
 const panel = {
 	source: null,
 	tail: {
@@ -431,6 +575,8 @@ const panel = {
 		rows: []
 	},
 	view: null,
+	designView: null,
+	auto: false,
 	ticker: null,
 	ticks: 0,
 	now: 0,
@@ -448,6 +594,8 @@ const panel = {
 };
 function reset() {
 	panel.view = null;
+	panel.designView = null;
+	panel.screen = "flow";
 	panel.tail = {
 		offset: 0,
 		rows: []
@@ -473,7 +621,7 @@ function stop() {
 }
 async function rowsOf($, source) {
 	const path = source.journal;
-	if (!path) return demoJournal(source.table, Math.floor(panel.ticks / 4) + 3);
+	if (!path) return source.kind === "implement" ? demoJournal(source.table, Math.floor(panel.ticks / 4) + 3) : [];
 	try {
 		await readTail((offset, length) => $.fs.read(path, {
 			offset,
@@ -484,7 +632,7 @@ async function rowsOf($, source) {
 	}
 	return panel.tail.rows;
 }
-function noteMoves(source, before, next, frame) {
+function noteMoves(table, before, next, frame) {
 	const was = new Map(before.tokens.map((t) => [t.lane, t]));
 	for (const t of next.tokens) {
 		const old = was.get(t.lane);
@@ -498,7 +646,7 @@ function noteMoves(source, before, next, frame) {
 	}
 	for (const id of next.done) if (!before.done.includes(id)) {
 		panel.fresh.set(id, frame);
-		const lane = source.table.units.find((u) => u.id === id).lane;
+		const lane = table.units.find((u) => u.id === id).lane;
 		panel.pulses.push({
 			lane,
 			from: "record",
@@ -523,9 +671,14 @@ async function refresh($, frame) {
 	if (!source) return;
 	const rows = await rowsOf($, source);
 	if (!rows) return;
-	const next = derive(source.table, rows);
 	panel.now = await $.clock.now();
-	if (panel.view) noteMoves(source, panel.view, next, frame);
+	if (source.kind === "design") {
+		panel.designView = deriveDesign(source.designs, rows);
+		panel.view = EMPTY_VIEW;
+		return;
+	}
+	const next = derive(source.table, rows);
+	if (panel.view) noteMoves(source.table, panel.view, next, frame);
 	age(next, frame);
 	panel.view = next;
 }
@@ -569,7 +722,8 @@ async function toggleAnimation($) {
 	await redraw($);
 }
 async function showScreen($, screen) {
-	const next = SCREENS[(SCREENS.indexOf(panel.screen) + 1) % SCREENS.length];
+	const screens = panel.source?.kind === "design" ? DESIGN_SCREENS : SCREENS;
+	const next = screens[(screens.indexOf(panel.screen) + 1) % screens.length];
 	panel.screen = screen ?? next;
 	await redraw($);
 }
@@ -580,6 +734,90 @@ async function select($, step) {
 async function scroll($, columns) {
 	panel.pan = Math.max(0, panel.pan + columns);
 	await redraw($);
+}
+
+// src/view/panel/open.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+async function openPane($) {
+	const { height } = panel;
+	await $.ui.open({
+		id: PANE,
+		title: "Round",
+		focus: true,
+		closeOnEscape: true,
+		...height !== null && height !== 1e400 ? {
+			rows: height,
+			columns: height * 2
+		} : { placement: "full" }
+	});
+}
+async function openView($) {
+	reset();
+	await refresh($, 0);
+	await update($, frameAtom, () => 0);
+	if (panel.place === "pane" && !panel.isCompact) await openPane($);
+	startTicker($);
+	const { journal } = panel.source;
+	return journal ? `Watching ${journal}` : "Demo of a made-up round.";
+}
+
+// src/view/round/find.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const HEAD = 65536;
+const KIND_OF_NAME = [["design-round", "design"], ["implement-round", "implement"]];
+async function kindOf(port, scripts, runId) {
+	const script = (await port.list(scripts).catch(() => [])).find((f) => f.name.endsWith(`-${runId}.js`));
+	if (!script) return null;
+	const head = await port.read(`${scripts}/${script.name}`, { length: 600 }).catch(() => "");
+	const name = /name:\s*["']([^"']+)["']/.exec(head)?.[1] ?? "";
+	return KIND_OF_NAME.find(([word]) => name.includes(word))?.[1] ?? null;
+}
+async function findRuns(port, root) {
+	const runs = [];
+	for (const session of await port.list(root).catch(() => [])) {
+		if (session.kind !== "dir") continue;
+		const base = `${root}/${session.name}`;
+		const dirs = await port.list(`${base}/subagents/workflows`).catch(() => []);
+		for (const entry of dirs) {
+			const journal = `${base}/subagents/workflows/${entry.name}/journal.jsonl`;
+			if (!entry.name.startsWith("wf_") || !await port.exists(journal)) continue;
+			const kind = await kindOf(port, `${base}/workflows/scripts`, entry.name);
+			if (!kind) continue;
+			runs.push({
+				runId: entry.name,
+				dir: `${base}/subagents/workflows/${entry.name}`,
+				journal,
+				kind,
+				isRunning: !await port.exists(`${base}/workflows/${entry.name}.json`),
+				at: await port.mtime(journal)
+			});
+		}
+	}
+	return runs.sort((a, b) => Number(b.isRunning) - Number(a.isRunning) || b.at - a.at);
+}
+const PLACES = [
+	/(\/[^\s"'\\]+)\/FEEDBACK\.md/,
+	/check-units\.mjs (\/[^\s"'\\]+)\/units\.json/,
+	/(\/[^\s"'\\]+)\/designs\.json/
+];
+async function tableOf(port, run) {
+	const agents = parseJournal(await port.read(run.journal, { length: HEAD }).catch(() => "")).filter((r) => r.agentId).slice(0, 8);
+	for (const agent of agents) {
+		const text = await port.read(`${run.dir}/agent-${agent.agentId}.jsonl`, { length: HEAD }).catch(() => "");
+		for (const place of PLACES) {
+			const dir = place.exec(text)?.[1];
+			if (!dir) continue;
+			const names = run.kind === "design" ? ["designs.json"] : ["impl-args.json", "units.json"];
+			for (const name of names) if (await port.exists(`${dir}/${name}`)) return `${dir}/${name}`;
+		}
+	}
+	return null;
 }
 
 // src/view/round/table.ts
@@ -666,23 +904,16 @@ function sampleTable() {
 * Copyright (c) 2026 tom96da
 * SPDX-License-Identifier: MIT OR Apache-2.0
 */
-async function newestJournal($) {
-	const root = `${await $.env.get("HOME")}/.claude/projects/${(await $.session.cwd()).replace(/[^A-Za-z0-9]/g, "-")}`;
-	let best = null;
-	for (const session of await $.fs.list(root)) {
-		const runs = `${root}/${session.name}/subagents/workflows`;
-		if (session.kind !== "dir" || !await $.fs.exists(runs)) continue;
-		for (const run of await $.fs.list(runs)) {
-			const path = `${runs}/${run.name}/journal.jsonl`;
-			if (!await $.fs.exists(path)) continue;
-			const at = (await $.fs.stat(path)).mtimeMs;
-			if (!best || at > best.at) best = {
-				path,
-				at
-			};
-		}
-	}
-	return best?.path ?? null;
+function portOf($) {
+	return {
+		list: (path) => $.fs.list(path),
+		exists: (path) => $.fs.exists(path),
+		read: (path, options) => options ? $.fs.read(path, options) : $.fs.read(path),
+		mtime: async (path) => (await $.fs.stat(path)).mtimeMs
+	};
+}
+async function projectRoot($) {
+	return `${await $.env.get("HOME")}/.claude/projects/${(await $.session.cwd()).replace(/[^A-Za-z0-9]/g, "-")}`;
 }
 async function startOf($, journal) {
 	try {
@@ -698,8 +929,25 @@ async function startOf($, journal) {
 		return await $.clock.now();
 	}
 }
+function sourceOf(text, journal, startedAt, runId) {
+	const common = {
+		journal,
+		startedAt,
+		...runId ? { runId } : {}
+	};
+	return isDesignTable(text) ? {
+		kind: "design",
+		designs: parseDesignTable(text),
+		...common
+	} : {
+		kind: "implement",
+		table: parseTable(text),
+		...common
+	};
+}
 async function demoSource($, tablePath) {
 	return {
+		kind: "implement",
 		table: {
 			...tablePath ? parseTable(await $.fs.read(tablePath)) : sampleTable(),
 			done: [],
@@ -710,13 +958,46 @@ async function demoSource($, tablePath) {
 	};
 }
 async function runSource($, tablePath, named) {
-	const journal = named ?? await newestJournal($);
+	const text = await $.fs.read(tablePath);
+	const kind = isDesignTable(text) ? "design" : "implement";
+	const run = named ? void 0 : (await findRuns(portOf($), await projectRoot($))).find((r) => r.kind === kind);
+	const journal = named ?? run?.journal;
 	if (!journal) return null;
-	return {
-		table: parseTable(await $.fs.read(tablePath)),
-		journal,
-		startedAt: await startOf($, journal)
-	};
+	return sourceOf(text, journal, await startOf($, journal), run?.runId);
+}
+async function detectSource($, runId) {
+	const runs = await findRuns(portOf($), await projectRoot($));
+	const run = runId ? runs.find((r) => r.runId === runId) : runs.find((r) => r.isRunning);
+	if (!run) return { error: runId ? `No round of the plugin has the run ${runId} in this directory.` : "No round of the plugin is running in this directory." };
+	const path = await tableOf(portOf($), run);
+	if (!path) return { error: `The table of the run ${run.runId} was not found.` };
+	return { source: sourceOf(await $.fs.read(path), run.journal, await startOf($, run.journal), run.runId) };
+}
+
+// src/view/panel/auto.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const KEY = "auto";
+async function setAuto($, value) {
+	if (value === "on" || value === "off") {
+		await $.store.set("auto", value);
+		panel.auto = value === "on";
+	}
+	const is = await $.store.get("auto") === "on";
+	return `A round of the plugin ${is ? "opens the view when it starts" : "does not open the view by itself"} (${KEY} ${is ? "on" : "off"}).`;
+}
+async function tryOpen($) {
+	if (panel.source || await $.store.get("auto") !== "on") return;
+	try {
+		const found = await detectSource($);
+		if ("error" in found) return;
+		panel.source = found.source;
+		await openView($);
+	} catch {
+		panel.source = null;
+	}
 }
 
 // src/view/panel/commands.ts
@@ -725,7 +1006,7 @@ async function runSource($, tablePath, named) {
 * SPDX-License-Identifier: MIT OR Apache-2.0
 */
 const COMMAND = "version-rounds:view";
-const USAGE = "Usage: /version-rounds:view <units.json or impl-args.json> [journal.jsonl] | /version-rounds:view demo [units.json] | /version-rounds:view anim on|off | /version-rounds:view shape square|full | /version-rounds:view height <rows>|full | /version-rounds:view place band|pane | /version-rounds:view compact [off] | /version-rounds:view screen [flow|pr|lane] | /version-rounds:view off";
+const USAGE = "Usage: /version-rounds:view [units.json or impl-args.json or wf_id] [journal.jsonl] | /version-rounds:view demo [units.json] | /version-rounds:view anim on|off | /version-rounds:view shape square|full | /version-rounds:view height <rows>|full | /version-rounds:view place band|pane | /version-rounds:view compact [off] | /version-rounds:view screen [flow|pr|lane] | /version-rounds:view auto on|off | /version-rounds:view off";
 async function animate(value) {
 	panel.isAnimated = value !== "off";
 	return `Animation ${panel.isAnimated ? "on" : "off"}.`;
@@ -766,43 +1047,33 @@ async function off($) {
 	await closeView($);
 	return "The view is closed.";
 }
-async function openPane($) {
-	const { height } = panel;
-	await $.ui.open({
-		id: PANE,
-		title: "Round",
-		focus: true,
-		closeOnEscape: true,
-		...height !== null && height !== 1e400 ? {
-			rows: height,
-			columns: height * 2
-		} : { placement: "full" }
-	});
-}
 async function watch($, first, second) {
 	try {
 		if (first === "demo") panel.source = await demoSource($, second);
-		else if (first) {
+		else if (!first && !panel.source) {
+			const found = await detectSource($);
+			if ("error" in found) return `${found.error} ${USAGE}`;
+			panel.source = found.source;
+		} else if (first?.startsWith("wf_")) {
+			const found = await detectSource($, first);
+			if ("error" in found) return found.error;
+			panel.source = found.source;
+		} else if (first) {
 			const source = await runSource($, first, second);
 			if (!source) return `No workflow journal was found for this directory. ${USAGE}`;
 			panel.source = source;
-		} else if (!panel.source) return USAGE;
+		}
 	} catch (error) {
 		return `Could not read the round: ${error instanceof Error ? error.message : String(error)}`;
 	}
-	reset();
-	await refresh($, 0);
-	await update($, frameAtom, () => 0);
-	if (panel.place === "pane" && !panel.isCompact) await openPane($);
-	startTicker($);
-	const { journal } = panel.source;
-	return journal ? `Watching ${journal}` : "Demo of a made-up round.";
+	return await openView($);
 }
 function registerCommand(on) {
 	on("command.run", { command: COMMAND }, async ($, e) => {
 		const [first, second] = e.args.trim().split(/\s+/).filter(Boolean);
 		switch (first) {
 			case "anim": return { text: await animate(second) };
+			case "auto": return { text: await setAuto($, second) };
 			case "compact": return { text: await compact($, second) };
 			case "place": return { text: await moveTo($, second) };
 			case "height": return { text: await resize($, second) };
@@ -934,6 +1205,16 @@ var Canvas = class {
 	}
 };
 
+// src/view/draw/design/colors.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+function designColors(s) {
+	const letters = (s.designs?.designs ?? []).map((d) => d.letter).sort();
+	return (letter) => LANE_COLORS[Math.max(0, letters.indexOf(letter)) % LANE_COLORS.length];
+}
+
 // src/view/draw/footer.ts
 /*!
 * Copyright (c) 2026 tom96da
@@ -941,11 +1222,11 @@ var Canvas = class {
 */
 const spinner = (s) => s.isAnimated ? SPIN[s.frame % SPIN.length] : "●";
 function sideTracks(c, s, from, colorOf) {
-	const { view } = s;
+	const sides = s.designs ? s.designs.sides : s.view.sides;
 	const spin = spinner(s);
 	let sy = from;
-	for (const kind of ["decide", "recover"]) {
-		const items = view.sides.filter((x) => x.kind === kind);
+	for (const kind of s.designs ? ["decide"] : ["decide", "recover"]) {
+		const items = sides.filter((x) => x.kind === kind);
 		const name = kind === "decide" ? "DECIDE  " : "RECOVERY";
 		let x = c.put(1, sy, name, items.length ? kind === "recover" ? WARN : BUSY : MUTED, items.length > 0);
 		if (!items.length) c.put(x + 2, sy, "none", MUTED);
@@ -969,8 +1250,180 @@ function prStage(c, s, sy) {
 }
 function footer(c, s, from, colorOf) {
 	const sy = sideTracks(c, s, from, colorOf);
+	if (s.designs) return sy - 1;
 	prStage(c, s, sy);
 	return sy;
+}
+
+// src/view/draw/design/header.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const NAMES = [
+	"WRITE",
+	"MEASURE",
+	"RECONCILE",
+	"REVIEW",
+	"FIX",
+	"UNITS",
+	"WHOLE REVIEW"
+];
+function designHeader(c, s) {
+	const view = s.designs;
+	const last = DESIGN_STAGES.length;
+	const width = Math.max(10, Math.min(60, c.w - 60 - (s.reserved ?? 0)));
+	const filled = Math.round((view.now + (view.steps.whole === "done" ? 1 : 0)) / last * width);
+	let x = c.put(1, 0, `${view.version}  DESIGN  `, HOT, true);
+	x = c.put(x, 0, "█".repeat(filled), OK);
+	x = c.put(x, 0, "░".repeat(width - filled), MUTED);
+	x = c.put(x, 0, `  ${view.designs.length} designs  at ${NAMES[view.now]}`, HOT, true);
+	c.put(x, 0, `   elapsed ${s.elapsed}`, EDGE);
+	x = 1;
+	NAMES.forEach((name, i) => {
+		const isNow = i === view.now && view.steps.whole !== "done";
+		const isPast = i < view.now || i === view.now && !isNow;
+		const sign = isPast ? "✔" : isNow ? s.isAnimated ? HALF[Math.floor(s.frame / 3) % 4] : "◐" : "·";
+		x = c.put(x, 1, `${name} ${sign}   `, isPast ? OK : isNow ? BUSY : MUTED, isNow);
+	});
+}
+const stepMark = (state) => state === "done" ? "✔" : state === "run" ? "●" : "·";
+
+// src/view/draw/design/flow.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const GAP = 6;
+const TOP$3 = 3;
+function stageBox(c, s, at, stage, colorOf) {
+	const here = s.designs.designs.filter((d) => d.stage === stage);
+	const running = here.filter((d) => d.state === "run").length;
+	const title = running ? `${at.name} · ${running} running` : at.name;
+	c.box(at.x, at.y, at.w, at.h, title, running ? BUSY : MUTED, running > 0);
+	here.slice(0, at.h - 2).forEach((d, i) => {
+		const isRun = d.state === "run";
+		const sign = isRun ? s.isAnimated ? SPIN[(s.frame + i) % SPIN.length] : "●" : "○";
+		const x = c.put(at.x + 2, at.y + 1 + i, `${sign} ${d.letter}  `, isRun ? colorOf(d.letter) : MUTED, isRun);
+		c.put(x, at.y + 1 + i, d.detail, MUTED);
+	});
+}
+function stepBox(c, s, at, state, lines) {
+	const color = state === "run" ? BUSY : state === "done" ? OK : MUTED;
+	c.box(at.x, at.y, at.w, at.h, at.name, color, state === "run");
+	c.put(at.x + 2, at.y + 1, `${stepMark(state)} ${state === "run" ? "running" : state === "done" ? "done" : "waits"}`, color, state === "run");
+	lines.slice(0, at.h - 3).forEach((l, i) => c.put(at.x + 2, at.y + 2 + i, l, MUTED));
+}
+function designFlow(s, colorOf) {
+	const view = s.designs;
+	const width = Math.max(14, Math.floor((s.cols - 24) / 5));
+	const height = Math.max(5, Math.min(12, Math.floor((s.rows - TOP$3 - 12) / 2)));
+	const col = (i) => i * (width + GAP);
+	const first = [
+		"WRITE",
+		"MEASURE",
+		"RECONCILE",
+		"REVIEW",
+		"FIX"
+	].map((name, i) => ({
+		name,
+		x: col(i),
+		y: TOP$3,
+		w: width,
+		h: height
+	}));
+	const second = ["UNITS", "WHOLE REVIEW"].map((name, i) => ({
+		name,
+		x: col(i),
+		y: TOP$3 + height + 3,
+		w: width,
+		h: Math.min(height, 5)
+	}));
+	const c = new Canvas(s.cols, TOP$3 + height + 3 + 5 + 4);
+	designHeader(c, s);
+	const arrow = (a, b) => c.path([[a.x + a.w, a.y + 1], [b.x - 1, b.y + 1]], EDGE);
+	for (let i = 0; i < 3; i++) arrow(first[i], first[i + 1]);
+	c.path([[first[3].x + first[3].w, 4], [first[4].x - 1, 4]], EDGE);
+	c.path([[first[4].x - 1, 5], [first[3].x + first[3].w, 5]], EDGE);
+	arrow(second[0], second[1]);
+	const down = [
+		[first[4].x + Math.floor(width / 2), TOP$3 + height],
+		[first[4].x + Math.floor(width / 2), TOP$3 + height + 1],
+		[second[0].x + Math.floor(width / 2), TOP$3 + height + 1],
+		[second[0].x + Math.floor(width / 2), second[0].y - 1]
+	];
+	c.path(down, EDGE);
+	[
+		"write",
+		"measure",
+		"review",
+		"fix"
+	].forEach((stage, i) => stageBox(c, s, first[[
+		0,
+		1,
+		3,
+		4
+	][i]], stage, colorOf));
+	stepBox(c, s, first[2], view.steps.reconcile, ["all designs together"]);
+	stepBox(c, s, second[0], view.steps.units, ["the units table"]);
+	stepBox(c, s, second[1], view.steps.whole, ["all designs together"]);
+	const last = footer(c, s, second[0].y + second[0].h, colorOf);
+	return c.runs().slice(0, last + 1);
+}
+
+// src/view/draw/design/table.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const COLUMNS = [
+	"write",
+	"measure",
+	"reconcile",
+	"review",
+	"fix",
+	"ready"
+];
+const TOP$2 = 3;
+const LAST$1 = 8;
+const LEAST$1 = 11;
+function markOf(s, d, column) {
+	const { steps } = s.designs;
+	const spin = s.isAnimated ? SPIN[s.frame % SPIN.length] : "●";
+	const at = (stage) => d.stage === stage ? d.state === "run" ? spin : "○" : "";
+	const later = d.stage === "review" || d.stage === "fix" || steps.reconcile !== "todo";
+	switch (column) {
+		case "write": return at("write") || "✔";
+		case "measure": return at("measure") || (later || d.stage !== "write" ? "✔" : "·");
+		case "reconcile": return steps.reconcile === "done" ? "✔" : steps.reconcile === "run" ? spin : "·";
+		case "review": return at("review") || (d.round > 0 || d.stage === "fix" ? "✔" : "·");
+		case "fix": return at("fix") || "·";
+		default: return steps.units === "todo" ? "·" : "✔";
+	}
+}
+function designTable(s, colorOf) {
+	const view = s.designs;
+	const files = Math.min(30, Math.max(6, ...view.designs.map((d) => d.file.length)));
+	const c = new Canvas(s.cols, TOP$2 + view.designs.length + 8);
+	designHeader(c, s);
+	const stages = 14 + files;
+	const step = Math.max(LEAST$1, Math.floor((s.cols - 2 - stages - LAST$1) / (COLUMNS.length - 1)));
+	c.box(0, TOP$2, c.w, view.designs.length + 3, "DESIGNS", MUTED, false);
+	c.put(4, 4, "file", MUTED);
+	COLUMNS.forEach((name, i) => c.put(stages + i * step, 4, name, MUTED));
+	view.designs.forEach((d, i) => {
+		const y = 5 + i;
+		const color = colorOf(d.letter);
+		c.put(2, y, d.letter, color, true);
+		c.put(4, y, d.file.slice(0, files), EDGE);
+		COLUMNS.forEach((name, k) => {
+			const sign = markOf(s, d, name);
+			const text = sign === "✔" || sign === "·" ? sign : `${sign} ${d.detail}`.trimEnd();
+			c.put(stages + k * step, y, text, sign === "✔" ? OK : sign === "·" ? MUTED : BUSY, sign !== "✔" && sign !== "·");
+		});
+	});
+	const last = footer(c, s, TOP$2 + view.designs.length + 3, colorOf);
+	return c.runs().slice(0, last + 1);
 }
 
 // src/view/draw/header.ts
@@ -979,6 +1432,7 @@ function footer(c, s, from, colorOf) {
 * SPDX-License-Identifier: MIT OR Apache-2.0
 */
 function header(c, s) {
+	if (s.designs) return designHeader(c, s);
 	let x = c.put(1, 0, `${s.view.version}  IMPLEMENT  `, HOT, true);
 	x = progressBar(c, s, x);
 	x = c.put(x, 0, `  ${s.view.done.length}/${s.view.total} units`, HOT, true);
@@ -1748,6 +2202,10 @@ function headline(s) {
 	return c.runs()[0];
 }
 function draw(s) {
+	if (s.designs && s.cols >= 90) {
+		const designColor = designColors(s);
+		return s.screen === "designs" ? designTable(s, designColor) : designFlow(s, designColor);
+	}
 	const colorOf = laneColors(s);
 	if (s.table && s.cols >= 90) {
 		if (s.screen === "pr") return prScreen(s, colorOf);
@@ -1895,6 +2353,20 @@ function clockText(ms) {
 }
 function sceneOf(source, view, cols, rows, frame) {
 	const { now, isAnimated, pulses, fresh, since } = panel;
+	if (source.kind === "design") return {
+		view,
+		designs: panel.designView ?? void 0,
+		screen: panel.screen,
+		cols,
+		rows,
+		frame,
+		isAnimated,
+		elapsed: clockText(now - source.startedAt),
+		pulses,
+		fresh,
+		age: /* @__PURE__ */ new Map(),
+		titles: /* @__PURE__ */ new Map()
+	};
 	return {
 		view,
 		table: source.table,
@@ -2046,6 +2518,7 @@ function registerRunners(on) {
 		const spawned = await next(e);
 		const agentId = spawned.agentId;
 		if (command !== void 0 && !isOff && agentId) runners.set(agentId, { command });
+		if (e.workflow) await tryOpen($);
 		return spawned;
 	});
 	on("tool.call", { tool: "Bash" }, async ($, e, next) => {

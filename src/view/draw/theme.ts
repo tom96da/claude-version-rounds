@@ -10,7 +10,7 @@ import type { Scene } from "./scene";
 
 export const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
 export const HALF = "◐◓◑◒";
-const LANE_COLORS = [
+export const LANE_COLORS = [
   "#7aa2f7",
   "#9ece6a",
   "#e0af68",

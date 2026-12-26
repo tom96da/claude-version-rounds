@@ -8,7 +8,7 @@
 import { update } from "claude-code";
 import type { EngineInterface } from "claude-code";
 
-import { SCREENS } from "../draw/scene";
+import { DESIGN_SCREENS, SCREENS } from "../draw/scene";
 import type { Screen } from "../draw/scene";
 import { startTicker, stop } from "./refresh";
 import { frameAtom, PANE, panel } from "./state";
@@ -44,7 +44,8 @@ export async function toggleAnimation($: EngineInterface) {
 
 /** Shows the next screen: the loop, the PRs, the lanes. */
 export async function showScreen($: EngineInterface, screen?: Screen) {
-  const next = SCREENS[(SCREENS.indexOf(panel.screen) + 1) % SCREENS.length]!;
+  const screens: readonly Screen[] = panel.source?.kind === "design" ? DESIGN_SCREENS : SCREENS;
+  const next = screens[(screens.indexOf(panel.screen) + 1) % screens.length]!;
   panel.screen = screen ?? next;
   await redraw($);
 }

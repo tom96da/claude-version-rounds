@@ -6,7 +6,14 @@
 /** Reads a journal as it grows: a mod reads 4 MiB of a file at most, and a round writes more. */
 
 /** One line of a journal: an agent that started, or that ended. */
-export type Row = { type: string; key?: string; label?: string; agentId?: string };
+export type Row = {
+  type: string;
+  key?: string;
+  label?: string;
+  agentId?: string;
+  /** The progress group of the call, which the workflow gave it. */
+  phase?: string;
+};
 
 /** Reads the lines of a journal, or of a part of one. */
 export function parseJournal(text: string): Row[] {

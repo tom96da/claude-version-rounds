@@ -5,6 +5,7 @@
 
 /** What a drawing is made from, and what it gives. */
 
+import type { DesignView } from "../round/design";
 import type { Stage, Table, View } from "../round/types";
 
 export type Run = { text: string; color?: string; bold?: boolean };
@@ -12,7 +13,9 @@ export type Node = Stage | "queue" | "done";
 export type Pulse = { lane: string; from: Node; to: Node; at: number };
 /** The screens of the view: the loop of the stages, the way of each PR, the lanes as rows. */
 export const SCREENS = ["flow", "pr", "lane"] as const;
-export type Screen = (typeof SCREENS)[number];
+/** The screens of a design round: the loop of its stages, and a row for each design. */
+export const DESIGN_SCREENS = ["flow", "designs"] as const;
+export type Screen = (typeof SCREENS)[number] | (typeof DESIGN_SCREENS)[number];
 
 /** Cells that a drawing leaves blank for a button, by the line and the column. */
 export type Slot = {
@@ -25,6 +28,8 @@ export type Slot = {
 export const [MARK_WIDTH, WORD_WIDTH] = [4, 8];
 
 export type Scene = {
+  /** A design round: what it does, drawn in place of the units and PRs of an implementation round. */
+  designs?: DesignView;
   /** The units and PRs, which the graph screens are drawn from. */
   table?: Table;
   /** The screen to draw, the loop of the stages when none is named. */
