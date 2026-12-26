@@ -52,6 +52,18 @@ export function outputOf(ran: {
     : { text };
 }
 
+/**
+ * Whether a Bash call is the command that a runner prompt names, whole and as it is.
+ *
+ * @param runnerCommand - the command of the prompt of the agent, or undefined for any other agent
+ * @param input - the input of the Bash call
+ */
+export function isRunnerCall(runnerCommand: string | undefined, input: unknown) {
+  const { command } = (input ?? {}) as { command?: unknown };
+
+  return runnerCommand !== undefined && command === runnerCommand;
+}
+
 /** The JSON object of the last line that is one, with errors as a list. */
 export function jsonOf(output: string): Record<string, unknown> | undefined {
   for (const line of output.split("\n").reverse()) {

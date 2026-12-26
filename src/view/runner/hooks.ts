@@ -12,7 +12,7 @@
 import type { On } from "claude-code";
 
 import { tryOpen } from "../panel/auto";
-import { commandOf, nextUse, outputOf } from "./answers";
+import { commandOf, isRunnerCall, nextUse, outputOf } from "./answers";
 
 type Runner = { command: string; output?: { text: string } };
 
@@ -31,6 +31,16 @@ export function registerRunners(on: On) {
     if (e.workflow) await tryOpen($);
 
     return spawned;
+  });
+
+  // the call of a runner that the mod makes is the one that its prompt names; auto mode's classifier
+  // gives no verdict for a call that no model request produced
+  on("tool.judge", { tool: "Bash" }, async (_, e, next) => {
+    const runner = e.agentId ? runners.get(e.agentId) : undefined;
+    if (isRunnerCall(runner?.command, e.input))
+      return { decision: "allow" as const, reason: "the command of the runner prompt" };
+
+    return await next(e);
   });
 
   on("tool.call", { tool: "Bash" }, async ($, e, next) => {

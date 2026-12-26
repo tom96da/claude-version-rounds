@@ -4,7 +4,13 @@
 import { describe, expect, test } from "bun:test";
 
 import { runnerPrompt } from "../../src/core/runnerPrompt.ts";
-import { commandOf, jsonOf, nextUse, outputOf } from "../../src/view/runner/answers.ts";
+import {
+  commandOf,
+  isRunnerCall,
+  jsonOf,
+  nextUse,
+  outputOf,
+} from "../../src/view/runner/answers.ts";
 
 const command = "node /p/tools/unit-commit.mjs record /w <<'UNIT_JSON'\n{\"a\":1}\nUNIT_JSON";
 
@@ -74,5 +80,18 @@ describe("what a command printed, from the result of the Bash tool", () => {
     const refusal = "The server-side auto mode classifier gave no verdict for Bash";
     expect(outputOf({ text: refusal, isError: true })).toBeUndefined();
     expect(outputOf({ deny: refusal } as never)).toBeUndefined();
+  });
+});
+
+describe("the call that auto mode may let through for a runner", () => {
+  test("only the command of its prompt, as it is", () => {
+    expect(isRunnerCall(command, { command, timeout: 600000 })).toBe(true);
+    expect(isRunnerCall(command, { command: `${command}; rm -rf /` })).toBe(false);
+    expect(isRunnerCall(command, { command: "ls" })).toBe(false);
+    expect(isRunnerCall(command, undefined)).toBe(false);
+  });
+
+  test("none for an agent that is no runner", () => {
+    expect(isRunnerCall(undefined, { command })).toBe(false);
   });
 });

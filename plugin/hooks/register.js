@@ -2475,6 +2475,10 @@ function outputOf(ran) {
 	if (typeof text !== "string") return void 0;
 	return /^<persisted-output>|\[\d+ (lines|characters) truncated\]/m.test(text) ? void 0 : { text };
 }
+function isRunnerCall(runnerCommand, input) {
+	const { command } = input ?? {};
+	return runnerCommand !== void 0 && command === runnerCommand;
+}
 function jsonOf(output) {
 	for (const line of output.split("\n").reverse()) {
 		if (!line.startsWith("{")) continue;
@@ -2521,6 +2525,14 @@ function registerRunners(on) {
 		if (command !== void 0 && !isOff && agentId) runners.set(agentId, { command });
 		if (e.workflow) await tryOpen($);
 		return spawned;
+	});
+	on("tool.judge", { tool: "Bash" }, async (_, e, next) => {
+		const runner = e.agentId ? runners.get(e.agentId) : void 0;
+		if (isRunnerCall(runner?.command, e.input)) return {
+			decision: "allow",
+			reason: "the command of the runner prompt"
+		};
+		return await next(e);
 	});
 	on("tool.call", { tool: "Bash" }, async ($, e, next) => {
 		const ran = await next(e);
