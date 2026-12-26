@@ -76,6 +76,11 @@ describe("what a command printed, from the result of the Bash tool", () => {
     expect(outputOf({})).toBeUndefined();
   });
 
+  test("the text of a command that exited with a failure, since its JSON is the answer", () => {
+    const failed = 'Exit code 1\n{"ok":false,"note":"why"}';
+    expect(outputOf({ text: failed, isError: true })).toEqual({ text: failed });
+  });
+
   test("nothing when the call was refused, whose text is the refusal and no output", () => {
     const refusal = "The server-side auto mode classifier gave no verdict for Bash";
     expect(outputOf({ text: refusal, isError: true })).toBeUndefined();

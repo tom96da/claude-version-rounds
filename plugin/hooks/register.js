@@ -2468,7 +2468,7 @@ function commandOf(prompt) {
 	return at < 0 ? void 0 : prompt.slice(at + mark.length);
 }
 function outputOf(ran) {
-	if (ran.isError || ran.deny) return void 0;
+	if (ran.deny || ran.isError && !/^Exit code \d+/.test(String(ran.text))) return void 0;
 	const file = ran.result?.persistedOutputPath;
 	if (file) return { file };
 	const { text } = ran;

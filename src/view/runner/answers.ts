@@ -40,8 +40,9 @@ export function outputOf(ran: {
   isError?: unknown;
   deny?: unknown;
 }): { text: string } | { file: string } | undefined {
-  // a refused call has the refusal for its text: the model, which sees it, may ask again
-  if (ran.isError || ran.deny) return undefined;
+  // a refused call has the refusal for its text: the model, which sees it, may ask again; a command
+  // that exited with a failure has its output after the exit code, and that output is the answer
+  if (ran.deny || (ran.isError && !/^Exit code \d+/.test(String(ran.text)))) return undefined;
   const file = (ran.result as { persistedOutputPath?: string } | undefined)?.persistedOutputPath;
   if (file) return { file };
   const { text } = ran;
