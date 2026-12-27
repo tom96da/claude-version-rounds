@@ -376,3 +376,42 @@ describe("a departure from the design", () => {
     expect(accepted(run)).not.toContain(true);
   });
 });
+
+test("a finding that stays open after its decision reaches the next review as escalated", async () => {
+  const finding = { content: "bug", evidence: "e", commit: "x", score: 7, scoreReason: "r" };
+  const resolved = (id: string, resolution: string, evidence: string) => ({
+    id,
+    resolution,
+    productionChanged: resolution === "fixed",
+    evidence,
+  });
+  const fixes = (resolutions: Reply["resolutions"]): Reply => ({
+    resolutions,
+    changesByCommit: [],
+    outsideFiles: [],
+    questions: [],
+  });
+  const run = await runImplement({
+    rules: [
+      {
+        on: /^review D-1 sonnet 1$/,
+        reply: reviewed({ id: "F1", ...finding }, { id: "F2", ...finding }),
+      },
+      {
+        on: /^fix D-1 sonnet1 0$/,
+        reply: fixes([
+          resolved("D-1/sonnet1/F1", "fixed", "done"),
+          resolved("D-1/sonnet1/F2", "escalated", "for the push session"),
+        ]),
+      },
+      {
+        on: /^fix D-1 sonnet1 escalated/,
+        reply: fixes([resolved("D-1/sonnet1/F2", "escalated", "still for the push session")]),
+      },
+    ],
+  });
+  expectEveryImplementCheck(run);
+  expect(promptOf(run, "review D-1 sonnet 2")).toMatch(
+    /"id":"D-1\/sonnet1\/F2"[^}]*"resolution":"escalated","resolutionEvidence":"still for the push session"/,
+  );
+});

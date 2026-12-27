@@ -579,6 +579,9 @@ function ledgerResult(v) {
 		unverified: (v.items || []).filter((x) => !x.ok).map((x) => `${x.item}: ${x.reason}`)
 	};
 }
+function followsRecord(v) {
+	return !!v?.ok && (v.items || []).some((x) => x.ok && x.item.startsWith("sameAs "));
+}
 function appendText(from, question) {
 	return `
 When your outcome is "decided" or "impossible", your answer cites a passage or a measurement (or follows a decision of the record, see sameAs), it is not provisional and its form follows your role file, append it to the decision record as your last step: fill the JSON line below from your final reply (impossible is true for the outcome "impossible"), run the command, and return the JSON it prints, unchanged, as "ledger". Otherwise leave "ledger" out. When the case is the same as one decision of the record that you read whole (\`--show\`) and your answer follows it, put its id in "sameAs" and cite nothing: the record then gets a short entry that only refers to it. Leave "sameAs" empty otherwise.
@@ -773,7 +776,8 @@ function createDecider(form) {
 			});
 			d = await ask("opus", end, "");
 			note(d);
-			if (d && ended(d.outcome) && (!hasBasis(d) || d.provisional) && form.fableWanted(d)) {
+			const unfounded = d && !followsRecord(d.ledger) && (!hasBasis(d) || d.provisional);
+			if (d && ended(d.outcome) && unfounded && form.fableWanted(d)) {
 				const f = await ask("fable", `${end}\nAn Opus agent answered "${d.decision}" ${d.provisional ? "provisionally" : "without a quoted passage or a measurement"} (${d.basis}). Find the basis (read the standard or the source, or measure) and decide again.${appendedText(d)}`, "fable");
 				note(f);
 				if (f) d = f;
@@ -3330,11 +3334,13 @@ async function fixPass(ctx, findings) {
 		for (const f of findings) open(f.id, `the fixer stopped (${fx.note})`);
 		return {
 			resolutions: [],
+			left: [],
 			fx: null
 		};
 	}
 	let resolutions = fx.resolutions.filter((r) => r.resolution !== "escalated");
 	let all = fx.resolutions;
+	const left = [];
 	let changes = fx.changesByCommit;
 	let messages = fx.messages ?? [];
 	const missing = findings.filter((f) => !all.find((r) => r.id === f.id));
@@ -3377,8 +3383,10 @@ async function fixPass(ctx, findings) {
 		}
 		const f2 = await runFixer(ctx, escalated.map((e) => findings.find((x) => x.id === e.id)).filter((f) => f !== void 0), decisions);
 		if (!f2.skipped) {
-			for (const r of f2.resolutions) if (r.resolution === "escalated") open(r.id, `escalated a second time: ${r.evidence}`);
-			else resolutions.push(r);
+			for (const r of f2.resolutions) if (r.resolution === "escalated") {
+				open(r.id, `escalated a second time: ${r.evidence}`);
+				left.push(r);
+			} else resolutions.push(r);
 			changes = changes.concat(f2.changesByCommit);
 			messages = messages.concat(f2.messages ?? []);
 		} else for (const e of escalated) open(e.id, "the fixer failed on the escalated finding");
@@ -3435,6 +3443,7 @@ async function fixPass(ctx, findings) {
 	}
 	return {
 		resolutions,
+		left,
 		fx
 	};
 }
@@ -3555,7 +3564,7 @@ async function reviewStage(ctx) {
 			found: 0
 		};
 		passes++;
-		const { resolutions } = await fixPass({
+		const { resolutions, left } = await fixPass({
 			...ctx,
 			tag: `${model}${n}`
 		}, findings);
@@ -3567,7 +3576,7 @@ async function reviewStage(ctx) {
 			heavy: heavyF,
 			found: findings.length,
 			previous: findings.map((f) => {
-				const r = resolutions.find((x) => x.id === f.id) || {};
+				const r = [...resolutions, ...left].find((x) => x.id === f.id) || {};
 				return {
 					...f,
 					resolution: r.resolution,

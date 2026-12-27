@@ -379,10 +379,12 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
   const fx = await runFixer(ctx, findings, null);
   if (fx.skipped) {
     for (const f of findings) open(f.id, `the fixer stopped (${fx.note})`);
-    return { resolutions: [], fx: null };
+    return { resolutions: [], left: [], fx: null };
   }
   let resolutions = fx.resolutions.filter((r) => r.resolution !== "escalated");
   let all = fx.resolutions;
+  // the findings that stay open after their decision, for the next review
+  const left: Resolution[] = [];
   let changes = fx.changesByCommit;
   let messages = fx.messages ?? [];
   // a finding without a resolution goes to the fixer once more
@@ -433,8 +435,10 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
     );
     if (!f2.skipped) {
       for (const r of f2.resolutions) {
-        if (r.resolution === "escalated") open(r.id, `escalated a second time: ${r.evidence}`);
-        else resolutions.push(r);
+        if (r.resolution === "escalated") {
+          open(r.id, `escalated a second time: ${r.evidence}`);
+          left.push(r);
+        } else resolutions.push(r);
       }
       changes = changes.concat(f2.changesByCommit);
       messages = messages.concat(f2.messages ?? []);
@@ -506,5 +510,5 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
     if (!g || !g.ok) open("(fold)", `the fold failed: ${g ? g.note : "no answer"}`);
     else if (ctx.afterFold) await ctx.afterFold(resolutions, ctx);
   }
-  return { resolutions, fx };
+  return { resolutions, left, fx };
 }

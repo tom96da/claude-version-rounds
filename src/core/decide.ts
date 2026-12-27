@@ -4,7 +4,7 @@
 import type { Answer } from "./decision.ts";
 import { ended, formProblem, hasBasis, qKey } from "./decision.ts";
 import type { LedgerAnswer, LedgerResult, VerifyOutput } from "./ledger.ts";
-import { appendLedger, appendedText, ledgerResult } from "./ledger.ts";
+import { appendLedger, appendedText, followsRecord, ledgerResult } from "./ledger.ts";
 import type { Model } from "./limit.ts";
 
 /** A question as the decision loop reads it. */
@@ -70,7 +70,7 @@ const END = 'No more measurement or advice: answer outcome "decided" or "impossi
 
 /**
  * Builds the decision loop of a round. Opus decides in at most three rounds; an answer with no
- * basis, or a provisional one, goes to Fable, and an answer of the wrong form is asked once more.
+ * basis, or a provisional one, goes to Fable unless it follows a decision of the record, and an answer of the wrong form is asked once more.
  * "advice" and "measure" are served and the question is asked again. The decision agent appends its
  * own decision to the record; a runner appends it when the agent did not. Decisions run at once,
  * and a question asked again, or while it is being decided, gets the same decision.
@@ -115,7 +115,8 @@ export function createDecider<Q extends Question, A extends DecideAnswer, E>(
         });
       d = await ask("opus", end, "");
       note(d);
-      if (d && ended(d.outcome) && (!hasBasis(d) || d.provisional) && form.fableWanted(d)) {
+      const unfounded = d && !followsRecord(d.ledger) && (!hasBasis(d) || d.provisional);
+      if (d && ended(d.outcome) && unfounded && form.fableWanted(d)) {
         const f = await ask(
           "fable",
           `${end}\nAn Opus agent answered "${d.decision}" ${d.provisional ? "provisionally" : "without a quoted passage or a measurement"} (${d.basis}). Find the basis (read the standard or the source, or measure) and decide again.${appendedText(d)}`,

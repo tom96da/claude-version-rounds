@@ -100,6 +100,17 @@ export function ledgerResult(v: VerifyOutput | null | undefined): LedgerResult |
 }
 
 /**
+ * Whether the entry an answer appended only refers to an earlier decision (sameAs), which has the
+ * basis and went through its own checks.
+ *
+ * @param v - the output of verify-basis.mjs, or nothing
+ * @returns true when the reference held
+ */
+export function followsRecord(v: VerifyOutput | null | undefined) {
+  return !!v?.ok && (v.items || []).some((x) => x.ok && x.item.startsWith("sameAs "));
+}
+
+/**
  * The text that tells a decision agent to append its own decision, at the end of its prompt.
  *
  * @param from - who asked, as the entry names it

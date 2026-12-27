@@ -244,3 +244,22 @@ test("a consultation without an answer defers the dependents by the script", asy
   expect(C3DEPS.map((u) => way(run, u))).toEqual(C3DEPS.map(() => "defer:script"));
   expect(run.out?.reportAfterwards.filter((x) => x.kind === "consultation")).toHaveLength(1);
 });
+
+test("an answer that follows a decision of the record is not sent to Fable", async () => {
+  const run = await runImplement({
+    rules: [
+      { on: /^impl A-1$/, nth: 1, reply: asking("Which name?", "a1.rs") },
+      decides({
+        ...DECIDED,
+        citations: [],
+        ledger: {
+          ok: true,
+          entry: "D9",
+          items: [{ ok: true, item: "sameAs D4", reason: "" }],
+          errors: [],
+        },
+      }),
+    ],
+  });
+  expect(decideCalls(run)).toEqual(["decide A-1 0"]);
+});

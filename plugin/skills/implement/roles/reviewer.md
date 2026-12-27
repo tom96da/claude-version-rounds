@@ -26,7 +26,9 @@ BEHAVIOUR, FINDING DEFINITION, SCORE ANCHORS and REAL RUN. Read them after this 
 
 When the prompt gives the findings of the round before, with the resolution of the fixer and its evidence, return for every one of
 them its state in "previous": fixed, not-fixed, rejection-ok (the evidence of the rejection convinces you) or rejection-disputed.
-A finding that is not fixed and a rejection that does not convince also go into the lists as new findings.
+A finding that is not fixed and a rejection that does not convince also go into the lists as new findings. A finding whose
+resolution is "escalated" is the exception: it was decided and is left open for the user. Return its state in "previous" and
+do not list it again.
 
 ## New findings
 
@@ -34,7 +36,9 @@ Never skip a finding: put each in one list. Sort every finding by FINDING DEFINI
 ANCHORS. Give every production finding a kind: "finding" for a problem to fix, "suggestion" for a developer-experience or
 performance idea, with its expected effect and the evidence in "effect". Every finding names the commit it belongs to.
 
-List a claim that no measurement answers (MEASURED BEHAVIOUR) in "unmeasured".
+List a claim that no measurement answers (MEASURED BEHAVIOUR) in "unmeasured". A claim that a decision of the record already
+covers is not listed, unless the basis of that decision no longer holds: this counts for a provisional decision too, and for
+one whose measurement is still to be made.
 
 ## The audit of "no change"
 

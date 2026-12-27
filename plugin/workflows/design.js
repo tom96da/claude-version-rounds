@@ -570,6 +570,9 @@ function ledgerResult(v) {
 		unverified: (v.items || []).filter((x) => !x.ok).map((x) => `${x.item}: ${x.reason}`)
 	};
 }
+function followsRecord(v) {
+	return !!v?.ok && (v.items || []).some((x) => x.ok && x.item.startsWith("sameAs "));
+}
 function appendText(from, question) {
 	return `
 When your outcome is "decided" or "impossible", your answer cites a passage or a measurement (or follows a decision of the record, see sameAs), it is not provisional and its form follows your role file, append it to the decision record as your last step: fill the JSON line below from your final reply (impossible is true for the outcome "impossible"), run the command, and return the JSON it prints, unchanged, as "ledger". Otherwise leave "ledger" out. When the case is the same as one decision of the record that you read whole (\`--show\`) and your answer follows it, put its id in "sameAs" and cite nothing: the record then gets a short entry that only refers to it. Leave "sameAs" empty otherwise.
@@ -764,7 +767,8 @@ function createDecider(form) {
 			});
 			d = await ask("opus", end, "");
 			note(d);
-			if (d && ended(d.outcome) && (!hasBasis(d) || d.provisional) && form.fableWanted(d)) {
+			const unfounded = d && !followsRecord(d.ledger) && (!hasBasis(d) || d.provisional);
+			if (d && ended(d.outcome) && unfounded && form.fableWanted(d)) {
 				const f = await ask("fable", `${end}\nAn Opus agent answered "${d.decision}" ${d.provisional ? "provisionally" : "without a quoted passage or a measurement"} (${d.basis}). Find the basis (read the standard or the source, or measure) and decide again.${appendedText(d)}`, "fable");
 				note(f);
 				if (f) d = f;

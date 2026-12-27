@@ -190,7 +190,7 @@ export async function reviewStage(ctx: StageContext) {
     const heavyF = production.filter(isHeavy);
     if (!findings.length) return { empty: true, trigger: false, heavy: [], found: 0 };
     passes++;
-    const { resolutions } = await fixPass({ ...ctx, tag: `${model}${n}` }, findings);
+    const { resolutions, left } = await fixPass({ ...ctx, tag: `${model}${n}` }, findings);
     const trigger = heavyF.some((f) => accepted(resolutions, f.id));
     const next = ctx.checkAfter ? await ctx.checkAfter() : [];
     return {
@@ -200,7 +200,7 @@ export async function reviewStage(ctx: StageContext) {
       heavy: heavyF,
       found: findings.length,
       previous: findings.map((f) => {
-        const r: Partial<Resolution> = resolutions.find((x) => x.id === f.id) || {};
+        const r: Partial<Resolution> = [...resolutions, ...left].find((x) => x.id === f.id) || {};
         return { ...f, resolution: r.resolution, resolutionEvidence: r.evidence };
       }),
     };
