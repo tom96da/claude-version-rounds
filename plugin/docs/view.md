@@ -51,6 +51,9 @@ The button `view`, or `/version-rounds:view screen flow|pr|lane`, changes the sc
 | `pr` | a table or a box for each PR: the bar of its units, the stages it has passed, its units and what it waits for |
 | `lane` | a row for each lane and a column for each step of the links; every link is drawn, and those of the selected unit in colour |
 
+When the round splits, moves or defers a unit, it writes the plan that it goes on with to `units.run.json` beside the table. The view
+reads it again, so the parts of a split unit (`A-10-1`, `A-10-2`) are units of their own on every screen.
+
 A lane that waits for a place in the lane queue stands to the right of the units that start first: at most `maxLanes` lanes (4 when
 the table does not say; `impl-args.json` and `units.json` may set it) start at once, and each next one starts after the first of them to end,
 in the order that the round starts them. The order is an estimate, with one column for the step of a unit. A unit that comes `after` another stands

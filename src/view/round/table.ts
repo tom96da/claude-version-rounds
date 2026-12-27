@@ -28,6 +28,24 @@ export function parseTable(text: string): Table {
   };
 }
 
+/**
+ * The units and PRs of the plan that the round changed (`units.run.json`), with what the view knows
+ * of the run kept: the units that were done at the start, and the limit of the lanes.
+ *
+ * @param table - the table that the view has
+ * @param text - the text of the live plan
+ */
+export function withPlan(table: Table, text: string): Table {
+  const live = parseTable(text);
+
+  return {
+    ...table,
+    units: live.units,
+    prs: live.prs,
+    maxLanes: table.maxLanes ?? live.maxLanes,
+  };
+}
+
 /** A small table for the demo that is given none. */
 export function sampleTable(): Table {
   const u = (id: string, lane: string, needs: string[] = []) => ({

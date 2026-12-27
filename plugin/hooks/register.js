@@ -547,6 +547,96 @@ async function readTail(read, tail, size = CHUNK) {
 	}
 }
 
+// src/view/round/table.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+function parseTable(text) {
+	const d = JSON.parse(text);
+	const units = (d.units ?? []).map((u) => ({
+		id: u.id,
+		lane: u.branch ? `${u.lane}+${u.branch}` : u.lane,
+		needs: u.needs ?? [],
+		...u.after?.length ? { after: u.after } : {},
+		title: u.title ?? ""
+	}));
+	return {
+		version: d.version ?? "?",
+		units,
+		prs: (d.prs ?? []).map((p) => ({
+			id: p.id,
+			units: p.units ?? [],
+			branch: p.branch
+		})),
+		done: Object.keys(d.done ?? {}),
+		donePrs: Object.keys(d.donePrs ?? {}),
+		maxLanes: [d.maxLanes, d.project?.maxLanes].find((v) => Number.isInteger(v) && v >= 1)
+	};
+}
+function withPlan(table, text) {
+	const live = parseTable(text);
+	return {
+		...table,
+		units: live.units,
+		prs: live.prs,
+		maxLanes: table.maxLanes ?? live.maxLanes
+	};
+}
+function sampleTable() {
+	const u = (id, lane, needs = []) => ({
+		id,
+		lane,
+		needs,
+		title: `unit ${id}`
+	});
+	return {
+		version: "demo",
+		units: [
+			u("D-1", "WDC"),
+			u("D-2", "WCL"),
+			u("A-1", "WAB"),
+			u("A-2", "WAB", ["A-1", "D-1"]),
+			u("A-3", "WAB", ["A-2"]),
+			u("C-1", "WO"),
+			u("C-2", "WS"),
+			u("C-3", "WCD", [
+				"A-2",
+				"C-1",
+				"C-2"
+			]),
+			u("E-1", "WE"),
+			u("E-2", "WE", ["D-2"])
+		],
+		prs: [
+			{
+				id: "PR1",
+				units: ["D-1", "D-2"]
+			},
+			{
+				id: "PR2",
+				units: [
+					"A-1",
+					"A-2",
+					"A-3"
+				]
+			},
+			{
+				id: "PR3",
+				units: [
+					"C-1",
+					"C-2",
+					"C-3",
+					"E-1",
+					"E-2"
+				]
+			}
+		],
+		done: [],
+		donePrs: []
+	};
+}
+
 // src/view/panel/state.ts
 /*!
 * Copyright (c) 2026 tom96da
@@ -632,6 +722,16 @@ async function rowsOf($, source) {
 	}
 	return panel.tail.rows;
 }
+async function followPlan($, source) {
+	if (source.kind !== "implement" || !source.dir) return;
+	const path = `${source.dir}/units.run.json`;
+	try {
+		const at = (await $.fs.stat(path)).mtimeMs;
+		if (at === source.planAt || at < source.startedAt) return;
+		source.table = withPlan(source.table, await $.fs.read(path));
+		source.planAt = at;
+	} catch {}
+}
 function noteMoves(table, before, next, frame) {
 	const was = new Map(before.tokens.map((t) => [t.lane, t]));
 	for (const t of next.tokens) {
@@ -646,8 +746,8 @@ function noteMoves(table, before, next, frame) {
 	}
 	for (const id of next.done) if (!before.done.includes(id)) {
 		panel.fresh.set(id, frame);
-		const lane = table.units.find((u) => u.id === id).lane;
-		panel.pulses.push({
+		const lane = table.units.find((u) => u.id === id)?.lane;
+		if (lane) panel.pulses.push({
 			lane,
 			from: "record",
 			to: "done",
@@ -677,6 +777,7 @@ async function refresh($, frame) {
 		panel.view = EMPTY_VIEW;
 		return;
 	}
+	await followPlan($, source);
 	const next = derive(source.table, rows);
 	if (panel.view) noteMoves(source.table, panel.view, next, frame);
 	age(next, frame);
@@ -820,87 +921,6 @@ async function tableOf(port, run) {
 	return null;
 }
 
-// src/view/round/table.ts
-/*!
-* Copyright (c) 2026 tom96da
-* SPDX-License-Identifier: MIT OR Apache-2.0
-*/
-function parseTable(text) {
-	const d = JSON.parse(text);
-	const units = (d.units ?? []).map((u) => ({
-		id: u.id,
-		lane: u.branch ? `${u.lane}+${u.branch}` : u.lane,
-		needs: u.needs ?? [],
-		...u.after?.length ? { after: u.after } : {},
-		title: u.title ?? ""
-	}));
-	return {
-		version: d.version ?? "?",
-		units,
-		prs: (d.prs ?? []).map((p) => ({
-			id: p.id,
-			units: p.units ?? [],
-			branch: p.branch
-		})),
-		done: Object.keys(d.done ?? {}),
-		donePrs: Object.keys(d.donePrs ?? {}),
-		maxLanes: [d.maxLanes, d.project?.maxLanes].find((v) => Number.isInteger(v) && v >= 1)
-	};
-}
-function sampleTable() {
-	const u = (id, lane, needs = []) => ({
-		id,
-		lane,
-		needs,
-		title: `unit ${id}`
-	});
-	return {
-		version: "demo",
-		units: [
-			u("D-1", "WDC"),
-			u("D-2", "WCL"),
-			u("A-1", "WAB"),
-			u("A-2", "WAB", ["A-1", "D-1"]),
-			u("A-3", "WAB", ["A-2"]),
-			u("C-1", "WO"),
-			u("C-2", "WS"),
-			u("C-3", "WCD", [
-				"A-2",
-				"C-1",
-				"C-2"
-			]),
-			u("E-1", "WE"),
-			u("E-2", "WE", ["D-2"])
-		],
-		prs: [
-			{
-				id: "PR1",
-				units: ["D-1", "D-2"]
-			},
-			{
-				id: "PR2",
-				units: [
-					"A-1",
-					"A-2",
-					"A-3"
-				]
-			},
-			{
-				id: "PR3",
-				units: [
-					"C-1",
-					"C-2",
-					"C-3",
-					"E-1",
-					"E-2"
-				]
-			}
-		],
-		done: [],
-		donePrs: []
-	};
-}
-
 // src/view/panel/source.ts
 /*!
 * Copyright (c) 2026 tom96da
@@ -931,12 +951,13 @@ async function startOf($, journal) {
 		return await $.clock.now();
 	}
 }
-function sourceOf(text, journal, startedAt, runId) {
+function sourceOf(text, journal, startedAt, runId, tablePath) {
 	const common = {
 		journal,
 		startedAt,
 		...runId ? { runId } : {}
 	};
+	const dir = tablePath?.slice(0, tablePath.lastIndexOf("/"));
 	return isDesignTable(text) ? {
 		kind: "design",
 		designs: parseDesignTable(text),
@@ -944,6 +965,7 @@ function sourceOf(text, journal, startedAt, runId) {
 	} : {
 		kind: "implement",
 		table: parseTable(text),
+		...dir ? { dir } : {},
 		...common
 	};
 }
@@ -965,7 +987,7 @@ async function runSource($, tablePath, named) {
 	const run = named ? void 0 : (await findRuns(portOf($), await projectRoot($))).find((r) => r.kind === kind);
 	const journal = named ?? run?.journal;
 	if (!journal) return null;
-	return sourceOf(text, journal, await startOf($, journal), run?.runId);
+	return sourceOf(text, journal, await startOf($, journal), run?.runId, tablePath);
 }
 async function detectSource($, runId) {
 	const runs = await findRuns(portOf($), await projectRoot($));
@@ -973,7 +995,7 @@ async function detectSource($, runId) {
 	if (!run) return { error: runId ? `No round of the plugin has the run ${runId} in this directory.` : "No round of the plugin is running in this directory." };
 	const path = await tableOf(portOf($), run);
 	if (!path) return { error: `The table of the run ${run.runId} was not found.` };
-	return { source: sourceOf(await $.fs.read(path), run.journal, await startOf($, run.journal), run.runId) };
+	return { source: sourceOf(await $.fs.read(path), run.journal, await startOf($, run.journal), run.runId, path) };
 }
 
 // src/view/panel/auto.ts

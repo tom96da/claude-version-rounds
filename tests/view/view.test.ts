@@ -9,7 +9,7 @@ import { demoJournal } from "../../src/view/round/demo.ts";
 import { derive } from "../../src/view/round/derive.ts";
 import { parseJournal, readTail, utf8Length } from "../../src/view/round/journal.ts";
 import type { Tail } from "../../src/view/round/journal.ts";
-import { parseTable } from "../../src/view/round/table.ts";
+import { parseTable, withPlan } from "../../src/view/round/table.ts";
 import type { Table } from "../../src/view/round/types.ts";
 
 const table: Table = {
@@ -181,5 +181,50 @@ describe("the drawing", () => {
     expect(frameOf(120, 80, true)).toEqual({ cols: 120, rows: 60 });
     expect(frameOf(200, 40, true)).toEqual({ cols: 100, rows: 40 });
     expect(frameOf(200, 40, false)).toEqual({ cols: 200, rows: 40 });
+  });
+});
+
+describe("a plan that the round changed", () => {
+  const was: Table = {
+    version: "v",
+    units: [
+      { id: "A-9", lane: "WA", needs: [], title: "nine" },
+      { id: "A-10", lane: "WA", needs: ["A-9"], title: "ten" },
+      { id: "A-11", lane: "WA", needs: ["A-10"], title: "eleven" },
+    ],
+    prs: [{ id: "PR1", units: ["A-9", "A-10", "A-11"] }],
+    done: ["A-9"],
+    donePrs: [],
+    maxLanes: 8,
+  };
+  const live = JSON.stringify({
+    version: "v",
+    prs: [{ id: "PR1", units: ["A-9", "A-10-1", "A-10-2", "A-11"] }],
+    units: [
+      { id: "A-9", lane: "WA", needs: [], title: "nine" },
+      { id: "A-10-1", lane: "WA", needs: ["A-9"], title: "ten, first part" },
+      { id: "A-10-2", lane: "WA", needs: ["A-10-1"], title: "ten, second part" },
+      { id: "A-11", lane: "WA", needs: ["A-10-1", "A-10-2"], title: "eleven" },
+    ],
+  });
+
+  test("replaces the units and keeps what the view knows of the run", () => {
+    const next = withPlan(was, live);
+    expect(next.units.map((u) => u.id)).toEqual(["A-9", "A-10-1", "A-10-2", "A-11"]);
+    expect(next.prs[0]!.units).toEqual(["A-9", "A-10-1", "A-10-2", "A-11"]);
+    expect(next.done).toEqual(["A-9"]);
+    expect(next.maxLanes).toBe(8);
+  });
+
+  test("shows each part as a unit of its own, from the names the journal gives it", () => {
+    const next = withPlan(was, live);
+    const rows = parseJournal(
+      [{ type: "started", key: "1", label: "impl A-10-1" }]
+        .map((r) => JSON.stringify(r))
+        .join("\n"),
+    );
+    const view = derive(next, rows);
+    expect(view.tokens.map((t) => [t.lane, t.unit])).toEqual([["WA", "A-10-1"]]);
+    expect(view.total).toBe(4);
   });
 });

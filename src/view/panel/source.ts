@@ -50,12 +50,19 @@ async function startOf($: EngineInterface, journal: string) {
 }
 
 /** The source of a table, with its kind from what the file holds. */
-function sourceOf(text: string, journal: string | null, startedAt: number, runId?: string): Source {
+function sourceOf(
+  text: string,
+  journal: string | null,
+  startedAt: number,
+  runId?: string,
+  tablePath?: string,
+): Source {
   const common = { journal, startedAt, ...(runId ? { runId } : {}) };
+  const dir = tablePath?.slice(0, tablePath.lastIndexOf("/"));
 
   return isDesignTable(text)
     ? { kind: "design", designs: parseDesignTable(text), ...common }
-    : { kind: "implement", table: parseTable(text), ...common };
+    : { kind: "implement", table: parseTable(text), ...(dir ? { dir } : {}), ...common };
 }
 
 /**
@@ -96,7 +103,7 @@ export async function runSource(
   const journal = named ?? run?.journal;
   if (!journal) return null;
 
-  return sourceOf(text, journal, await startOf($, journal), run?.runId);
+  return sourceOf(text, journal, await startOf($, journal), run?.runId, tablePath);
 }
 
 /** What a search for a run came to. */
@@ -119,6 +126,12 @@ export async function detectSource($: EngineInterface, runId?: string): Promise<
   if (!path) return { error: `The table of the run ${run.runId} was not found.` };
 
   return {
-    source: sourceOf(await $.fs.read(path), run.journal, await startOf($, run.journal), run.runId),
+    source: sourceOf(
+      await $.fs.read(path),
+      run.journal,
+      await startOf($, run.journal),
+      run.runId,
+      path,
+    ),
   };
 }

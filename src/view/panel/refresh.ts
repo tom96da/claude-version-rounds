@@ -14,6 +14,7 @@ import { demoJournal } from "../round/demo";
 import { derive } from "../round/derive";
 import { deriveDesign } from "../round/design";
 import { readTail } from "../round/journal";
+import { withPlan } from "../round/table";
 import type { Table, View } from "../round/types";
 import { EMPTY_VIEW, frameAtom, panel } from "./state";
 import type { Source } from "./state";
@@ -42,6 +43,21 @@ async function rowsOf($: EngineInterface, source: Source) {
   return panel.tail.rows;
 }
 
+/** Takes the live plan that the round wrote when it split, moved or deferred a unit. */
+async function followPlan($: EngineInterface, source: Source) {
+  if (source.kind !== "implement" || !source.dir) return;
+  const path = `${source.dir}/units.run.json`;
+  try {
+    const at = (await $.fs.stat(path)).mtimeMs;
+    // a file from before the run is the plan of an earlier one
+    if (at === source.planAt || at < source.startedAt) return;
+    source.table = withPlan(source.table, await $.fs.read(path));
+    source.planAt = at;
+  } catch {
+    // no live plan yet, or one that is being written
+  }
+}
+
 /** Starts the movements of the lanes that changed their state and of the units just finished. */
 function noteMoves(table: Table, before: View, next: View, frame: number) {
   const was = new Map(before.tokens.map((t) => [t.lane, t]));
@@ -53,8 +69,9 @@ function noteMoves(table: Table, before: View, next: View, frame: number) {
   for (const id of next.done)
     if (!before.done.includes(id)) {
       panel.fresh.set(id, frame);
-      const lane = table.units.find((u) => u.id === id)!.lane;
-      panel.pulses.push({ lane, from: "record", to: "done", at: frame });
+      // a unit that a plan change took away has no lane to move on
+      const lane = table.units.find((u) => u.id === id)?.lane;
+      if (lane) panel.pulses.push({ lane, from: "record", to: "done", at: frame });
     }
 }
 
@@ -80,6 +97,7 @@ export async function refresh($: EngineInterface, frame: number) {
 
     return;
   }
+  await followPlan($, source);
   const next = derive(source.table, rows);
   if (panel.view) noteMoves(source.table, panel.view, next, frame);
   age(next, frame);

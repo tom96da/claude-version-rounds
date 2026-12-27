@@ -21,7 +21,14 @@ export const frameAtom = atom({ plugin: "version-rounds", key: "frame" } as cons
 
 /** What is watched: a round with its journal, or a made-up one when it has none. */
 export type Source = (
-  | { kind: "implement"; table: Table }
+  | {
+      kind: "implement";
+      table: Table;
+      /** The directory of the table, which holds the live plan `units.run.json` once the round changes it. */
+      dir?: string;
+      /** When the live plan was read last. */
+      planAt?: number;
+    }
   | { kind: "design"; designs: DesignTable }
 ) & {
   /** The journal of the run, or null for a made-up round. */
