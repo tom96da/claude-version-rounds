@@ -11,7 +11,7 @@ import type { Scene, Slot } from "../scene";
 import { MUTED } from "../theme";
 import type { ColorOf } from "../theme";
 import { drawGrid, gridOf, sizeOf } from "./grid";
-import { columnsOf, selection } from "./links";
+import { columnsFor, selection } from "./links";
 import { strokeOf } from "./marks";
 import type { Look } from "./marks";
 
@@ -31,7 +31,7 @@ const span = (cols: number, label: number) => ({ from: label + 3 + SIDE, to: col
  */
 export function laneLayout(s: Scene, needs: Map<string, string[]>) {
   const { units } = s.table!;
-  const columns = columnsOf(units, needs);
+  const columns = columnsFor(units, needs, s.table!.maxLanes);
   const lines = [...new Set(units.map((u) => u.lane))];
   const label = Math.max(...lines.map((l) => l.length));
   const grid = gridOf(units, columns, {

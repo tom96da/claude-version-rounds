@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 
 import { Canvas } from "../../src/view/draw/canvas.ts";
 import { columnsOf, directNeeds, unitOrder } from "../../src/view/draw/graph/links.ts";
+import { laneStarts } from "../../src/view/draw/graph/queue.ts";
 import { Wires } from "../../src/view/draw/graph/wires.ts";
 import { draw, slotsOf } from "../../src/view/draw/index.ts";
 import type { Scene } from "../../src/view/draw/scene.ts";
@@ -342,5 +343,48 @@ describe("a fork line of a lane", () => {
 
   test("is joined through its last unit, which brings the unit before the fork", () => {
     expect(directNeeds(fork).get("A-8")).toEqual(["A-7"]);
+  });
+});
+
+describe("the lane queue", () => {
+  const wide: Unit[] = [
+    unit("A-1", "WA"),
+    unit("A-2", "WA", ["A-1"]),
+    unit("A-3", "WA", ["A-2"]),
+    unit("B-1", "WB"),
+    unit("B-2", "WB", ["B-1"]),
+    unit("C-1", "WC"),
+    unit("D-1", "WD"),
+  ];
+
+  test("starts as many lanes at once as the limit says, and the others when a lane ends", () => {
+    const needs = directNeeds(wide);
+    const starts = laneStarts(wide, needs, 2);
+    // the longest lanes go first, then the order of the plan: WA and WB start, WC after WB ends
+    expect(starts.get("WA")).toBe(0);
+    expect(starts.get("WB")).toBe(0);
+    expect(starts.get("WC")).toBe(2);
+    expect(starts.get("WD")).toBe(3);
+  });
+
+  test("puts a lane that waits for a place to the right of the units that start first", () => {
+    const needs = directNeeds(wide);
+    const columns = columnsOf(wide, needs, laneStarts(wide, needs, 2));
+    expect(columns.get("A-1")).toBe(0);
+    expect(columns.get("B-1")).toBe(0);
+    expect(columns.get("C-1")).toBeGreaterThan(0);
+    expect(columns.get("D-1")).toBeGreaterThan(columns.get("C-1")!);
+  });
+
+  test("starts every lane at once when the limit is as large as the plan", () => {
+    const needs = directNeeds(wide);
+    const columns = columnsOf(wide, needs, laneStarts(wide, needs, 16));
+    expect(["A-1", "B-1", "C-1", "D-1"].map((id) => columns.get(id))).toEqual([0, 0, 0, 0]);
+  });
+
+  test("lets a unit that comes after another stand to its right", () => {
+    const after: Unit[] = [unit("A-1", "WA"), { ...unit("B-1", "WB"), after: ["A-1"] }];
+    const columns = columnsOf(after, directNeeds(after));
+    expect(columns.get("B-1")).toBe(1);
   });
 });

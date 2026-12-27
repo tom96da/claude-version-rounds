@@ -9,6 +9,8 @@ export type Unit = {
   id: string;
   lane: string;
   needs: string[];
+  /** Units that finish first without a need of their code. */
+  after?: string[];
   title: string;
 };
 export type Pr = { id: string; units: string[]; branch?: string };
@@ -18,6 +20,8 @@ export type Table = {
   prs: Pr[];
   done: string[];
   donePrs: string[];
+  /** The lanes in progress at once; 4 when the input does not say. */
+  maxLanes?: number;
 };
 
 export type Stage = "implement" | "commit" | "review" | "fix" | "checks" | "record";

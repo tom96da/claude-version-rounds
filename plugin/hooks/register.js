@@ -831,6 +831,7 @@ function parseTable(text) {
 		id: u.id,
 		lane: u.branch ? `${u.lane}+${u.branch}` : u.lane,
 		needs: u.needs ?? [],
+		...u.after?.length ? { after: u.after } : {},
 		title: u.title ?? ""
 	}));
 	return {
@@ -842,7 +843,8 @@ function parseTable(text) {
 			branch: p.branch
 		})),
 		done: Object.keys(d.done ?? {}),
-		donePrs: Object.keys(d.donePrs ?? {})
+		donePrs: Object.keys(d.donePrs ?? {}),
+		maxLanes: [d.maxLanes, d.project?.maxLanes].find((v) => Number.isInteger(v) && v >= 1)
 	};
 }
 function sampleTable() {
@@ -1837,6 +1839,61 @@ function drawGrid(c, g, units, links, strokeOf, looks, x, y) {
 	}
 }
 
+// src/view/draw/graph/columns.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+const laneOf = (line) => line.split("+")[0];
+function columnsOf$1(units, needs, starts = /* @__PURE__ */ new Map()) {
+	const unitsById = new Map(units.map((u) => [u.id, u]));
+	const among = new Set(units.map((u) => u.id));
+	const columns = /* @__PURE__ */ new Map();
+	const of = (id) => {
+		let found = columns.get(id);
+		if (found === void 0) {
+			columns.set(id, 0);
+			const before = (needs.get(id) ?? []).filter((n) => among.has(n));
+			const floor = starts.get(laneOf(unitsById.get(id).lane)) ?? 0;
+			found = Math.max(floor, before.length ? 1 + Math.max(...before.map(of)) : 0);
+			columns.set(id, found);
+		}
+		return found;
+	};
+	for (const u of units) of(u.id);
+	return columns;
+}
+
+// src/view/draw/graph/queue.ts
+/*!
+* Copyright (c) 2026 tom96da
+* SPDX-License-Identifier: MIT OR Apache-2.0
+*/
+function startOrder(units) {
+	const lane = new Map(units.map((u) => [u.id, laneOf(u.lane)]));
+	const lanes = [...new Set(units.map((u) => laneOf(u.lane)))];
+	const waited = new Set(units.flatMap((u) => [...u.needs, ...u.after ?? []].filter((n) => lane.has(n) && lane.get(n) !== laneOf(u.lane)).map((n) => lane.get(n))));
+	const size = (l) => units.filter((u) => laneOf(u.lane) === l).length;
+	return [...lanes].sort((a, b) => Number(waited.has(b)) - Number(waited.has(a)) || size(b) - size(a) || lanes.indexOf(a) - lanes.indexOf(b));
+}
+function laneStarts(units, needs, maxLanes) {
+	const starts = /* @__PURE__ */ new Map();
+	const active = [];
+	for (const lane of startOrder(units)) {
+		if (active.length < maxLanes) {
+			starts.set(lane, 0);
+			active.push(lane);
+			continue;
+		}
+		const columns = columnsOf$1(units, needs, starts);
+		const end = (l) => Math.max(...units.filter((u) => laneOf(u.lane) === l).map((u) => columns.get(u.id)));
+		const first = active.reduce((a, b) => end(b) < end(a) ? b : a);
+		starts.set(lane, end(first) + 1);
+		active.splice(active.indexOf(first), 1, lane);
+	}
+	return starts;
+}
+
 // src/view/draw/graph/links.ts
 /*!
 * Copyright (c) 2026 tom96da
@@ -1848,7 +1905,11 @@ function follows(units) {
 		const parent = u.lane.includes("+") ? u.lane.slice(0, u.lane.indexOf("+")) : void 0;
 		const before = last.get(u.lane) ?? (parent ? last.get(parent) : void 0);
 		last.set(u.lane, u.id);
-		return [u.id, [.../* @__PURE__ */ new Set([...before ? [before] : [], ...u.needs])]];
+		return [u.id, [.../* @__PURE__ */ new Set([
+			...before ? [before] : [],
+			...u.needs,
+			...u.after ?? []
+		])]];
 	}));
 }
 function directNeeds(units) {
@@ -1868,24 +1929,11 @@ function directNeeds(units) {
 		return [u.id, own.filter((n) => !own.some((other) => other !== n && before(other).has(n)))];
 	}));
 }
-function columnsOf$1(units, needs) {
-	const among = new Set(units.map((u) => u.id));
-	const columns = /* @__PURE__ */ new Map();
-	const of = (id) => {
-		let found = columns.get(id);
-		if (found === void 0) {
-			columns.set(id, 0);
-			const before = (needs.get(id) ?? []).filter((n) => among.has(n));
-			found = before.length ? 1 + Math.max(...before.map(of)) : 0;
-			columns.set(id, found);
-		}
-		return found;
-	};
-	for (const u of units) of(u.id);
-	return columns;
+function columnsFor(units, needs, maxLanes = 4) {
+	return columnsOf$1(units, needs, laneStarts(units, needs, maxLanes));
 }
 function unitOrder(table) {
-	const columns = columnsOf$1(table.units, directNeeds(table.units));
+	const columns = columnsFor(table.units, directNeeds(table.units), table.maxLanes);
 	const lines = [...new Set(table.units.map((u) => u.lane))];
 	const place = (u) => columns.get(u.id) * lines.length + lines.indexOf(u.lane);
 	return [...table.units].sort((a, b) => place(a) - place(b)).map((u) => u.id);
@@ -1952,7 +2000,7 @@ const span = (cols, label) => ({
 });
 function laneLayout(s, needs) {
 	const { units } = s.table;
-	const columns = columnsOf$1(units, needs);
+	const columns = columnsFor(units, needs, s.table.maxLanes);
 	const lines = [...new Set(units.map((u) => u.lane))];
 	const label = Math.max(...lines.map((l) => l.length));
 	const grid = gridOf(units, columns, {

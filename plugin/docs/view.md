@@ -51,6 +51,11 @@ The button `view`, or `/version-rounds:view screen flow|pr|lane`, changes the sc
 | `pr` | a table or a box for each PR: the bar of its units, the stages it has passed, its units and what it waits for |
 | `lane` | a row for each lane and a column for each step of the links; every link is drawn, and those of the selected unit in colour |
 
+A lane that waits for a place in the lane queue stands to the right of the units that start first: at most `maxLanes` lanes (4 when
+the table does not say; `impl-args.json` and `units.json` may set it) start at once, and each next one starts after the first of them to end,
+in the order that the round starts them. The order is an estimate, with one column for the step of a unit. A unit that comes `after` another stands
+to its right.
+
 A fork line (`<lane>+<branch>`) stands to the right of the unit before the fork in its lane, with a link from it, since the round starts the line there.
 
 On the lane screen `prev` (`k`) and `next` (`j`) stand on the row under the PRs and select a unit: the line under the graph says

@@ -6,6 +6,10 @@
 /** Which unit follows which: the links of the graph, its columns and the order of its units. */
 
 import type { Table, Unit } from "../../round/types";
+import { columnsOf } from "./columns";
+import { laneStarts } from "./queue";
+
+export { columnsOf };
 
 /**
  * The units that each unit follows: the one before it in its line and those it needs. A fork line
@@ -20,7 +24,7 @@ function follows(units: Unit[]) {
       const before = last.get(u.lane) ?? (parent ? last.get(parent) : undefined);
       last.set(u.lane, u.id);
 
-      return [u.id, [...new Set([...(before ? [before] : []), ...u.needs])]];
+      return [u.id, [...new Set([...(before ? [before] : []), ...u.needs, ...(u.after ?? [])])]];
     }),
   );
 }
@@ -49,29 +53,14 @@ export function directNeeds(units: Unit[]) {
   );
 }
 
-/** The column of each unit: after every unit it needs that is among them. */
-export function columnsOf(units: Unit[], needs: Map<string, string[]>) {
-  const among = new Set(units.map((u) => u.id));
-  const columns = new Map<string, number>();
-  const of = (id: string): number => {
-    let found = columns.get(id);
-    if (found === undefined) {
-      columns.set(id, 0);
-      const before = (needs.get(id) ?? []).filter((n) => among.has(n));
-      found = before.length ? 1 + Math.max(...before.map(of)) : 0;
-      columns.set(id, found);
-    }
-
-    return found;
-  };
-  for (const u of units) of(u.id);
-
-  return columns;
+/** The columns of the units, with the lane queue of the round: `maxLanes` lanes at once, 4 by default. */
+export function columnsFor(units: Unit[], needs: Map<string, string[]>, maxLanes = 4) {
+  return columnsOf(units, needs, laneStarts(units, needs, maxLanes));
 }
 
 /** The units from left to right, and in a column by their lines, to step through them. */
 export function unitOrder(table: Table) {
-  const columns = columnsOf(table.units, directNeeds(table.units));
+  const columns = columnsFor(table.units, directNeeds(table.units), table.maxLanes);
   const lines = [...new Set(table.units.map((u) => u.lane))];
   const place = (u: Unit) => columns.get(u.id)! * lines.length + lines.indexOf(u.lane);
 

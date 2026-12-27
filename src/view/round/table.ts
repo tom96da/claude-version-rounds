@@ -14,6 +14,7 @@ export function parseTable(text: string): Table {
     id: u.id,
     lane: u.branch ? `${u.lane}+${u.branch}` : u.lane,
     needs: u.needs ?? [],
+    ...(u.after?.length ? { after: u.after as string[] } : {}),
     title: u.title ?? "",
   }));
 
@@ -23,6 +24,7 @@ export function parseTable(text: string): Table {
     prs: (d.prs ?? []).map((p: any) => ({ id: p.id, units: p.units ?? [], branch: p.branch })),
     done: Object.keys(d.done ?? {}),
     donePrs: Object.keys(d.donePrs ?? {}),
+    maxLanes: [d.maxLanes, d.project?.maxLanes].find((v) => Number.isInteger(v) && v >= 1),
   };
 }
 
