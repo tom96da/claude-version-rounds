@@ -151,7 +151,8 @@ export const FIX_SCHEMA = {
         type: "object",
         properties: {
           id: STR,
-          resolution: { enum: ["fixed", "rejected", "escalated", "declined"] },
+          resolution: { enum: ["fixed", "rejected", "escalated", "declined", "decided"] },
+          record: STR,
           speed: { type: "boolean" },
           productionChanged: { type: "boolean" },
           evidence: STR,

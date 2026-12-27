@@ -71,6 +71,9 @@ export const VERIFY_TOOL_SCHEMA = toolSchema({
   },
 });
 
+/** The JSON search-record.mjs --show prints. */
+const SHOW_TOOL_SCHEMA = toolSchema({ superseded: { type: "string" } });
+
 /** The decision record of the run, set by `setLedger`. */
 const place: LedgerPlace = { tool: "", root: "", file: "" };
 
@@ -136,6 +139,23 @@ export function searchText(dir: string) {
   const tool = place.tool.replace(/[^/]*$/, "search-record.mjs");
   return `
 Before you ask or decide, search the record for the same case: run \`node ${tool} ${dir} --record ${place.file} <the words of your question>\`. It prints the best matches among the decisions and the measure results (add \`--kind decisions\` or \`--kind measures\` to look at one of them), and \`--show <id>\` prints one entry whole. Hashes and decision ids in your words are ignored. A decision of the record is followed when the case is the same and its basis still holds: do not ask or decide it again, and name its id. A measure result that answers a request is cited, not measured again.`;
+}
+
+/**
+ * Has a runner look up a decision that an agent names as the answer to what it would ask.
+ *
+ * @param label - the display label of the runner
+ * @param dir - the output directory of the version
+ * @param id - the id the agent gave
+ * @param phase - the phase of the caller
+ * @returns true when the record holds the decision and no later one replaces it
+ */
+export async function holdsDecision(label: string, dir: string, id: string, phase: string) {
+  if (!/^D\d+$/.test(id)) return false;
+  const tool = place.tool.replace(/[^/]*$/, "search-record.mjs");
+  const command = `node ${tool} ${dir} --record ${place.file} --show ${id}`;
+  const shown = await runTool(label, command, SHOW_TOOL_SCHEMA, phase);
+  return !!shown?.ok && !shown.superseded;
 }
 
 /**

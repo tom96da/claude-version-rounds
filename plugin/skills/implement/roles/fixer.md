@@ -14,7 +14,9 @@ Verify each finding against the code before you apply it. Resolve every finding 
   A change made for speed stays only when the bench shows its scenarios faster than the code before it by more than the
   spread. Any other change stays by its reason and its tests, and nothing is undone only because it is slower.
 - **rejected**: only when the claim is false, with a line of code or a measurement as evidence. "Minor" is never a reason.
-- **escalated**: when the fix is too large or needs a decision.
+- **decided**: when a decision of the record already covers the finding and says that the code stays as it is, or that the work
+  is left for later. Put its id in "record" and change nothing. A decision that says to fix is applied (fixed).
+- **escalated**: when the fix is too large or needs a decision that the record does not hold. Search the record first.
 - **declined**: only for a suggestion (kind "suggestion"), with the evidence. Check a suggestion with a test or a measurement
   before you adopt it (resolution fixed), and decline it when the evidence does not show its effect.
 

@@ -57,5 +57,9 @@ The `runner`, which runs the command that a prompt gives, reads `roles/common.md
 
 No role reads the whole record, `<outDir>/DECISIONS.md`. The roles that need it search it with
 `tools/search-record.mjs` before they ask, decide, measure or act: the decision agent and the writer
-in the design round; the decision agent, the implementer, the measurer, the integrator and the
-recovery role in the implementation round.
+in the design round; the decision agent, the implementer, the reviewer, the fixer, the measurer, the
+integrator and the recovery role in the implementation round.
+
+A fixer answers `decided`, with the id of the decision, when the record already covers a finding and leaves the code as it is.
+The script looks the id up, lists the finding as unresolved and asks no decision agent; an id that the record does not hold, or
+that a later decision replaces, goes to the decision agent as an escalation.

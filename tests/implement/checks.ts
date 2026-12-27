@@ -77,6 +77,7 @@ const PHASE_OF: Record<string, string> = {
   discard: "Recover",
   leaveout: "Recover",
   restore: "Recover",
+  decision: "Fix",
   sync: "Integrate",
   integrate: "Integrate",
   bench: "Measure",

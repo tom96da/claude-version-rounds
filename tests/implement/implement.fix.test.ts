@@ -415,3 +415,68 @@ test("a finding that stays open after its decision reaches the next review as es
     /"id":"D-1\/sonnet1\/F2"[^}]*"resolution":"escalated","resolutionEvidence":"still for the push session"/,
   );
 });
+
+describe("a finding that the record has decided", () => {
+  const review: Rule = {
+    on: /^review D-1 sonnet 1$/,
+    reply: reviewed({
+      id: "F1",
+      content: "bug",
+      evidence: "e",
+      commit: "x",
+      score: 7,
+      scoreReason: "r",
+    }),
+  };
+  const fix: Rule = {
+    on: /^fix D-1 sonnet1 0$/,
+    reply: {
+      resolutions: [
+        {
+          id: "D-1/sonnet1/F1",
+          resolution: "decided",
+          record: "D7",
+          productionChanged: false,
+          evidence: "D7 leaves it for the push session",
+        },
+      ],
+      changesByCommit: [],
+      outsideFiles: [],
+      questions: [],
+    },
+  };
+  const shown = (superseded?: string): Rule => ({
+    on: /^decision D7$/,
+    reply: {
+      ok: true,
+      errors: [],
+      id: "D7",
+      kind: "decision",
+      text: "t",
+      ...(superseded ? { superseded } : {}),
+    },
+  });
+  const left = (run: Awaited<ReturnType<typeof runImplement>>) =>
+    run.out?.unresolved.map((u) => u.reason) ?? [];
+
+  test("is left open without the decision agent", async () => {
+    const run = await runImplement({ rules: [review, fix, shown()] });
+    expectEveryImplementCheck(run);
+    expect(labels(run).filter((l) => l.startsWith("decide"))).toEqual([]);
+    expect(left(run)).toEqual(["left as decided in D7: D7 leaves it for the push session"]);
+    expect(promptOf(run, "decision D7")).toMatch(/search-record\.mjs \S+ --record \S+ --show D7/);
+  });
+
+  test("goes to the decision agent when the record does not hold the decision", async () => {
+    const run = await runImplement({ rules: [review, fix, shown("D9")] });
+    expectEveryImplementCheck(run);
+    expect(labels(run).filter((l) => l.startsWith("decide"))).toEqual(["decide D-1 0"]);
+  });
+
+  test("is looked up by the reviewer and the fixer too", async () => {
+    const run = await runImplement({ rules: [review, fix, shown()] });
+    const cmd = /node \S+\/search-record\.mjs \S+ --record \S+ </;
+    expect(promptOf(run, "review D-1 sonnet 1")).toMatch(cmd);
+    expect(promptOf(run, "fix D-1 sonnet1 0")).toMatch(cmd);
+  });
+});

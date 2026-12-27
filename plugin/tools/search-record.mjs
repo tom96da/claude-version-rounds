@@ -138,10 +138,17 @@ async function main() {
 			console.error(`nothing is recorded as ${o.show}`);
 			process.exit(1);
 		}
-		console.log(JSON.stringify({
+		const superseded = d.superseded ? { superseded: d.superseded } : {};
+		const shown = {
 			id: d.id,
 			kind: d.kind,
-			text: d.whole
+			text: d.whole,
+			...superseded
+		};
+		console.log(JSON.stringify({
+			ok: true,
+			errors: [],
+			...shown
 		}));
 		return;
 	}

@@ -14,7 +14,7 @@ table says otherwise.
 | `check-units.mjs` | design round, implementation round | checks a units table against the rules of lanes, branches, batches and PRs, and against the designs it names |
 | `check-reads.mjs` | every agent that reads | checks that an agent read the files it was told to; a pass prints the token that the agent hands back |
 | `merge-args.mjs` | the skills | merges the rules file and the project file into the input of a round |
-| `search-record.mjs` | decision agent, adviser | ranks the entries of the decision record and the measure results by the words of a question; read only |
+| `search-record.mjs` | decision agent, adviser, reviewer, fixer, implementer | ranks the entries of the decision record and the measure results by the words of a question; read only |
 | `verify-basis.mjs` | decision agent | checks the citations and measurements of a decision against the files, and appends the decision to the record |
 | `make-done.mjs` | the skill, when a round is resumed | builds the `done`, `donePrs`, `covered`, `joined`, `madeLines` and `baseOf` of a resume from the journals and the lane branches (see `inputs.md`) |
 | `usage-watch.mjs` | the script | watches the usage limits of the session and the week |

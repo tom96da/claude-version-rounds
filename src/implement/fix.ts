@@ -1,11 +1,11 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { askLoop, call } from "#core";
+import { askLoop, call, holdsDecision, searchText } from "#core";
 import type { FromSchema } from "#core";
 
 import { advise } from "./advice.ts";
-import { ENV, MAX_RESTARTS, P, STALL_ROUNDS } from "./config.ts";
+import { DIR, ENV, MAX_RESTARTS, P, STALL_ROUNDS } from "./config.ts";
 import { consult } from "./consult.ts";
 import { decide } from "./decide.ts";
 import { heavy } from "./heavy.ts";
@@ -95,7 +95,7 @@ ${readingText(readList("fixer", ctx.fb), ctx.fb)}
 You fix the findings of a review. ${ENV(ctx.target)}.
 ${decisions ? "Decisions for the escalated findings: " + JSON.stringify(decisions) : ""}
 ${answers && answers.length ? "Decisions and advice already given for your questions: " + JSON.stringify(answers) : ""}
-Findings: ${JSON.stringify(findings)}
+Findings: ${JSON.stringify(findings)}${searchText(DIR)}
 Final reply: the schema.`;
 }
 
@@ -381,10 +381,30 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
     for (const f of findings) open(f.id, `the fixer stopped (${fx.note})`);
     return { resolutions: [], left: [], fx: null };
   }
-  let resolutions = fx.resolutions.filter((r) => r.resolution !== "escalated");
-  let all = fx.resolutions;
-  // the findings that stay open after their decision, for the next review
+  // "decided" holds only when the record has the decision the fixer names
+  const checked = async (list: Resolution[]) => {
+    const out: Resolution[] = [];
+    for (const r of list) {
+      const id = r.record ?? "";
+      const holds =
+        r.resolution !== "decided" || (await holdsDecision(`decision ${id}`, DIR, id, "Fix"));
+      out.push(holds ? r : { ...r, resolution: "escalated" });
+    }
+    return out;
+  };
+  // the findings that stay open after a decision, for the next review
   const left: Resolution[] = [];
+  const settled = (list: Resolution[]) =>
+    list.filter((r) => r.resolution !== "escalated" && r.resolution !== "decided");
+  const leaveDecided = (list: Resolution[]) => {
+    for (const r of list.filter((x) => x.resolution === "decided")) {
+      open(r.id, `left as decided in ${r.record}: ${r.evidence}`);
+      left.push(r);
+    }
+  };
+  let all = await checked(fx.resolutions);
+  leaveDecided(all);
+  let resolutions = settled(all);
   let changes = fx.changesByCommit;
   let messages = fx.messages ?? [];
   // a finding without a resolution goes to the fixer once more
@@ -392,10 +412,10 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
   if (missing.length) {
     const again = await runFixer(ctx, missing, null);
     if (!again.skipped) {
-      resolutions = resolutions.concat(
-        again.resolutions.filter((r) => r.resolution !== "escalated"),
-      );
-      all = all.concat(again.resolutions);
+      const more = await checked(again.resolutions);
+      leaveDecided(more);
+      resolutions = resolutions.concat(settled(more));
+      all = all.concat(more);
       changes = changes.concat(again.changesByCommit);
       messages = messages.concat(again.messages ?? []);
     }
@@ -434,7 +454,9 @@ export async function fixPass(ctx: FixSite, findings: ReviewFinding[]) {
       decisions,
     );
     if (!f2.skipped) {
-      for (const r of f2.resolutions) {
+      const second = await checked(f2.resolutions);
+      leaveDecided(second);
+      for (const r of second.filter((x) => x.resolution !== "decided")) {
         if (r.resolution === "escalated") {
           open(r.id, `escalated a second time: ${r.evidence}`);
           left.push(r);

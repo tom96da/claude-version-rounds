@@ -563,6 +563,7 @@ const VERIFY_TOOL_SCHEMA = toolSchema({
 		}
 	}
 });
+const SHOW_TOOL_SCHEMA = toolSchema({ superseded: { type: "string" } });
 const place$2 = {
 	tool: "",
 	root: "",
@@ -592,6 +593,12 @@ BASIS_JSON`;
 function searchText(dir) {
 	return `
 Before you ask or decide, search the record for the same case: run \`node ${place$2.tool.replace(/[^/]*$/, "search-record.mjs")} ${dir} --record ${place$2.file} <the words of your question>\`. It prints the best matches among the decisions and the measure results (add \`--kind decisions\` or \`--kind measures\` to look at one of them), and \`--show <id>\` prints one entry whole. Hashes and decision ids in your words are ignored. A decision of the record is followed when the case is the same and its basis still holds: do not ask or decide it again, and name its id. A measure result that answers a request is cited, not measured again.`;
+}
+async function holdsDecision(label, dir, id, phase) {
+	if (!/^D\d+$/.test(id)) return false;
+	const command = `node ${place$2.tool.replace(/[^/]*$/, "search-record.mjs")} ${dir} --record ${place$2.file} --show ${id}`;
+	const shown = await runTool(label, command, SHOW_TOOL_SCHEMA, phase);
+	return !!shown?.ok && !shown.superseded;
 }
 async function appendLedger(label, phase, from, question, d, reasons = []) {
 	const input = {
@@ -1416,8 +1423,10 @@ const FIX_SCHEMA = {
 						"fixed",
 						"rejected",
 						"escalated",
-						"declined"
+						"declined",
+						"decided"
 					] },
+					record: STR,
 					speed: { type: "boolean" },
 					productionChanged: { type: "boolean" },
 					evidence: STR
@@ -3139,7 +3148,7 @@ ${readingText(readList("fixer", ctx.fb), ctx.fb)}
 You fix the findings of a review. ${ENV(ctx.target)}.
 ${decisions ? "Decisions for the escalated findings: " + JSON.stringify(decisions) : ""}
 ${answers && answers.length ? "Decisions and advice already given for your questions: " + JSON.stringify(answers) : ""}
-Findings: ${JSON.stringify(findings)}
+Findings: ${JSON.stringify(findings)}${searchText(DIR)}
 Final reply: the schema.`;
 }
 function foldText(ctx) {
@@ -3338,17 +3347,39 @@ async function fixPass(ctx, findings) {
 			fx: null
 		};
 	}
-	let resolutions = fx.resolutions.filter((r) => r.resolution !== "escalated");
-	let all = fx.resolutions;
+	const checked = async (list) => {
+		const out = [];
+		for (const r of list) {
+			const id = r.record ?? "";
+			const holds = r.resolution !== "decided" || await holdsDecision(`decision ${id}`, DIR, id, "Fix");
+			out.push(holds ? r : {
+				...r,
+				resolution: "escalated"
+			});
+		}
+		return out;
+	};
 	const left = [];
+	const settled = (list) => list.filter((r) => r.resolution !== "escalated" && r.resolution !== "decided");
+	const leaveDecided = (list) => {
+		for (const r of list.filter((x) => x.resolution === "decided")) {
+			open(r.id, `left as decided in ${r.record}: ${r.evidence}`);
+			left.push(r);
+		}
+	};
+	let all = await checked(fx.resolutions);
+	leaveDecided(all);
+	let resolutions = settled(all);
 	let changes = fx.changesByCommit;
 	let messages = fx.messages ?? [];
 	const missing = findings.filter((f) => !all.find((r) => r.id === f.id));
 	if (missing.length) {
 		const again = await runFixer(ctx, missing, null);
 		if (!again.skipped) {
-			resolutions = resolutions.concat(again.resolutions.filter((r) => r.resolution !== "escalated"));
-			all = all.concat(again.resolutions);
+			const more = await checked(again.resolutions);
+			leaveDecided(more);
+			resolutions = resolutions.concat(settled(more));
+			all = all.concat(more);
 			changes = changes.concat(again.changesByCommit);
 			messages = messages.concat(again.messages ?? []);
 		}
@@ -3383,7 +3414,9 @@ async function fixPass(ctx, findings) {
 		}
 		const f2 = await runFixer(ctx, escalated.map((e) => findings.find((x) => x.id === e.id)).filter((f) => f !== void 0), decisions);
 		if (!f2.skipped) {
-			for (const r of f2.resolutions) if (r.resolution === "escalated") {
+			const second = await checked(f2.resolutions);
+			leaveDecided(second);
+			for (const r of second.filter((x) => x.resolution !== "decided")) if (r.resolution === "escalated") {
 				open(r.id, `escalated a second time: ${r.evidence}`);
 				left.push(r);
 			} else resolutions.push(r);
@@ -3458,7 +3491,7 @@ ${ctx.kind === "commit" ? "Review only the head commit of the lane (git show HEA
 ${ctx.kind === "pr" ? "Every finding names a commit of this PR branch (git log " + ctx.base + "..HEAD)." : ""}
 ${accDeviations().length ? "Departures from the design that the decision agent accepted (never ask to undo them): " + JSON.stringify(accDeviations()) : ""}
 ${ctx.declared && ctx.declared.length ? "The implementer declared these paths outside the unit's files, with the reason: " + JSON.stringify(ctx.declared) : ""}
-${previous ? "Findings of the round before with the resolution of the fixer and its evidence (resolutionEvidence): " + JSON.stringify(previous) + "\nFor every one of them return its state in \"previous\": fixed, not-fixed, rejection-ok (the evidence of the rejection convinces you) or rejection-disputed. A finding that is not fixed and a rejection that does not convince also go into the lists below as new findings." : ""}
+${previous ? "Findings of the round before with the resolution of the fixer and its evidence (resolutionEvidence): " + JSON.stringify(previous) + "\nFor every one of them return its state in \"previous\": fixed, not-fixed, rejection-ok (the evidence of the rejection convinces you) or rejection-disputed. A finding that is not fixed and a rejection that does not convince also go into the lists below as new findings." : ""}${searchText(DIR)}
 Final reply: the schema.`;
 }
 function reviewRole(ctx, model) {

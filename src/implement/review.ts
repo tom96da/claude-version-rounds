@@ -1,10 +1,10 @@
 // Copyright (c) 2026 tom96da
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { call, SCORE_MIN, SECOND_OPUS_AT, isHeavy } from "#core";
+import { call, SCORE_MIN, SECOND_OPUS_AT, isHeavy, searchText } from "#core";
 import type { Model } from "#core";
 
-import { CONFIRM_ROUNDS, GOAL, UNIT_ROUNDS } from "./config.ts";
+import { CONFIRM_ROUNDS, DIR, GOAL, UNIT_ROUNDS } from "./config.ts";
 import { decide } from "./decide.ts";
 import { fixPass } from "./fix.ts";
 import type { FixSite, Resolution, ReviewFinding } from "./fix.ts";
@@ -61,7 +61,7 @@ ${ctx.kind === "commit" ? "Review only the head commit of the lane (git show HEA
 ${ctx.kind === "pr" ? "Every finding names a commit of this PR branch (git log " + ctx.base + "..HEAD)." : ""}
 ${accDeviations().length ? "Departures from the design that the decision agent accepted (never ask to undo them): " + JSON.stringify(accDeviations()) : ""}
 ${ctx.declared && ctx.declared.length ? "The implementer declared these paths outside the unit's files, with the reason: " + JSON.stringify(ctx.declared) : ""}
-${previous ? "Findings of the round before with the resolution of the fixer and its evidence (resolutionEvidence): " + JSON.stringify(previous) + '\nFor every one of them return its state in "previous": fixed, not-fixed, rejection-ok (the evidence of the rejection convinces you) or rejection-disputed. A finding that is not fixed and a rejection that does not convince also go into the lists below as new findings.' : ""}
+${previous ? "Findings of the round before with the resolution of the fixer and its evidence (resolutionEvidence): " + JSON.stringify(previous) + '\nFor every one of them return its state in "previous": fixed, not-fixed, rejection-ok (the evidence of the rejection convinces you) or rejection-disputed. A finding that is not fixed and a rejection that does not convince also go into the lists below as new findings.' : ""}${searchText(DIR)}
 Final reply: the schema.`;
 }
 

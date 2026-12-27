@@ -41,7 +41,13 @@ export interface Reply {
   production?: Finding[];
   other?: Finding[];
   previous?: Array<{ id: string; state: string }>;
-  resolutions?: Array<{ id: string; resolution: string; evidence?: string }>;
+  resolutions?: Array<{
+    id: string;
+    resolution: string;
+    evidence?: string;
+    record?: string;
+    productionChanged?: boolean;
+  }>;
   openQuestions?: Array<{ title: string; recommendation?: string }>;
   asks?: Array<{ kind: string; question: string; context: string }>;
   reads?: Read[];

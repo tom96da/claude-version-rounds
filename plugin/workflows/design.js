@@ -554,6 +554,7 @@ const VERIFY_TOOL_SCHEMA = toolSchema({
 		}
 	}
 });
+const SHOW_TOOL_SCHEMA = toolSchema({ superseded: { type: "string" } });
 const place$2 = {
 	tool: "",
 	root: "",
